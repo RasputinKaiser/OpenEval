@@ -143,7 +143,7 @@ the production dashboard. Stop the development server before that build because 
 
 [RasputinKaiser](https://github.com/RasputinKaiser) directed [v0.3.0](https://github.com/RasputinKaiser/OpenEval/releases/tag/v0.3.0). **OpenAI Codex running GPT-6.3 Astra** led the implementation, testing and release.
 
-Claude Opus 5.5 (High) reviewed the interface, typography and transcript reader. GPT-6.3 Astra also produced *One damn chat*. Separate Astra reviewers and Opus critiqued earlier cuts, and an Astra reviewer at Low effort reviewed the final edit.
+Claude Opus 5.5 (High) reviewed the interface, typography and transcript reader. Astra produced *One damn chat*. GPT-6.3 Astra (Medium) and Claude Opus 5.5 (High) reviewed early cuts. GPT-6.3 Astra (Low) reviewed the final cut.
 
 <details>
 <summary>Earlier build credits</summary>
