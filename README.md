@@ -6,7 +6,7 @@
 
 **Find the chat where you fixed it.** OpenEval brings your local coding-agent history, usage data and evaluations into one dashboard. Search across agents, open the exact turn, follow the tool calls and see what changed in the project.
 
-[Install](#install-and-start) · [Watch the film](https://rasputinkaiser.github.io/OpenEval/#film) · [Try the demos](https://rasputinkaiser.github.io/OpenEval/#playground) · [What’s new in v0.3.0](docs/releases/v0.3.0.md) · [Documentation](#documentation)
+[Install](#install-and-start) · [Watch the film](https://rasputinkaiser.github.io/OpenEval/#film) · [Try the demos](https://rasputinkaiser.github.io/OpenEval/#playground) · [What’s new in v0.3.0](docs/releases/v0.3.0.md) · [Documentation](#documentation) · [Build credits](#build-credits)
 
 ## Install and start
 
@@ -138,6 +138,21 @@ the production dashboard. Stop the development server before that build because 
 [Report a bug](https://github.com/RasputinKaiser/OpenEval/issues/new/choose) · [Discuss an idea](https://github.com/RasputinKaiser/OpenEval/discussions) · [Support the project](https://ko-fi.com/rasputinkaiser)
 
 [Earlier release highlights](docs/release-history.md) · [Previous film](docs/media/openeval-preview-2026-09.mp4)
+
+## Build credits
+
+[RasputinKaiser](https://github.com/RasputinKaiser) directed [v0.3.0](https://github.com/RasputinKaiser/OpenEval/releases/tag/v0.3.0). **OpenAI Codex running GPT-6.3 Astra** led the implementation, testing and release.
+
+Claude Opus 5.5 (High) reviewed the interface, typography and transcript reader. GPT-6.3 Astra also produced *One damn chat*. Separate Astra reviewers and Opus critiqued earlier cuts, and an Astra reviewer at Low effort reviewed the final edit.
+
+<details>
+<summary>Earlier build credits</summary>
+
+- Earlier versions of OpenEval were developed with Noumena Code, Claude Code (including Fable 5 and Sonnet 5) and OpenAI Codex. Fable 5 made substantial contributions to the app.
+- For v0.1.6, GLM 5.3 Flash and Qwen 3.8 Flash in Hermes Desktop worked on dashboard charts, outcome evidence, judge v3 and model classification.
+- GPT-5.6 Sol (High) led editing and visual review for the [original launch film](https://github.com/RasputinKaiser/OpenEval/releases/download/v0.1.1/openeval-launch-v0.1.1.mp4), with additional passes by GPT-5.6 Luna (xhigh).
+
+</details>
 
 ## License
 
