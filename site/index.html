@@ -279,8 +279,8 @@
         <div id="evidence">
           <h2 id="compare-heading">Did the fix <em>hold up?</em></h2>
           <p class="intro">
-            OpenEval ships with {{CASE_COUNT}} evaluation cases. Compare three example runs on the same tasks,
-            then open a failed attempt and read its checks.
+            OpenEval ships with {{CASE_COUNT}} evaluation cases. Compare three example runs across eight
+            tasks, then open a failed attempt and read its checks.
           </p>
           <button class="button secondary" type="button" id="tour-evidence">Inspect example attempts</button>
           <p>
@@ -316,7 +316,9 @@
             </div>
             <div class="inspection" aria-live="polite" aria-atomic="true">
               <span class="eyebrow" id="selection-label">BASELINE · PINNED INSPECTION</span>
-              <p id="selection-detail">24 of 40 example attempts passed. Same illustrative case cohort.</p>
+              <p id="selection-detail">
+                24 of 40 example attempts passed. Five attempts each on eight sample tasks.
+              </p>
               <button type="button" class="text-action" id="open-evidence">
                 Inspect these 40 attempts <span aria-hidden="true">→</span>
               </button>
@@ -364,66 +366,79 @@
           </div>
         </div>
       </section>
-      <section class="watch wrap chapter" id="playground">
-        <div>
-          <h2>Try a reference solution.</h2>
-          <p>
-            Plan a route, set a marble rolling or stir a garden of fireflies. These three examples come from
-            the five interactive cases in OpenEval’s Playground.
-          </p>
-          <a
-            class="button secondary"
-            href="https://github.com/RasputinKaiser/OpenEval/blob/v{{VERSION}}/docs/watchable-evaluations.md"
-            >How these cases are evaluated ↗</a
-          >
+      <section class="wrap chapter lab" id="playground" aria-labelledby="lab-heading">
+        <h2 id="lab-heading">What does a pass <em>look like?</em></h2>
+        <p class="intro">
+          Try three reference answers from OpenEval. These examples show the task. A real evaluation checks
+          the agent’s own work.
+        </p>
+        <div class="demo-tabs" role="group" aria-label="Choose a reference demo">
+          <button type="button" data-demo="route" aria-pressed="true">Route planner</button>
+          <button type="button" data-demo="marbles" aria-pressed="false">Marble lab</button>
+          <button type="button" data-demo="fireflies" aria-pressed="false">Firefly garden</button>
         </div>
-        <div class="playground-shell">
-          <div class="demo-tabs" role="group" aria-label="Choose a reference demo">
-            <button type="button" data-demo="route" aria-pressed="true">Route planner</button
-            ><button type="button" data-demo="marbles" aria-pressed="false">Marble lab</button
-            ><button type="button" data-demo="fireflies" aria-pressed="false">Firefly garden</button>
-          </div>
+        <div class="lab-layout">
           <div class="demo-stage" id="demo-stage">
-            <div class="route-art" aria-label="Illustration of the route-planning evaluation">
-              <svg viewBox="0 0 460 250" role="img" aria-labelledby="route-title">
-                <title id="route-title">
-                  Five stops connected in a route, illustrating a route-planning task
-                </title>
-                <path
-                  class="route-grid"
-                  d="M0 50H460M0 100H460M0 150H460M0 200H460M60 0V250M140 0V250M220 0V250M300 0V250M380 0V250"
-                />
-                <path class="route-line" d="M55 170L140 72L228 146L310 60L407 126" />
-                <g class="stops">
-                  <circle cx="55" cy="170" r="9" />
-                  <circle cx="140" cy="72" r="9" />
-                  <circle cx="228" cy="146" r="9" />
-                  <circle cx="310" cy="60" r="9" />
-                  <circle cx="407" cy="126" r="9" />
-                </g>
-                <g class="stop-labels">
-                  <text x="55" y="203">01</text>
-                  <text x="140" y="47">02</text>
-                  <text x="228" y="179">03</text>
-                  <text x="310" y="35">04</text>
-                  <text x="407" y="159">05</text>
-                </g>
-              </svg>
-              <div class="art-caption">
-                <span class="dot"></span> Route planner <span>ILLUSTRATION · REFERENCE CASE AVAILABLE</span>
-              </div>
+            <a id="play-demo" href="demos/map-route-planner-v2.html"
+              ><img
+                src="demos/map-route-planner-v2.svg"
+                loading="lazy"
+                alt=""
+                width="900"
+                height="400"
+              /><span
+                ><svg aria-hidden="true" viewBox="0 0 24 24">
+                  <path fill="currentColor" d="M6 3v18l15-9Z" /></svg
+                >Play route planner</span
+              ></a
+            >
+            <div id="live-demo" hidden></div>
+          </div>
+          <div class="case-guide">
+            <div class="case-line">
+              <span id="case-kind">01 / 03 · Web interface</span
+              ><button id="stop-demo" hidden>Stop demo</button>
             </div>
+            <h3 id="case-question">Will the route stop at the finish?</h3>
+            <p id="case-tip">
+              Select the watchtower, then advance to the finish. Try to go one step further.
+            </p>
+            <div class="case-rule">
+              <h4>OpenEval checks</h4>
+              <p id="case-check">
+                The last stop stays selected when you advance again. Invalid stops are rejected and Reset
+                returns you to Start.
+              </p>
+            </div>
+            <div class="case-rule">
+              <h4>You can judge</h4>
+              <p id="case-judge">
+                Can you follow the trail and identify the next stop without relying on color?
+              </p>
+            </div>
+            <div class="case-links">
+              <a
+                id="case-file"
+                href="https://github.com/RasputinKaiser/OpenEval/blob/main/cases/visual-code/visual-map-route-planner-v2.case.json"
+                >Read the case ↗</a
+              >
+              <a
+                id="demo-full"
+                href="demos/map-route-planner-v2.html"
+                target="_blank"
+                rel="noopener noreferrer"
+                >Open full size ↗</a
+              >
+            </div>
+            <span id="demo-state" class="sr-only" role="status"></span>
           </div>
-          <div class="demo-controls">
-            <button class="button primary" id="play-demo" type="button">
-              Play reference demo <span aria-hidden="true">▷</span></button
-            ><button class="button secondary" id="stop-demo" type="button" hidden>Stop demo</button
-            ><span id="demo-state" role="status">Ready when you are. No account or install.</span>
-          </div>
-          <p class="demo-caption">
-            You’re playing the reference solution. OpenEval grades the agent’s own attempt separately.
-          </p>
         </div>
+        <noscript
+          ><p>
+            Also available as standalone at <a href="demos/kinetic-marble-lab.html">Marble lab</a> and
+            <a href="demos/firefly-garden.html">Firefly garden</a>. Enable JavaScript to interact with them.
+          </p></noscript
+        >
       </section>
       <section class="wrap chapter install" id="install">
         <div>
@@ -570,7 +585,9 @@ npm run open</code></pre>
       <div class="evidence-layout">
         <section class="attempt-list" aria-labelledby="attempts-title">
           <h3 id="attempts-title">Pick an attempt</h3>
-          <p class="muted">Each square is one example attempt. Its outcome is named as well as colored.</p>
+          <p class="muted">
+            Choose an attempt and switch runs to see what changed. Try the first route planner attempt.
+          </p>
           <div class="attempt-grid" id="attempt-grid"></div>
           <div class="legend">
             <span><i class="pass-key"></i> Passed</span><span><i class="fail-key"></i> Failed</span>

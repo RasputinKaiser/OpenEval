@@ -1,11 +1,722 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Firefly Garden</title><style>
-*{box-sizing:border-box}body{margin:0;background:#101218;color:#f3f2f8;font:14px system-ui;padding:24px}main{max-width:900px;margin:auto}.eyebrow{color:#83ecc4;font-size:11px;letter-spacing:.15em}h1{font-size:clamp(24px,4vw,38px);letter-spacing:-.04em;margin:10px 0}p{color:#b9bdcc;line-height:1.6}.stage{border:1px solid #ffffff20;border-radius:18px;overflow:hidden;background:radial-gradient(ellipse at 50% 100%,#83ecc418,transparent 70%),#151923}canvas{display:block;width:100%;aspect-ratio:16/9;touch-action:manipulation}.stats,.controls{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:16px}.stats div{flex:1;background:#ffffff07;border-radius:12px;padding:14px;min-width:95px}strong{display:block;font-size:22px;font-variant-numeric:tabular-nums;margin-top:6px}small{color:#acb4c8}button{min-height:44px;border:1px solid #ffffff25;border-radius:8px;background:#252a39;color:#fff;padding:8px 16px;cursor:pointer;transition:background .15s,transform .15s}button:hover{background:#363d52}button:active{transform:scale(.96)}button:focus-visible,input:focus-visible,canvas:focus-visible{outline:2px solid #83ecc4;outline-offset:3px}label{display:flex;align-items:center;gap:8px}@media(max-width:480px){body{padding:14px}}@media(prefers-reduced-motion:reduce){*{transition:none!important}}
-</style><main><div class="eyebrow">OPEN EVAL / PLAYGROUND</div><h1>Firefly Garden</h1><p>A living constellation that follows your curiosity.</p><div class="stage"><canvas width="640" height="360" tabindex="0" aria-label="Firefly Garden interactive scene"></canvas></div><div class="stats"><div><small>Time in motion</small><strong id="clock">0.0s</strong></div><div><small>Interactions / bounces</small><strong id="score">0</strong></div><div><small>Particles</small><strong>48</strong></div></div><div class="controls"><button id="pause">Pause</button><button id="reset">Reset</button><button id="action">Send a ripple</button><label>Tempo <input id="speed" aria-label="Tempo" type="range" min="0.25" max="2" step="0.25" value="1"></label></div><p>Tap the scene to add energy. Adjust tempo or pause to study the motion. This reference demonstrates one solution; it is not an agent result.</p></main><script>const canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d');
-const mode="fireflies", count=48;let time=0,score=0,paused=false,speed=1,particles=[];
-function reset(){time=0;score=0;particles=Array.from({length:count},(_,i)=>({x:30+(i*73)%580,y:mode==='rhythm'?(i===0?330:(i*47)%290):30+(i*41)%280,vx:(i%3-1)*45,vy:20+i%7*9,phase:i*.7,lane:i%4}));}
-function interact(lane=0){if(mode==='rhythm'){const p=particles.find(p=>p.lane===lane&&p.y>=300);if(p){score++;p.y=0;}}else{particles.forEach((p,i)=>{p.vy=-90-i%7*12;p.vx+=mode==='fireflies'?25:10;});score++;}}
-function step(dt){dt=Math.max(0,Math.min(.05,Number(dt)||0));time+=dt;particles.forEach((p,i)=>{if(mode==='marbles'){p.vy+=180*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;if(p.y>338){p.y=338;p.vy=-Math.abs(p.vy)*.92;score++;}if(p.x<12||p.x>628){p.vx*=-1;p.x=Math.max(12,Math.min(628,p.x));}}else if(mode==='fireflies'){p.phase+=dt*(1+i%4*.15);p.x=(p.x+(Math.cos(p.phase)*22+p.vx*.1)*dt+640)%640;p.y=(p.y+(Math.sin(p.phase)*18+p.vy*.1)*dt+360)%360;}else{p.x=80+p.lane*160;p.y+=65*dt;if(p.y>360)p.y=0;}});}
-window.playground={reset,step,interact,getState:()=>({time,score,particles:particles.map(p=>({...p}))})};reset();
-function draw(){ctx.clearRect(0,0,640,360);ctx.strokeStyle='#ffffff12';ctx.lineWidth=1;for(let x=0;x<640;x+=40){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,360);ctx.stroke();}if(mode==='rhythm'){ctx.strokeStyle='#ffb18a88';ctx.strokeRect(0,300,640,42);}particles.forEach((p,i)=>{ctx.fillStyle=['#bba2ff','#83ecc4','#ffb18a','#91c9ff'][i%4];ctx.shadowColor=ctx.fillStyle;ctx.shadowBlur=mode==='fireflies'?18:6;ctx.globalAlpha=mode==='fireflies'?.45+.55*(1+Math.sin(p.phase))/2:1;ctx.beginPath();ctx.arc(p.x,p.y,mode==='fireflies'?3:mode==='rhythm'?9:8+i%5,0,Math.PI*2);ctx.fill();});ctx.globalAlpha=1;ctx.shadowBlur=0;document.querySelector('#score').textContent=score;document.querySelector('#clock').textContent=time.toFixed(1)+'s';}
-let last=0;function frame(now){if(!last)last=now;if(!paused&&!document.hidden)step((now-last)/1000*speed);last=now;draw();requestAnimationFrame(frame);}requestAnimationFrame(frame);
-document.querySelector('#pause').onclick=()=>{paused=!paused;document.querySelector('#pause').textContent=paused?'Resume':'Pause';};document.querySelector('#reset').onclick=reset;document.querySelector('#action').onclick=()=>interact(0);document.querySelector('#speed').oninput=e=>speed=Number(e.target.value);canvas.onclick=e=>interact(Math.min(3,Math.floor((e.clientX-canvas.getBoundingClientRect().left)/canvas.getBoundingClientRect().width*4)));document.addEventListener('keydown',e=>{const k=['a','s','d','f'].indexOf(e.key.toLowerCase());if(k>=0)interact(k);});if(matchMedia('(prefers-reduced-motion: reduce)').matches){paused=true;document.querySelector('#pause').textContent='Resume';}draw();</script></html>
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Firefly Garden</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #0b2130;
+        color: #f8f6ef;
+        font:
+          14px/1.4 system-ui,
+          sans-serif;
+        color-scheme: dark;
+      }
+      main {
+        width: min(100%, max(570px, (100dvh - 162px) * 2.25), 1080px);
+        margin: auto;
+      }
+      header,
+      footer,
+      .metrics,
+      .controls,
+      label {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      header,
+      footer {
+        justify-content: space-between;
+        padding: 12px 16px;
+      }
+      header {
+        gap: 8px;
+      }
+      h1 {
+        margin: 0;
+        font:
+          italic 600 clamp(22px, 3vw, 30px) / 1.1 Georgia,
+          serif;
+        letter-spacing: -0.03em;
+      }
+      .metrics {
+        font-variant-numeric: tabular-nums;
+        font-weight: 600;
+        gap: 18px;
+        font-size: 16px;
+      }
+      .metrics span {
+        font-size: 11px;
+        font-weight: 500;
+        color: #bac5cf;
+        margin-right: 5px;
+      }
+      .metrics b {
+        color: #dfff99;
+      }
+      .scene {
+        position: relative;
+        aspect-ratio: 9/4;
+        isolation: isolate;
+      }
+      svg,
+      canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+        position: absolute;
+        inset: 0;
+      }
+      canvas {
+        cursor: crosshair;
+        touch-action: manipulation;
+      }
+      canvas:focus-visible {
+        outline: 3px solid #dfff99;
+        outline-offset: -3px;
+      }
+      .live #still {
+        display: none;
+      }
+      footer {
+        flex-wrap: wrap;
+        gap: 6px 16px;
+        padding-block: 10px 2px;
+      }
+      button {
+        min-height: 44px;
+        padding: 0 13px;
+        border-radius: 8px;
+        border: 1px solid #ffffff35;
+        color: inherit;
+        font: 650 14px system-ui;
+        background: #ffffff08;
+        cursor: pointer;
+        touch-action: manipulation;
+      }
+      button:hover {
+        background: #ffffff19;
+      }
+      button:active {
+        transform: translateY(1px);
+      }
+      button:focus-visible,
+      input:focus-visible {
+        outline: 3px solid #dfff99;
+        outline-offset: 2px;
+      }
+      #action {
+        background: #dfff99;
+        color: #0b2130;
+        border-color: transparent;
+      }
+      #pause {
+        min-width: 85px;
+      }
+      label {
+        min-height: 44px;
+        flex: 1;
+        max-width: 270px;
+      }
+      input {
+        min-width: 60px;
+        width: 100%;
+        height: 36px;
+        accent-color: #dfff99;
+      }
+      output {
+        min-width: 45px;
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+      }
+      p {
+        color: #c0cbd4;
+        font-size: 13px;
+        margin: 4px 16px 0;
+        padding-bottom: 10px;
+      }
+      @media (max-width: 615px) {
+        header {
+          flex-wrap: wrap;
+          gap: 6px;
+          padding: 10px 12px;
+        }
+        .metrics {
+          font-size: 14px;
+          gap: 12px;
+        }
+        .metrics span {
+          display: block;
+          font-size: 11px;
+          margin: 0;
+        }
+        h1 {
+          font-size: 20px;
+        }
+        footer {
+          padding: 10px 10px 0;
+          gap: 2px;
+        }
+        label {
+          flex: 1 1 100%;
+          max-width: none;
+          padding-inline: 3px;
+        }
+        .controls {
+          width: 100%;
+          display: flex;
+          gap: 6px;
+        }
+        button {
+          padding-inline: 7px;
+          font-size: 13px;
+          flex: 1;
+        }
+        #action {
+          flex: 1.6;
+          white-space: nowrap;
+        }
+        #pause {
+          min-width: 68px;
+        }
+        p {
+          margin: 0 12px;
+          font-size: 12px;
+        }
+      }
+      @media (max-width: 420px) {
+        h1 {
+          width: 100%;
+        }
+        .metrics {
+          width: 100%;
+          justify-content: space-between;
+        }
+        .metrics span {
+          display: inline;
+          margin-right: 5px;
+        }
+      }
+      @media (max-width: 318px) {
+        .metrics span {
+          display: block;
+        }
+        button {
+          padding-inline: 4px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Firefly Garden</h1>
+        <div class="metrics">
+          <div><span>Fireflies</span> 48</div>
+          <div><span>Time</span> <b id="clock">0.0s</b></div>
+          <div><span>Gatherings</span> <b id="score">0</b></div>
+        </div>
+      </header>
+      <div class="scene">
+        <svg id="landscape" viewBox="0 0 900 400" aria-hidden="true">
+          <defs>
+            <linearGradient id="sky" x2=".05" y2="1">
+              <stop stop-color="#101433" />
+              <stop offset=".38" stop-color="#385184" />
+              <stop offset=".56" stop-color="#d68ca6" />
+              <stop offset=".64" stop-color="#895e91" />
+              <stop offset=".84" stop-color="#1e5364" />
+              <stop offset="1" stop-color="#0b2a3b" />
+            </linearGradient>
+            <radialGradient id="mist">
+              <stop stop-color="#fff6ae" stop-opacity=".52" />
+              <stop offset="1" stop-color="#facbbd" stop-opacity="0" />
+            </radialGradient>
+            <radialGradient id="lamp">
+              <stop stop-color="#ffffb9" />
+              <stop offset=".12" stop-color="#e6ff9a" stop-opacity=".8" />
+              <stop offset="1" stop-color="#90ff62" stop-opacity="0" />
+            </radialGradient>
+            <linearGradient id="water" x2="0" y2="1">
+              <stop stop-color="#473f77" />
+              <stop offset=".36" stop-color="#556a98" />
+              <stop offset="1" stop-color="#122f4d" />
+            </linearGradient>
+            <g id="tree">
+              <path
+                d="M0-183Q-7-148-12-137L-5-139Q-11-116-23-104L-10-108Q-19-79-36-66L-15-72Q-22-51-42-40L-18-45Q-29-24-51-12L-6-22 -4 0H4L5-20 46-11Q25-25 18-42L41-34Q18-53 16-69L35-61Q15-78 10-106L24-100Q10-117 5-139L12-135Z"
+              />
+            </g>
+            <g id="pinewood">
+              <use href="#tree" transform="translate(10 0) scale(.8 .7)" />
+              <use href="#tree" transform="translate(51 6) scale(.7 1.22)" />
+              <use href="#tree" transform="translate(88 0) scale(.71 .94)" />
+              <use href="#tree" transform="translate(116 0) scale(.59 .76)" />
+              <use href="#tree" transform="translate(144 0) scale(.53 .66)" />
+            </g>
+            <g id="rush">
+              <path
+                fill="none"
+                stroke="currentColor"
+                stroke-width="3"
+                d="M0 0q0-58-17-97M0 0q24-88 44-103M0 0Q-12-66-48-65M0 0Q12-62 6-102"
+              />
+              <path
+                fill="currentColor"
+                d="M0 0Q9-60 42-64 21-44 0 0Q-8-52-40-44 -20-39 0 0M0 0Q-17-48-14-82 -2-63 0 0"
+              />
+              <path stroke="#e2b05d" stroke-width="6" stroke-linecap="round" d="M-18-97l-6-16m30 11v-14" />
+            </g>
+            <g id="flower">
+              <path
+                d="M0 0Q-42 0-55-23 -39-24-23-19 -36-32-27-43 -10-36-5-19 -7-40 0-50 10-40 6-20 23-41 32-39 37-24 17-13 34-21 49-17 34 1 0 0Z"
+                fill="#d77197"
+              />
+              <path d="M0 0Q-20-3-29-19 -10-14-4-10L1-30 8-10 30-17Q18-4 0 0" fill="#ffb9bd" />
+              <ellipse cy="-7" rx="10" ry="3" fill="#ffed9f" />
+            </g>
+            <g id="insect">
+              <circle r="23" fill="url(#lamp)" />
+              <circle r="2.5" fill="#fffcd1" />
+            </g>
+          </defs>
+          <rect width="900" height="400" fill="url(#sky)" />
+          <ellipse cx="558" cy="123" rx="232" ry="192" fill="url(#mist)" />
+          <circle cx="558" cy="115" r="47" fill="#fff2c5" />
+          <circle cx="558" cy="115" r="53" stroke="#ffdc9a" stroke-opacity=".45" fill="none" />
+          <path
+            d="M0 143Q115 36 242 143T437 153Q473 119 541 151T677 128Q750 61 900 104V278H0Z"
+            fill="#4f507d"
+          />
+          <path
+            d="M0 124L150 86 313 182 390 144 460 173 553 209 705 130 819 157 900 131V270H0Z"
+            fill="#333965"
+          />
+          <g fill="#283157">
+            <use href="#pinewood" transform="translate(346 236) scale(1.4 .36)" />
+            <use href="#pinewood" transform="translate(772 218) scale(-1.1 .45)" />
+          </g>
+          <g fill="#182846">
+            <use href="#pinewood" transform="translate(36 229) scale(2.21 1.06)" />
+            <use href="#pinewood" transform="translate(876 241) scale(-1.8 1.06)" />
+          </g>
+          <path d="M0 228Q169 206 383 237T869 226L900 227V400H0Z" fill="url(#water)" />
+          <ellipse cx="565" cy="286" rx="158" ry="90" fill="url(#mist)" opacity=".77" />
+          <path
+            stroke="#f9cbaa"
+            stroke-width="3"
+            opacity=".85"
+            d="M508 246h96m-127 6h68m14 1h93m-132 8h92m-70 9h46m-73 10h94m-91 11h67m-67 10h32m17 3h33m-68 16h51"
+          />
+          <path
+            stroke="#acaed2"
+            stroke-width="2"
+            opacity=".53"
+            d="M161 241h208m237 24h97m-298 9h59m-237 3h96m40 19h76m38 20h131m-63 23h96m49-22h57"
+          />
+          <g fill="#0a2435">
+            <use href="#pinewood" transform="translate(6 265) scale(1.42 1.53)" />
+            <use href="#pinewood" transform="translate(900 267) scale(-1.21 1.34)" />
+            <path d="M0 179Q94 154 177 250L305 262H0ZM900 203Q804 188 729 247L621 252H900Z" />
+          </g>
+          <path d="M0 261Q185 275 260 334L494 382Q719 381 900 249V400H0Z" fill="#0e3c47" />
+          <path d="M0 261L192 348Q420 320 585 399L891 281 900 400H0Z" fill="#0b2737" />
+          <g color="#09202d">
+            <use href="#rush" transform="translate(96 397) scale(1.9)" />
+            <use href="#rush" transform="translate(820 395) scale(-1.7 1.61)" />
+            <use href="#rush" transform="translate(232 400) scale(.87)" />
+            <use href="#rush" transform="translate(712 405) scale(-.8 .94)" />
+          </g>
+          <g color="#19535a">
+            <use href="#rush" transform="translate(171 406) scale(-.96 1.2)" />
+            <use href="#rush" transform="translate(864 410) scale(1.04 .88)" />
+            <use href="#rush" transform="translate(339 418) scale(-.82 .81)" />
+          </g>
+          <g fill="#1d6768">
+            <ellipse cx="320" cy="314" rx="65" ry="9" />
+            <ellipse cx="610" cy="351" rx="72" ry="12" />
+            <ellipse cx="470" cy="342" rx="34" ry="6" />
+            <ellipse cx="677" cy="297" rx="35" ry="7" />
+          </g>
+          <use href="#flower" transform="translate(310 310) scale(.86)" />
+          <use href="#flower" transform="translate(619 348) scale(1.13)" />
+          <use href="#flower" transform="translate(674 294) scale(.55)" />
+          <g fill="#fffce6" opacity=".75">
+            <circle cx="677" cy="89" r="1.5" />
+            <circle cx="430" cy="13" r="1.1" />
+            <circle cx="375" cy="87" r="1.1" />
+            <circle cx="646" cy="61" r="0.65" />
+            <circle cx="319" cy="59" r="1.5" />
+            <circle cx="110" cy="58" r="1.5" />
+            <circle cx="59" cy="39" r="1.1" />
+            <circle cx="645" cy="81" r="0.65" />
+            <circle cx="206" cy="91" r="1.5" />
+            <circle cx="458" cy="15" r="1.5" />
+            <circle cx="633" cy="43" r="1.5" />
+            <circle cx="726" cy="43" r="1.5" />
+            <circle cx="104" cy="24" r="1.1" />
+            <circle cx="122" cy="67" r="1.5" />
+            <circle cx="165" cy="77" r="1.1" />
+            <circle cx="135" cy="41" r="1.1" />
+            <circle cx="428" cy="37" r="0.65" />
+            <circle cx="546" cy="78" r="0.65" />
+            <circle cx="543" cy="109" r="0.65" />
+            <circle cx="580" cy="106" r="1.5" />
+            <circle cx="421" cy="109" r="1.1" />
+            <circle cx="632" cy="49" r="1.5" />
+            <circle cx="662" cy="57" r="1.5" />
+            <circle cx="311" cy="104" r="0.65" />
+            <circle cx="697" cy="17" r="1.1" />
+            <circle cx="313" cy="103" r="0.65" />
+            <circle cx="682" cy="110" r="1.1" />
+            <circle cx="533" cy="112" r="1.1" />
+            <circle cx="80" cy="53" r="1.1" />
+            <circle cx="277" cy="87" r="1.5" />
+            <circle cx="250" cy="40" r="1.5" />
+            <circle cx="316" cy="27" r="1.5" />
+            <circle cx="525" cy="43" r="1.1" />
+            <circle cx="260" cy="15" r="1.5" />
+            <circle cx="236" cy="54" r="1.1" />
+            <circle cx="329" cy="64" r="0.65" />
+            <circle cx="284" cy="42" r="1.5" />
+            <circle cx="522" cy="77" r="0.65" />
+            <circle cx="427" cy="12" r="0.65" />
+            <circle cx="84" cy="89" r="1.1" />
+            <circle cx="784" cy="27" r="0.65" />
+            <circle cx="580" cy="72" r="1.5" />
+            <circle cx="467" cy="98" r="1.1" />
+            <circle cx="315" cy="64" r="0.65" />
+            <circle cx="195" cy="103" r="1.1" />
+            <circle cx="470" cy="37" r="0.65" />
+            <circle cx="602" cy="39" r="1.5" />
+            <circle cx="473" cy="106" r="0.65" />
+            <circle cx="555" cy="74" r="1.5" />
+            <circle cx="683" cy="52" r="1.1" />
+            <circle cx="740" cy="42" r="0.65" />
+            <circle cx="841" cy="23" r="1.5" />
+            <circle cx="159" cy="111" r="0.65" />
+            <circle cx="176" cy="24" r="1.5" />
+          </g>
+          <g id="still">
+            <use href="#insect" x="45" y="74" opacity="1.0" />
+            <use href="#insect" x="202" y="141" opacity="0.63" />
+            <use href="#insect" x="359" y="208" opacity="0.57" />
+            <use href="#insect" x="516" y="275" opacity="0.99" />
+            <use href="#insect" x="673" y="342" opacity="0.7" />
+            <use href="#insect" x="830" y="133" opacity="0.52" />
+            <use href="#insect" x="174" y="200" opacity="0.96" />
+            <use href="#insect" x="331" y="267" opacity="0.78" />
+            <use href="#insect" x="488" y="334" opacity="0.49" />
+            <use href="#insect" x="645" y="125" opacity="0.91" />
+            <use href="#insect" x="802" y="192" opacity="0.85" />
+            <use href="#insect" x="146" y="259" opacity="0.48" />
+            <use href="#insect" x="303" y="326" opacity="0.85" />
+            <use href="#insect" x="460" y="117" opacity="0.91" />
+            <use href="#insect" x="617" y="184" opacity="0.49" />
+            <use href="#insect" x="774" y="251" opacity="0.78" />
+            <use href="#insect" x="118" y="318" opacity="0.96" />
+            <use href="#insect" x="275" y="109" opacity="0.52" />
+            <use href="#insect" x="432" y="176" opacity="0.71" />
+            <use href="#insect" x="589" y="243" opacity="0.99" />
+            <use href="#insect" x="746" y="310" opacity="0.57" />
+            <use href="#insect" x="90" y="101" opacity="0.64" />
+            <use href="#insect" x="247" y="168" opacity="1.0" />
+            <use href="#insect" x="404" y="235" opacity="0.63" />
+            <use href="#insect" x="561" y="302" opacity="0.57" />
+            <use href="#insect" x="718" y="93" opacity="0.99" />
+            <use href="#insect" x="62" y="160" opacity="0.7" />
+            <use href="#insect" x="219" y="227" opacity="0.52" />
+            <use href="#insect" x="376" y="294" opacity="0.96" />
+            <use href="#insect" x="533" y="85" opacity="0.77" />
+            <use href="#insect" x="690" y="152" opacity="0.49" />
+            <use href="#insect" x="847" y="219" opacity="0.92" />
+            <use href="#insect" x="191" y="286" opacity="0.84" />
+            <use href="#insect" x="348" y="77" opacity="0.48" />
+            <use href="#insect" x="505" y="144" opacity="0.85" />
+            <use href="#insect" x="662" y="211" opacity="0.9" />
+            <use href="#insect" x="819" y="278" opacity="0.49" />
+            <use href="#insect" x="163" y="345" opacity="0.78" />
+            <use href="#insect" x="320" y="136" opacity="0.95" />
+            <use href="#insect" x="477" y="203" opacity="0.52" />
+            <use href="#insect" x="634" y="270" opacity="0.71" />
+            <use href="#insect" x="791" y="337" opacity="0.99" />
+            <use href="#insect" x="135" y="128" opacity="0.56" />
+            <use href="#insect" x="292" y="195" opacity="0.64" />
+            <use href="#insect" x="449" y="262" opacity="1.0" />
+            <use href="#insect" x="606" y="329" opacity="0.62" />
+            <use href="#insect" x="763" y="120" opacity="0.58" />
+            <use href="#insect" x="107" y="187" opacity="0.99" />
+          </g>
+        </svg>
+
+        <canvas
+          width="1800"
+          height="800"
+          tabindex="0"
+          aria-label="Firefly Garden. Tap the pond to gather the lights. Each gathering adds one point. Focus the scene and press A, S, D or F to choose a spot."
+        ></canvas>
+      </div>
+      <footer>
+        <div class="controls">
+          <button id="action">Gather lights</button><button id="pause">Pause</button
+          ><button id="reset">Reset</button>
+        </div>
+        <label
+          >Tempo<input
+            id="speed"
+            type="range"
+            min="0.25"
+            max="2"
+            step="0.25"
+            value="1"
+            aria-label="Tempo"
+          /><output id="tempo" for="speed">1×</output></label
+        >
+      </footer>
+      <p>
+        Tap the pond to gather the lights. Each gathering adds one point. Focus the scene and press A, S, D or F
+        to choose a spot.
+      </p>
+    </main>
+    <script>
+      const get = (selector) => document.querySelector(selector);
+      const canvas = get('canvas'),
+        ctx = canvas.getContext('2d');
+      const clock = get('#clock'),
+        counter = get('#score');
+      const W = 900,
+        H = 400,
+        TAU = 2 * Math.PI;
+      const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
+      const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+      let paused = reduced.matches,
+        speed = 1,
+        time = 0,
+        score = 0,
+        particles = [],
+        last = null,
+        scheduled = false;
+      const flash = { x: 450, y: 200, age: 10 };
+      function circle(x, y, r, fill) {
+        ctx.fillStyle = fill;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, TAU);
+        ctx.fill();
+      }
+      function ring(x, y, r, width, color) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, TAU);
+        ctx.stroke();
+      }
+      function initial() {
+        return Array.from({ length: 48 }, (_, i) => ({
+          x: 45 + ((i * 157) % 813),
+          y: 74 + ((i * 67) % 276),
+          vx: 11 * Math.cos(i * 3.6),
+          vy: 14 * Math.sin(i * 2.4),
+          phase: i * 2.4,
+          size: 1.5 + ((i * 7) % 13) * 0.12,
+        }));
+      }
+      function impulse(x, y) {
+        particles.forEach((p, i) => {
+          const d = Math.hypot(x - p.x, y - p.y) || 1;
+          p.vx = ((x - p.x) / d) * 94;
+          p.vy = ((y - p.y) / d) * 94;
+          p.phase = i * 0.082;
+        });
+      }
+      function advance(dt) {
+        particles.forEach((p, i) => {
+          p.phase += dt * (2.3 + (i % 7) * 0.24);
+          const theta = i * 2.4 + time * (1.45 + (i % 4) * 0.1);
+          // Each light seeks a different point on the expanding ring, then drifts home.
+          const draw = Math.max(0, 1 - flash.age / 4);
+          const radius = (32 + (i % 6) * 12) * (1 + flash.age * 0.18);
+          const x =
+            draw > 0
+              ? flash.x + Math.cos(theta) * radius
+              : 45 + ((i * 157) % 813) + 65 * Math.sin(time * 0.55 + i);
+          const y =
+            draw > 0
+              ? flash.y + Math.sin(theta) * radius * 0.66
+              : 74 + ((i * 67) % 276) + 43 * Math.cos(0.7 * time + i);
+          const k = draw > 0 ? 5 + draw * 11 : 1.3;
+          const drag = Math.exp(-dt * (draw > 0 ? 5.6 : 1.9));
+          p.vx = clamp((p.vx + ((x - p.x) * k + 60 * Math.sin(p.phase)) * dt) * drag, -470, 470);
+          p.vy = clamp((p.vy + ((y - p.y) * k + 55 * Math.cos(p.phase * 1.48)) * dt) * drag, -320, 320);
+          p.x = clamp(p.x + p.vx * dt, 14, W - 14);
+          p.y = clamp(p.y + p.vy * dt, 19, H - 15);
+        });
+      }
+      // Reuse two soft glows instead of building 48 gradients on every frame.
+      function glowSprite(rgb) {
+        const sprite = document.createElement?.('canvas');
+        if (!sprite) return;
+        sprite.width = sprite.height = 108;
+        const g = sprite.getContext('2d');
+        const halo = g.createRadialGradient(54, 54, 0, 54, 54, 54);
+        for (const [at, alpha] of [
+          [0, 1],
+          [0.1, 0.88],
+          [0.26, 0.45],
+          [0.57, 0.13],
+          [1, 0],
+        ]) {
+          halo.addColorStop(at, 'rgba(' + rgb + ',' + alpha + ')');
+        }
+        g.fillStyle = halo;
+        g.fillRect(0, 0, 108, 108);
+        return sprite;
+      }
+      const halos = [glowSprite('222,255,91'), glowSprite('107,255,226')];
+      function paint() {
+        if (flash.age < 3) {
+          for (let i = 0; i < 3; i++) {
+            const age = flash.age - i * 0.4;
+            if (age < 0) continue;
+            ctx.globalAlpha = Math.max(0, 0.88 - age * 0.37);
+            ctx.strokeStyle = '#efffb4';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.ellipse(flash.x, flash.y, 19 + age * 85, 10 + age * 42, 0, 0, TAU);
+            ctx.stroke();
+          }
+        }
+        particles.forEach((p, i) => {
+          const glow = 0.28 + 0.72 * Math.pow((1 + Math.cos(p.phase)) / 2, 2);
+          const tint = i % 5 === 1 ? '#86ffed' : '#e5ff74';
+          ctx.globalAlpha = glow * 0.52;
+          ctx.beginPath();
+          ctx.moveTo(p.x, p.y);
+          ctx.lineTo(p.x - p.vx * 0.05, p.y - p.vy * 0.05);
+          ctx.strokeStyle = tint;
+          ctx.lineWidth = p.size * 0.85;
+          ctx.stroke();
+          const radius = p.size * 10.5,
+            halo = halos[i % 5 === 1 ? 1 : 0];
+          ctx.globalAlpha = glow;
+          if (halo) ctx.drawImage(halo, p.x - radius, p.y - radius, 2 * radius, 2 * radius);
+          ctx.globalAlpha = 0.45 + glow * 0.55;
+          circle(p.x, p.y, p.size, '#fffed1');
+          if (p.y > 140 && p.x > 250 && p.x < 720) {
+            ctx.globalAlpha = 0.32 * glow;
+            ctx.fillStyle = tint;
+            ctx.beginPath();
+            ctx.ellipse(p.x, 265 + Math.abs(250 - p.y) * 0.32 + 8 * Math.cos(i), 6 * glow, 1.3, 0, 0, TAU);
+            ctx.fill();
+          }
+        });
+        ctx.globalAlpha = 1;
+      }
+
+      function reset() {
+        time = 0;
+        score = 0;
+        last = null;
+        Object.assign(flash, { x: 450, y: 200, age: 10 });
+        particles = initial();
+        draw();
+      }
+      function pulse(x, y) {
+        Object.assign(flash, { x, y, age: 0 });
+        score++;
+        impulse(x, y);
+        draw();
+      }
+      function interact(lane = 0) {
+        const index = Number.isInteger(lane) ? clamp(lane, 0, 3) : 0;
+        pulse(((index + 0.5) * W) / 4, 220);
+      }
+      function step(seconds) {
+        if (!Number.isFinite(seconds) || seconds <= 0) return;
+        const dt = Math.min(0.25, seconds),
+          count = Math.ceil(dt * 120);
+        for (let i = 0; i < count; i++) {
+          time += dt / count;
+          flash.age += dt / count;
+          advance(dt / count);
+        }
+      }
+      window.playground = {
+        reset,
+        step,
+        interact,
+        getState: () => ({ time, score, particles: particles.map((p) => ({ ...p })) }),
+      };
+      function draw() {
+        ctx.clearRect(0, 0, W, H);
+        paint();
+        const label = time.toFixed(1) + 's';
+        if (clock.textContent !== label) clock.textContent = label;
+        if (counter.textContent !== String(score)) counter.textContent = String(score);
+      }
+      function schedule() {
+        if (!scheduled && !paused && !document.hidden) {
+          scheduled = true;
+          requestAnimationFrame(frame);
+        }
+      }
+      function frame(now) {
+        scheduled = false;
+        if (paused || document.hidden) return;
+        if (last !== null) step(Math.min((now - last) / 1000, 0.055) * speed);
+        last = now;
+        draw();
+        schedule();
+      }
+      function setPaused(value) {
+        paused = value;
+        last = null;
+        get('#pause').textContent = paused ? 'Resume' : 'Pause';
+        schedule();
+      }
+      get('#pause').onclick = () => setPaused(!paused);
+      get('#reset').onclick = reset;
+      get('#speed').oninput = (e) => {
+        speed = Number(e.target.value);
+        get('#tempo').textContent = speed + '×';
+      };
+      get('#action').onclick = () => pulse(450, 230);
+      canvas.onclick = (e) => {
+        if (!e.detail) {
+          pulse(450, 230);
+          return;
+        }
+        const r = canvas.getBoundingClientRect();
+        pulse(
+          clamp(((e.clientX - r.left) * W) / r.width, 0, W),
+          clamp(((e.clientY - r.top) * H) / r.height, 0, H),
+        );
+      };
+      canvas.onkeydown = (e) => {
+        if (e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
+        const lane = ['a', 's', 'd', 'f'].indexOf(e.key.toLowerCase());
+        if (lane >= 0) interact(lane);
+        else if (e.key === ' ' || e.key === 'Enter') {
+          e.preventDefault();
+          pulse(450, 230);
+        }
+      };
+      document.addEventListener('visibilitychange', () => {
+        last = null;
+        schedule();
+      });
+      reduced.addEventListener?.('change', (event) => {
+        if (event.matches) setPaused(true);
+      });
+      ctx.scale(2, 2);
+      get('.scene').className = 'scene live';
+      reset();
+      setPaused(paused);
+    </script>
+  </body>
+</html>

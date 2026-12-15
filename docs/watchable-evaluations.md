@@ -4,6 +4,22 @@ Three new public visual-code cases: Kinetic Marble Lab, Firefly Garden, Pocket R
 
 Reference solutions appear at `/cases/playground`, explicitly labeled as references, not agent outputs or benchmark scores. Case library links to the playground; individual challenge links and the Watchable playground New Run preset configure evaluation without starting it.
 
+## Try the interactive references
+
+Start in the [public playground](https://rasputinkaiser.github.io/OpenEval/#playground) or open **Case library → Evaluation playground** in the local app. The public examples and the local references use the same HTML. On the comparison chart, open the first illustrative attempt and change the run from Baseline to Prompt revision to see an example boundary bug and its correction.
+
+| Reference | Try it | What to look for |
+| --- | --- | --- |
+| [Field route](../cases/visual-code/visual-map-route-planner-v2.case.json) | Select Watchtower and advance to Finish. | The path fills as you move. Next stops at the last landmark. Selecting a stop interrupts the tour. |
+| [Marble lab](../cases/visual-code/visual-kinetic-marble-lab.case.json) | Pause, reset and launch once. Resume at half speed. | The first launch adds one point with the clock stopped. Look for changes in direction on impact. |
+| [Firefly garden](../cases/visual-code/visual-firefly-garden.case.json) | Select two distant water lilies in succession. | The lights gather at the new point, circle it and disperse. |
+
+The two canvas scenes accept touch and pointer input. With the canvas focused, A, S, D and F target four positions from left to right. Space or Enter triggers the center action. A reduced motion preference starts the scenes paused.
+
+The visual-code reference scripts copy the same self-contained documents that the app displays. The checks cover state changes. Evaluating how convincing the motion looks still takes a viewer.
+
+## Playback
+
 Shared artifact previews add Play/Stop, Replay and Tall view. Static preview is the default. Playback runs inline scripts in a sandbox with no same-origin, parent navigation, popups or forms permissions. A prepended CSP blocks network subresources, nested frames, objects and form submissions; external dependencies are unsupported. The preview is an interactive artifact viewer, not an evaluation verdict. Stop/Replay remount and reset the document; use an artifact's own Pause control to preserve simulation state.
 
 Expanded running/pending case previews poll for artifact bytes every four seconds after each request completes; unchanged srcDoc content is retained. Terminal/collapsed stages stop polling. This observes saved file revisions, not a video stream of the agent's desktop, and a changed document restarts its animation.

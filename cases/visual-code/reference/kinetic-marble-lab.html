@@ -1,11 +1,627 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Kinetic Marble Lab</title><style>
-*{box-sizing:border-box}body{margin:0;background:#101218;color:#f3f2f8;font:14px system-ui;padding:24px}main{max-width:900px;margin:auto}.eyebrow{color:#bba2ff;font-size:11px;letter-spacing:.15em}h1{font-size:clamp(24px,4vw,38px);letter-spacing:-.04em;margin:10px 0}p{color:#b9bdcc;line-height:1.6}.stage{border:1px solid #ffffff20;border-radius:18px;overflow:hidden;background:radial-gradient(ellipse at 50% 100%,#bba2ff18,transparent 70%),#151923}canvas{display:block;width:100%;aspect-ratio:16/9;touch-action:manipulation}.stats,.controls{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:16px}.stats div{flex:1;background:#ffffff07;border-radius:12px;padding:14px;min-width:95px}strong{display:block;font-size:22px;font-variant-numeric:tabular-nums;margin-top:6px}small{color:#acb4c8}button{min-height:44px;border:1px solid #ffffff25;border-radius:8px;background:#252a39;color:#fff;padding:8px 16px;cursor:pointer;transition:background .15s,transform .15s}button:hover{background:#363d52}button:active{transform:scale(.96)}button:focus-visible,input:focus-visible,canvas:focus-visible{outline:2px solid #bba2ff;outline-offset:3px}label{display:flex;align-items:center;gap:8px}@media(max-width:480px){body{padding:14px}}@media(prefers-reduced-motion:reduce){*{transition:none!important}}
-</style><main><div class="eyebrow">OPEN EVAL / PLAYGROUND</div><h1>Kinetic Marble Lab</h1><p>Gravity, collisions, and a handful of colorful chaos.</p><div class="stage"><canvas width="640" height="360" tabindex="0" aria-label="Kinetic Marble Lab interactive scene"></canvas></div><div class="stats"><div><small>Time in motion</small><strong id="clock">0.0s</strong></div><div><small>Interactions / bounces</small><strong id="score">0</strong></div><div><small>Particles</small><strong>18</strong></div></div><div class="controls"><button id="pause">Pause</button><button id="reset">Reset</button><button id="action">Send a ripple</button><label>Tempo <input id="speed" aria-label="Tempo" type="range" min="0.25" max="2" step="0.25" value="1"></label></div><p>Tap the scene to add energy. Adjust tempo or pause to study the motion. This reference demonstrates one solution; it is not an agent result.</p></main><script>const canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d');
-const mode="marbles", count=18;let time=0,score=0,paused=false,speed=1,particles=[];
-function reset(){time=0;score=0;particles=Array.from({length:count},(_,i)=>({x:30+(i*73)%580,y:mode==='rhythm'?(i===0?330:(i*47)%290):30+(i*41)%280,vx:(i%3-1)*45,vy:20+i%7*9,phase:i*.7,lane:i%4}));}
-function interact(lane=0){if(mode==='rhythm'){const p=particles.find(p=>p.lane===lane&&p.y>=300);if(p){score++;p.y=0;}}else{particles.forEach((p,i)=>{p.vy=-90-i%7*12;p.vx+=mode==='fireflies'?25:10;});score++;}}
-function step(dt){dt=Math.max(0,Math.min(.05,Number(dt)||0));time+=dt;particles.forEach((p,i)=>{if(mode==='marbles'){p.vy+=180*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;if(p.y>338){p.y=338;p.vy=-Math.abs(p.vy)*.92;score++;}if(p.x<12||p.x>628){p.vx*=-1;p.x=Math.max(12,Math.min(628,p.x));}}else if(mode==='fireflies'){p.phase+=dt*(1+i%4*.15);p.x=(p.x+(Math.cos(p.phase)*22+p.vx*.1)*dt+640)%640;p.y=(p.y+(Math.sin(p.phase)*18+p.vy*.1)*dt+360)%360;}else{p.x=80+p.lane*160;p.y+=65*dt;if(p.y>360)p.y=0;}});}
-window.playground={reset,step,interact,getState:()=>({time,score,particles:particles.map(p=>({...p}))})};reset();
-function draw(){ctx.clearRect(0,0,640,360);ctx.strokeStyle='#ffffff12';ctx.lineWidth=1;for(let x=0;x<640;x+=40){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,360);ctx.stroke();}if(mode==='rhythm'){ctx.strokeStyle='#ffb18a88';ctx.strokeRect(0,300,640,42);}particles.forEach((p,i)=>{ctx.fillStyle=['#bba2ff','#83ecc4','#ffb18a','#91c9ff'][i%4];ctx.shadowColor=ctx.fillStyle;ctx.shadowBlur=mode==='fireflies'?18:6;ctx.globalAlpha=mode==='fireflies'?.45+.55*(1+Math.sin(p.phase))/2:1;ctx.beginPath();ctx.arc(p.x,p.y,mode==='fireflies'?3:mode==='rhythm'?9:8+i%5,0,Math.PI*2);ctx.fill();});ctx.globalAlpha=1;ctx.shadowBlur=0;document.querySelector('#score').textContent=score;document.querySelector('#clock').textContent=time.toFixed(1)+'s';}
-let last=0;function frame(now){if(!last)last=now;if(!paused&&!document.hidden)step((now-last)/1000*speed);last=now;draw();requestAnimationFrame(frame);}requestAnimationFrame(frame);
-document.querySelector('#pause').onclick=()=>{paused=!paused;document.querySelector('#pause').textContent=paused?'Resume':'Pause';};document.querySelector('#reset').onclick=reset;document.querySelector('#action').onclick=()=>interact(0);document.querySelector('#speed').oninput=e=>speed=Number(e.target.value);canvas.onclick=e=>interact(Math.min(3,Math.floor((e.clientX-canvas.getBoundingClientRect().left)/canvas.getBoundingClientRect().width*4)));document.addEventListener('keydown',e=>{const k=['a','s','d','f'].indexOf(e.key.toLowerCase());if(k>=0)interact(k);});if(matchMedia('(prefers-reduced-motion: reduce)').matches){paused=true;document.querySelector('#pause').textContent='Resume';}draw();</script></html>
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Kinetic Marble Lab</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #16132a;
+        color: #f8f6ef;
+        font:
+          14px/1.4 system-ui,
+          sans-serif;
+        color-scheme: dark;
+      }
+      main {
+        width: min(100%, max(570px, (100dvh - 162px) * 2.25), 1080px);
+        margin: auto;
+      }
+      header,
+      footer,
+      .metrics,
+      .controls,
+      label {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      header,
+      footer {
+        justify-content: space-between;
+        padding: 12px 16px;
+      }
+      header {
+        gap: 8px;
+      }
+      h1 {
+        margin: 0;
+        font:
+          800 clamp(19px, 3vw, 26px) / 1.1 system-ui,
+          sans-serif;
+        letter-spacing: -0.03em;
+      }
+      .metrics {
+        font-variant-numeric: tabular-nums;
+        font-weight: 600;
+        gap: 18px;
+        font-size: 16px;
+      }
+      .metrics span {
+        font-size: 11px;
+        font-weight: 500;
+        color: #bac5cf;
+        margin-right: 5px;
+      }
+      .metrics b {
+        color: #ffbc73;
+      }
+      .scene {
+        position: relative;
+        aspect-ratio: 9/4;
+        isolation: isolate;
+      }
+      svg,
+      canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+        position: absolute;
+        inset: 0;
+      }
+      canvas {
+        cursor: crosshair;
+        touch-action: manipulation;
+      }
+      canvas:focus-visible {
+        outline: 3px solid #ffbc73;
+        outline-offset: -3px;
+      }
+      .live #still {
+        display: none;
+      }
+      footer {
+        flex-wrap: wrap;
+        gap: 6px 16px;
+        padding-block: 10px 2px;
+      }
+      button {
+        min-height: 44px;
+        padding: 0 13px;
+        border-radius: 8px;
+        border: 1px solid #ffffff35;
+        color: inherit;
+        font: 650 14px system-ui;
+        background: #ffffff08;
+        cursor: pointer;
+        touch-action: manipulation;
+      }
+      button:hover {
+        background: #ffffff19;
+      }
+      button:active {
+        transform: translateY(1px);
+      }
+      button:focus-visible,
+      input:focus-visible {
+        outline: 3px solid #ffbc73;
+        outline-offset: 2px;
+      }
+      #action {
+        background: #ffbc73;
+        color: #16132a;
+        border-color: transparent;
+      }
+      #pause {
+        min-width: 85px;
+      }
+      label {
+        min-height: 44px;
+        flex: 1;
+        max-width: 270px;
+      }
+      input {
+        min-width: 60px;
+        width: 100%;
+        height: 36px;
+        accent-color: #ffbc73;
+      }
+      output {
+        min-width: 45px;
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+      }
+      p {
+        color: #c0cbd4;
+        font-size: 13px;
+        margin: 4px 16px 0;
+        padding-bottom: 10px;
+      }
+      @media (max-width: 615px) {
+        header {
+          flex-wrap: wrap;
+          gap: 6px;
+          padding: 10px 12px;
+        }
+        .metrics {
+          font-size: 14px;
+          gap: 12px;
+        }
+        .metrics span {
+          display: block;
+          font-size: 11px;
+          margin: 0;
+        }
+        h1 {
+          font-size: 20px;
+        }
+        footer {
+          padding: 10px 10px 0;
+          gap: 2px;
+        }
+        label {
+          flex: 1 1 100%;
+          max-width: none;
+          padding-inline: 3px;
+        }
+        .controls {
+          width: 100%;
+          display: flex;
+          gap: 6px;
+        }
+        button {
+          padding-inline: 7px;
+          font-size: 13px;
+          flex: 1;
+        }
+        #action {
+          flex: 1.6;
+          white-space: nowrap;
+        }
+        #pause {
+          min-width: 68px;
+        }
+        p {
+          margin: 0 12px;
+          font-size: 12px;
+        }
+      }
+      @media (max-width: 420px) {
+        h1 {
+          width: 100%;
+        }
+        .metrics {
+          width: 100%;
+          justify-content: space-between;
+        }
+        .metrics span {
+          display: inline;
+          margin-right: 5px;
+        }
+      }
+      @media (max-width: 318px) {
+        .metrics span {
+          display: block;
+        }
+        button {
+          padding-inline: 4px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Kinetic Marble Lab</h1>
+        <div class="metrics">
+          <div><span>Marbles</span> 18</div>
+          <div><span>Time</span> <b id="clock">0.0s</b></div>
+          <div><span>Score</span> <b id="score">0</b></div>
+        </div>
+      </header>
+      <div class="scene">
+        <svg id="landscape" viewBox="0 0 900 400" aria-hidden="true">
+          <defs>
+            <linearGradient id="playfield" x2="0" y2="1">
+              <stop stop-color="#342353" />
+              <stop offset=".66" stop-color="#171938" />
+              <stop offset="1" stop-color="#102139" />
+            </linearGradient>
+            <linearGradient id="metal" x2=".3" y2="1">
+              <stop stop-color="#ffeed2" />
+              <stop offset=".39" stop-color="#c7b7ec" />
+              <stop offset=".6" stop-color="#604694" />
+              <stop offset="1" stop-color="#302352" />
+            </linearGradient>
+            <pattern id="perfs" width="28" height="28" patternUnits="userSpaceOnUse">
+              <circle cx="14" cy="14" r="1.6" fill="#aba7f2" opacity=".25" />
+            </pattern>
+            <g id="pin">
+              <circle cy="7" r="33" fill="#080617" opacity=".65" />
+              <circle r="30" fill="url(#metal)" />
+              <circle r="25" fill="#251531" stroke="#17112a" stroke-width="3" />
+              <circle r="22" fill="#d74532" stroke="#ff9a56" stroke-width="3" />
+              <circle r="17" fill="#ff733d" stroke="#ffcd73" stroke-width="2" />
+              <path fill="#ffedba" d="M0-14 4-4 13 0 4 4 0 14 -4 4 -13 0 -4-4Z" />
+              <ellipse cx="-6" cy="-12" rx="8" ry="3.8" transform="rotate(-24)" fill="#fff6db" opacity=".59" />
+            </g>
+            <g id="print" fill="none" stroke-linecap="round" opacity=".8">
+              <path d="M-7 60L202 331Q253 386 292 328L437 159" stroke="#905fd6" stroke-width="30" />
+              <path d="M-7 60L202 331Q253 386 292 328L437 159" stroke="#ff924b" stroke-width="12" />
+              <path d="M-7 60L202 331Q253 386 292 328L437 159" stroke="#ffd36b" stroke-width="5" />
+              <path
+                d="M-4 116L182 353Q218 394 260 380M204 28l101 129 106-129M212 3l93 116 90-116"
+                stroke="#e5afff"
+                opacity=".45"
+                stroke-width="3"
+              />
+              <path
+                d="M30 329l18-21 18 21m-36 18 18-21 18 21m-36 18 18-21 18 21"
+                stroke-width="6"
+                stroke="#71dfdd"
+              />
+            </g>
+            <g id="ball">
+              <circle r="16" cy="3" fill="#090321" />
+              <circle r="16" />
+              <circle cx="-4" cy="-6" r="6" fill="#fff" opacity=".64" />
+              <ellipse
+                rx="6"
+                ry="14"
+                fill="none"
+                stroke="#fff"
+                stroke-opacity=".56"
+                stroke-width="2"
+                transform="rotate(35)"
+              />
+            </g>
+          </defs>
+          <rect width="900" height="400" fill="url(#playfield)" />
+          <rect width="900" height="400" fill="url(#perfs)" />
+          <g stroke="#b8a1fa" fill="none" opacity=".4" stroke-width="2">
+            <circle cx="450" cy="135" r="62" />
+            <circle cx="450" cy="135" r="68" />
+            <circle cx="450" cy="135" r="76" stroke-dasharray="2 8" stroke-width="9" />
+          </g>
+          <use href="#print" />
+          <use href="#print" transform="translate(900 0) scale(-1 1)" />
+          <rect
+            x="4"
+            y="4"
+            width="892"
+            height="392"
+            rx="13"
+            fill="none"
+            stroke="url(#metal)"
+            stroke-width="8"
+          />
+          <path
+            d="M19 389H881"
+            stroke="#f39b5b"
+            stroke-linecap="round"
+            stroke-width="5"
+            stroke-dasharray="16 11"
+          />
+          <use href="#pin" x="170" y="137" />
+          <use href="#pin" x="450" y="135" />
+          <use href="#pin" x="730" y="137" />
+          <use href="#pin" x="304" y="258" />
+          <use href="#pin" x="596" y="258" />
+          <g id="still">
+            <use href="#ball" x="57" y="115" fill="#ff8367" />
+            <use href="#ball" x="108" y="182" fill="#54d9ea" />
+            <use href="#ball" x="141" y="62" fill="#ffd062" />
+            <use href="#ball" x="222" y="226" fill="#bc98ff" />
+            <use href="#ball" x="303" y="83" fill="#66ebb0" />
+            <use href="#ball" x="375" y="193" fill="#ff8dbc" />
+            <use href="#ball" x="378" y="294" fill="#ff8367" />
+            <use href="#ball" x="447" y="270" fill="#54d9ea" />
+            <use href="#ball" x="488" y="68" fill="#ffd062" />
+            <use href="#ball" x="542" y="141" fill="#bc98ff" />
+            <use href="#ball" x="566" y="326" fill="#66ebb0" />
+            <use href="#ball" x="660" y="212" fill="#ff8dbc" />
+            <use href="#ball" x="698" y="58" fill="#ff8367" />
+            <use href="#ball" x="757" y="282" fill="#54d9ea" />
+            <use href="#ball" x="818" y="155" fill="#ffd062" />
+            <use href="#ball" x="857" y="48" fill="#bc98ff" />
+            <use href="#ball" x="106" y="312" fill="#66ebb0" />
+            <use href="#ball" x="516" y="221" fill="#ff8dbc" />
+          </g>
+        </svg>
+
+        <canvas
+          width="1800"
+          height="800"
+          tabindex="0"
+          aria-label="Kinetic Marble Lab. Tap the board to launch nearby marbles. Focus it and press A, S, D or F to aim. Each launch, bumper hit and floor bounce scores a point."
+        ></canvas>
+      </div>
+      <footer>
+        <div class="controls">
+          <button id="action">Launch</button><button id="pause">Pause</button><button id="reset">Reset</button>
+        </div>
+        <label
+          >Tempo<input
+            id="speed"
+            type="range"
+            min="0.25"
+            max="2"
+            step="0.25"
+            value="1"
+            aria-label="Tempo"
+          /><output id="tempo" for="speed">1×</output></label
+        >
+      </footer>
+      <p>
+        Tap the board to launch nearby marbles. Focus it and press A, S, D or F to aim. Each launch, bumper hit
+        and floor bounce scores a point.
+      </p>
+    </main>
+    <script>
+      const get = (selector) => document.querySelector(selector);
+      const canvas = get('canvas'),
+        ctx = canvas.getContext('2d');
+      const clock = get('#clock'),
+        counter = get('#score');
+      const W = 900,
+        H = 400,
+        TAU = 2 * Math.PI;
+      const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
+      const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+      let paused = reduced.matches,
+        speed = 1,
+        time = 0,
+        score = 0,
+        particles = [],
+        last = null,
+        scheduled = false;
+      const flash = { x: 450, y: 200, age: 10 };
+      function circle(x, y, r, fill) {
+        ctx.fillStyle = fill;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, TAU);
+        ctx.fill();
+      }
+      function ring(x, y, r, width, color) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, TAU);
+        ctx.stroke();
+      }
+      // Resolve contacts in small, reproducible steps. Each pin is an immovable circle.
+      const colors = ['#ff8367', '#54d9ea', '#ffd062', '#bc98ff', '#66ebb0', '#ff8dbc'];
+      const pins = [
+        [170, 137],
+        [450, 135],
+        [730, 137],
+        [304, 258],
+        [596, 258],
+      ];
+      const R = 16;
+      function initial() {
+        posts.forEach((pin) => (pin.hit = -5));
+        return Array.from({ length: 18 }, (_, i) => ({
+          x: 62 + (i % 9) * 96 + (i < 9 ? 0 : 22),
+          y: 32 + Math.floor(i / 9) * 45 + 6 * Math.sin(i * 4.2),
+          vx: 95 * Math.sin(i * 2.3),
+          vy: 24 * Math.cos(i),
+          spin: i * 0.78,
+        }));
+      }
+      function impulse(x, y) {
+        particles.forEach((p, i) => {
+          const dx = p.x - x,
+            dy = p.y - y;
+          const d = Math.hypot(dx, dy) || 1,
+            strength = 160 + 520 * Math.exp(-d / 230);
+          p.vx = clamp(p.vx + (dx / d) * strength + Math.sin(i * 8) * 64, -590, 590);
+          p.vy = clamp(-strength * (1.35 - (dy / d) * 0.2), -750, -80);
+        });
+      }
+      function collide(a, b, r, fixed) {
+        const dx = a.x - b.x,
+          dy = a.y - b.y;
+        if (dx * dx + dy * dy >= r * r) return;
+        const d = Math.hypot(dx, dy),
+          nx = d ? dx / d : 1,
+          ny = d ? dy / d : 0;
+        const share = fixed ? 1 : 0.5;
+        const shift = (r - d) * share;
+        a.x += nx * shift;
+        a.y += ny * shift;
+        if (!fixed) {
+          b.x -= nx * shift;
+          b.y -= ny * shift;
+        }
+        const speed = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
+        if (speed >= 0) return;
+        const kick = -speed * share * (fixed ? 1.04 : 1.9);
+        a.vx += nx * kick;
+        a.vy += ny * kick;
+        if (fixed) {
+          if (speed < -95) {
+            score++;
+            b.hit = time;
+          }
+        } else {
+          b.vx -= nx * kick;
+          b.vy -= ny * kick;
+        }
+      }
+      const posts = pins.map(([x, y]) => ({ x, y, vx: 0, vy: 0, hit: -5 }));
+      function advance(dt) {
+        for (const p of particles) {
+          p.vy += 650 * dt;
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.spin += p.vx * dt * 0.027;
+        }
+        for (let i = 0; i < particles.length; i++) {
+          const p = particles[i];
+          for (let j = i + 1; j < particles.length; j++) collide(p, particles[j], R * 2, false);
+          for (const pin of posts) collide(p, pin, 46, true);
+          if (p.x < R + 10 || p.x > W - R - 10) {
+            p.x = clamp(p.x, R + 10, W - R - 10);
+            p.vx = (p.x < W / 2 ? 1 : -1) * Math.abs(p.vx) * 0.94;
+          }
+          if (p.y < R + 9) {
+            p.y = R + 9;
+            p.vy = Math.abs(p.vy) * 0.86;
+          }
+          if (p.y > H - R - 10) {
+            p.y = H - R - 10;
+            // Spring rail keeps the board in play.
+            p.vy = -clamp(Math.abs(p.vy) * 0.95 + 45, 390, 645);
+            p.vx = clamp(p.vx * 0.95 + Math.sin(i + time * 4) * 78, -480, 480);
+            score++;
+          }
+          p.vx = clamp(p.vx, -660, 660);
+          p.vy = clamp(p.vy, -770, 770);
+        }
+      }
+      function paint() {
+        for (const pin of posts) {
+          const age = time - pin.hit;
+          if (age >= 0 && age < 0.25) {
+            ctx.globalAlpha = 1 - age * 4;
+            ring(pin.x, pin.y, 30 + age * 110, 4, '#ffae5e');
+            ctx.globalAlpha = 1;
+          }
+        }
+        if (flash.age < 0.45) {
+          ctx.globalAlpha = 1 - flash.age / 0.45;
+          ring(flash.x, flash.y, 24 + flash.age * 670, 3, '#ffce7e');
+          ctx.globalAlpha = 1;
+        }
+        particles.forEach((p, i) => {
+          const color = colors[i % 6];
+          ctx.strokeStyle = color;
+          ctx.lineCap = 'round';
+          ctx.globalAlpha = 0.23;
+          ctx.lineWidth = 12;
+          ctx.beginPath();
+          ctx.moveTo(p.x, p.y);
+          ctx.lineTo(p.x - p.vx * 0.043, p.y - p.vy * 0.043);
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+          circle(p.x + 3, p.y + 6, R + 2, '#01031080');
+          circle(p.x, p.y, R, color);
+          circle(p.x + 1, p.y + 2, 14.8, '#11122b60');
+          circle(p.x - 2, p.y - 3, 12.5, color);
+          ctx.beginPath();
+          ctx.ellipse(p.x, p.y, 5.5, 14, p.spin, 0, TAU);
+          ctx.strokeStyle = '#fffcdf9c';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+          circle(p.x - 5, p.y - 6, 5, '#fff8df87');
+          circle(p.x - 6, p.y - 7, 2.8, '#ffffff');
+        });
+      }
+
+      function reset() {
+        time = 0;
+        score = 0;
+        last = null;
+        Object.assign(flash, { x: 450, y: 200, age: 10 });
+        particles = initial();
+        draw();
+      }
+      function pulse(x, y) {
+        Object.assign(flash, { x, y, age: 0 });
+        score++;
+        impulse(x, y);
+        draw();
+      }
+      function interact(lane = 0) {
+        const index = Number.isInteger(lane) ? clamp(lane, 0, 3) : 0;
+        pulse(((index + 0.5) * W) / 4, 220);
+      }
+      function step(seconds) {
+        if (!Number.isFinite(seconds) || seconds <= 0) return;
+        const dt = Math.min(0.25, seconds),
+          count = Math.ceil(dt * 120);
+        for (let i = 0; i < count; i++) {
+          time += dt / count;
+          flash.age += dt / count;
+          advance(dt / count);
+        }
+      }
+      window.playground = {
+        reset,
+        step,
+        interact,
+        getState: () => ({ time, score, particles: particles.map((p) => ({ ...p })) }),
+      };
+      function draw() {
+        ctx.clearRect(0, 0, W, H);
+        paint();
+        const label = time.toFixed(1) + 's';
+        if (clock.textContent !== label) clock.textContent = label;
+        if (counter.textContent !== String(score)) counter.textContent = String(score);
+      }
+      function schedule() {
+        if (!scheduled && !paused && !document.hidden) {
+          scheduled = true;
+          requestAnimationFrame(frame);
+        }
+      }
+      function frame(now) {
+        scheduled = false;
+        if (paused || document.hidden) return;
+        if (last !== null) step(Math.min((now - last) / 1000, 0.055) * speed);
+        last = now;
+        draw();
+        schedule();
+      }
+      function setPaused(value) {
+        paused = value;
+        last = null;
+        get('#pause').textContent = paused ? 'Resume' : 'Pause';
+        schedule();
+      }
+      get('#pause').onclick = () => setPaused(!paused);
+      get('#reset').onclick = reset;
+      get('#speed').oninput = (e) => {
+        speed = Number(e.target.value);
+        get('#tempo').textContent = speed + '×';
+      };
+      get('#action').onclick = () => pulse(450, 230);
+      canvas.onclick = (e) => {
+        if (!e.detail) {
+          pulse(450, 230);
+          return;
+        }
+        const r = canvas.getBoundingClientRect();
+        pulse(
+          clamp(((e.clientX - r.left) * W) / r.width, 0, W),
+          clamp(((e.clientY - r.top) * H) / r.height, 0, H),
+        );
+      };
+      canvas.onkeydown = (e) => {
+        if (e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
+        const lane = ['a', 's', 'd', 'f'].indexOf(e.key.toLowerCase());
+        if (lane >= 0) interact(lane);
+        else if (e.key === ' ' || e.key === 'Enter') {
+          e.preventDefault();
+          pulse(450, 230);
+        }
+      };
+      document.addEventListener('visibilitychange', () => {
+        last = null;
+        schedule();
+      });
+      reduced.addEventListener?.('change', (event) => {
+        if (event.matches) setPaused(true);
+      });
+      ctx.scale(2, 2);
+      get('.scene').className = 'scene live';
+      reset();
+      setPaused(paused);
+    </script>
+  </body>
+</html>
