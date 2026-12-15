@@ -231,7 +231,20 @@ test('known free cost, measured zero, placeholder zero and malformed cost remain
     assert.equal(report.usageTotals.measuredCostSessions, 1); assert.equal(report.usageTotals.inferredCostSessions, 1);
     for (const row of report.sessions) assert.equal(row.costUsd, ['free', 'measured'].includes(row.sessionId) ? 0 : null);
     const agg = aggregate(rows);
-    assert.equal(agg.usageSummary.sessionsWithPricedUsage, 2);
+    assert.equal(agg.usageSummary.sessionsWithCostEvidence, 2);
+    assert.equal(agg.usageSummary.sessionsWithPricedUsage, 1); // measured zero is evidence without a charge
     assert.equal(agg.byModel.find(m => m.model === 'fixture/free')?.pricedSessions, 1);
   } finally { clearOpenRouterCatalogForTests(); }
+});
+
+test("full and compact rows use input plus output for filters, with cache traffic separately reported",()=>{
+  const full=session({inputTokens:100,outputTokens:50,cacheReadTokens:5000,cacheCreateTokens:20,totalTokens:5170});
+  const compact={...full}; Reflect.deleteProperty(compact,"totalTokens");
+  for(const row of [full,compact]){
+    const report=buildAnalysisReport([row],[row],{},{generatedAtMs:1});
+    assert.equal(report.usageTotals.tokens,150);
+    assert.equal(report.usageTotals.cacheReadTokens,5000);
+    assert.equal(report.usageTotals.cacheCreateTokens,20);
+    assert.equal(filterAnalysisSessions([row],{metric:"tokens",min:100,max:200}).length,1);
+  }
 });

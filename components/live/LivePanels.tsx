@@ -114,7 +114,7 @@ export const TraceIntelligencePanels = React.memo(function TraceIntelligencePane
     <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-2 2xl:grid-cols-4">
       <section className="card overflow-hidden">
         <PanelHeader icon={GitFork} title="Execution graph" subtitle="Root thread, sidechains, and agents." />
-        <div className="grid grid-cols-3 gap-2 p-4">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-2 p-4">
           <TinyMetric label="Sidechain msgs" value={fmt(data.sidechainMessages)} />
           <TinyMetric label="Agent sessions" value={fmt(data.agentSessions)} />
           <TinyMetric label="Projects" value={fmt(data.totalProjects)} />

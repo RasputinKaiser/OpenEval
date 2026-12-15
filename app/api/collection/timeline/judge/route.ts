@@ -1,11 +1,12 @@
 import { z } from "zod";
+import { previewJudgeQueue, judgeQueueMetadata } from "@/lib/insights/judge-queue";
+import { loadJudgments, loadLatestJudgeReceipts } from "@/lib/live-cache";
 import { NextResponse } from "next/server";
 import { apiError } from "@/lib/api-http";
 import { collectAllPoints } from "@/lib/insights/collect";
-import { judgePoints, startJudgeAll, judgeJobStatus } from "@/lib/insights/judge";
-import { previewJudgeQueue, judgeQueueMetadata } from "@/lib/insights/judge-queue";
+import { collectionSnapshotService, getCollectionSnapshot } from "@/lib/collection/snapshot-service";
+import { judgePoints, startJudgeAll, judgeJobStatus, buildJudgeReviewPlan } from "@/lib/insights/judge";
 import { makeJudgeSelection, requireReadyJudgeSelection, type JudgeSelectionInput } from "@/lib/grader/selection";
-import { loadJudgments, loadLatestJudgeReceipts } from "@/lib/live-cache";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 600;
@@ -39,25 +40,34 @@ let synchronousJudgeInFlight = false;
  * is explicitly user-triggered — never part of a page render.
  *
  * POST {max: n}    — synchronous pass over up to n unjudged sampled sessions.
- * POST {all: true} — start a bounded background review; returns immediately.
- * More than four selected sessions also use the durable background job.
+ * POST {all: true} — start a background job judging EVERY unjudged
+ *                    marker-window session; returns immediately.
  * GET              — background job status (poll while running).
  */
 export async function POST(req: Request) {
   let max = 10;
   let all = false;
+  let retryBlocked = false;
+  let preview = false;
+  let queueFilters: z.infer<typeof QueueFiltersSchema> | undefined;
   let selectionInput: JudgeSelectionInput | undefined;
   let selectionWasExplicit = false;
-  let preview = false;
-  let queueFilters: Parameters<typeof previewJudgeQueue>[1] = {};
   try {
     const body = await req.json();
-    if (typeof body?.max === "number" && Number.isFinite(body.max)) max = body.max;
-    if (body?.all === true) all = true;
+    if ((body?.preview !== undefined && typeof body.preview !== "boolean") ||
+        (body?.queue !== undefined && typeof body.queue !== "boolean")) {
+      return apiError(400, "Invalid preview option", { headers: NO_STORE_HEADERS });
+    }
     preview = body?.preview === true || body?.queue === true;
-    if (body?.max !== undefined && (typeof body.max !== "number" || !Number.isInteger(body.max) || body.max < 1 || body.max > 50)) throw new Error("max must be an integer from 1 to 50");
-    if (body?.all !== undefined && typeof body.all !== "boolean") throw new Error("all must be a boolean");
     if (body?.filters !== undefined) queueFilters = QueueFiltersSchema.parse(body.filters);
+    if (body?.max !== undefined) {
+      if (typeof body.max !== "number" || !Number.isFinite(body.max)) return apiError(400, "Invalid judge sample size", { detail: "max must be an integer between 1 and 50", headers: NO_STORE_HEADERS });
+      max = body.max;
+    }
+    if (body?.all !== undefined && typeof body.all !== "boolean") return apiError(400, "Invalid judge mode", { headers: NO_STORE_HEADERS });
+    if (body?.all === true) all = true;
+    if (body?.retryBlocked !== undefined && typeof body.retryBlocked !== "boolean") return apiError(400, "Invalid retry option", { headers: NO_STORE_HEADERS });
+    retryBlocked = body?.retryBlocked === true;
     if (body?.selection !== undefined) {
       selectionWasExplicit = true;
       if (!body.selection || typeof body.selection !== "object" || Array.isArray(body.selection)) throw new Error("selection must be an object");
@@ -66,7 +76,7 @@ export async function POST(req: Request) {
       if (!source) throw new Error("selection.source is required");
       if (!model) throw new Error("selection.model is required");
       const effort = body.selection.reasoningEffort;
-      if (effort !== undefined && typeof effort !== "string") throw new Error("selection.reasoningEffort must be a string");
+      if (effort != null && typeof effort !== "string") throw new Error("selection.reasoningEffort must be a string");
       selectionInput = { source, model, reasoningEffort: effort };
     }
   } catch (error) {
@@ -99,10 +109,9 @@ export async function POST(req: Request) {
     }
     const selection = await requireReadyJudgeSelection(makeJudgeSelection({ ...selectionInput, resolution: "job" }));
     const { points, markers } = collectAllPoints();
-    // Execution is always materialized from the same bounded queue contract
-    // exposed by preview. This keeps filters, reasons, and the selected limit
-    // causal instead of showing one population and judging another.
-    const executionFilters = { ...queueFilters, limit: Math.max(1, Math.min(50, Math.floor(queueFilters.limit ?? max))) };
+    let packetPaths: Set<string> | undefined;
+    if (queueFilters) {
+      const executionFilters = { ...queueFilters, limit: Math.max(1, Math.min(50, Math.floor(queueFilters.limit ?? max))) };
     const executionQueue = previewJudgeQueue({
       points,
       markers,
@@ -111,17 +120,14 @@ export async function POST(req: Request) {
       evidence: judgeQueueMetadata(points),
       selection,
     }, executionFilters);
-    const executionPaths = new Set(executionQueue.items.map((item) => item.path));
-    if (all || executionQueue.items.length > 4) {
+    packetPaths = new Set(executionQueue.items.map(item => item.path));
+    max = packetPaths.size;
+    }
+    if (all || (packetPaths && packetPaths.size > 4)) {
       if (synchronousJudgeInFlight || judgeJobStatus().running) {
         return apiError(409, "Timeline judge already running", { detail: "Wait for the current judge pass to finish before starting another one.", headers: NO_STORE_HEADERS });
       }
-      const { started, status } = startJudgeAll(points, markers, {
-        cap: executionQueue.items.length,
-        paths: executionPaths,
-        forcePaths: executionPaths,
-        selection,
-      });
+      const { started, status } = startJudgeAll(points, markers, { selection, retryBlocked, packetPaths });
       return NextResponse.json({ mode: "all", started, status }, { headers: NO_STORE_HEADERS });
     }
     if (synchronousJudgeInFlight || judgeJobStatus().running) {
@@ -129,12 +135,7 @@ export async function POST(req: Request) {
     }
     synchronousJudgeInFlight = true;
     try {
-      const result = await judgePoints(points, [], {
-        max: executionQueue.items.length,
-        paths: executionPaths,
-        forcePaths: executionPaths,
-        selection,
-      });
+      const result = await judgePoints(points, markers, { max, selection, retryBlocked, packetPaths });
       return NextResponse.json(result, { headers: NO_STORE_HEADERS });
     } finally {
       synchronousJudgeInFlight = false;
@@ -150,11 +151,10 @@ export async function POST(req: Request) {
   }
 }
 
-export function GET(): Promise<Response>;
-export function GET(req: Request): Promise<Response>;
-export async function GET(req: Request = new Request("http://localhost/api/collection/timeline/judge")) {
+export async function GET(req: Request) {
   try {
-    const url = req ? new URL(req.url) : null;
+    const url = new URL(req.url);
+    const params = url.searchParams;
     if (url?.searchParams.get("preview") === "1" || url?.searchParams.get("queue") === "1") {
       const reasons = url.searchParams.getAll("reason");
       const fromRaw = url.searchParams.get("from");
@@ -174,6 +174,20 @@ export async function GET(req: Request = new Request("http://localhost/api/colle
       return NextResponse.json(publicQueuePreview(previewJudgeQueue({
         points, markers, judgments: loadJudgments(), receipts: loadLatestJudgeReceipts(), evidence: judgeQueueMetadata(points),
       }, filters.data)), { headers: NO_STORE_HEADERS });
+    }
+
+    if (params?.get("plan") === "1") {
+      const source = params.get("source");
+      const model = params.get("model");
+      const max = Number(params.get("max") ?? 10);
+      if (!source || !model || !Number.isInteger(max) || max < 1 || max > 50) return apiError(400, "Invalid review preview", { detail: "Choose a source, model and sample size between 1 and 50.", headers: NO_STORE_HEADERS });
+      const selection = makeJudgeSelection({ source, model, reasoningEffort: params.get("effort"), resolution: "job" });
+      // Preview the corpus already scanned for this report. Changing sample
+      // size or method must not re-walk thousands of transcripts each time.
+      // Receipt and transcript revision checks still run fresh for eligibility.
+      const corpus = collectionSnapshotService.peek() ?? await getCollectionSnapshot();
+      const { points, markers } = collectAllPoints(corpus.value.sessions);
+      return NextResponse.json({ ...buildJudgeReviewPlan(points, markers, selection, { max, retryBlocked: params.get("retryBlocked") === "1" }), corpusGeneratedAt: corpus.generatedAtMs, corpusStale: corpus.stale }, { headers: NO_STORE_HEADERS });
     }
     return NextResponse.json(judgeJobStatus(), { headers: NO_STORE_HEADERS });
   } catch (error) {

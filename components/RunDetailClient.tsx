@@ -95,7 +95,7 @@ export default function RunDetailClient({ runId, runName, initialCases, running,
   });
 
   // Fallback poll in case SSE stalls — every 8s when live, visibility-aware.
-  useVisibilityPoll(refetchLite, 8000, [runId], live);
+  useVisibilityPoll(() => refetchLite(), 8000, [runId], live);
 
   const counts = {
     passed: cases.filter((c) => c.status === "passed").length,

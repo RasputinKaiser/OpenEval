@@ -125,3 +125,20 @@ test("resolver inventory rejects undiscovered, detect-only, wrong-format, source
   assert.equal((await get({ sourceId: source.id, sessionId: "not-discovered", pathHint: path.join(root, "notes.txt") })).status, 404);
   assert.equal((await get({ sourceId: source.id, sessionId: "fixture-session", pathHint: path.join(root, "escape.jsonl") })).status, 404);
 });
+
+test("resolver prioritizes inventory filename hints but verifies their session identity", async () => {
+  const dir = fs.mkdtempSync(path.join(root, "hint-"));
+  const hintSource = { ...source, id: "hint-source", roots: [dir], format: "codex-sessions" as const };
+  _setCollectionSourceDefsForTest([hintSource]);
+  const write = (file: string, id: string) => fs.writeFileSync(path.join(dir, file), JSON.stringify({ type: "session_meta", payload: { id }, timestamp: "2026-08-01T10:00:00Z" }) + "\n");
+  write("a-unrelated.jsonl", "unrelated");
+  write("rollout-requested.jsonl", "requested");
+  const opened: string[] = []; const original = fs.openSync;
+  fs.openSync = ((file: fs.PathLike, ...args: unknown[]) => { opened.push(String(file)); return Reflect.apply(original, fs, [file, ...args]); }) as typeof fs.openSync;
+  try {
+    assert.equal((await get({ sourceId: hintSource.id, sessionId: "requested" })).status, 200);
+    assert.ok(!opened.some(file => file.endsWith("a-unrelated.jsonl")), "do not parse unrelated files before a matching candidate");
+  } finally { fs.openSync = original; }
+  write("rollout-false-claim.jsonl", "different-identity");
+  assert.equal((await get({ sourceId: hintSource.id, sessionId: "false-claim" })).status, 404, "a matching filename alone is not authority");
+});

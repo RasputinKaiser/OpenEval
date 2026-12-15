@@ -22,17 +22,21 @@ test("benchmark surfaces keep explicit units and give charts honest empty states
 
 test("compare never turns missing metrics into zero deltas or stale pair evidence", () => {
   const compare = read("components/CompareClient.tsx");
-  assert.match(compare, /setRows\(\[\]\);\s*setSummaryA\(null\);\s*setSummaryB\(null\);/);
-  assert.match(compare, /function outputRate\(caseData: any\): number \| null/);
+  const projection = read("lib/runner-metrics.ts");
+  assert.match(compare, /snapshot\?\.a\.id === a && snapshot\.b\.id === b \? snapshot : null/);
+  assert.match(compare, /if \(!controller\.signal\.aborted\) setSnapshot\(data\)/);
+  assert.match(projection, /function outputRate\(.*\)/);
   assert.match(compare, /function MetricDelta\(/);
   assert.match(compare, /Not comparable: \$\{label\} evidence is missing/);
   assert.match(compare, /Output tok\/s Δ/);
-  assert.match(compare, /Estimated cost \(USD\) Δ/);
+  assert.match(compare, /Cost \(USD\) Δ/);
+  assert.match(compare, /estimated=\{field === "cost".*costSource === "inferred"/);
   assert.match(compare, /<caption className="sr-only">Per-case comparison/);
   assert.match(compare, /Open \$\{caseName\} in \$\{side\}/);
-  assert.match(compare, /aCaseRef: string \| null; bCaseRef: string \| null/);
-  assert.match(compare, /r\.bCaseRef \? b : a/);
-  assert.match(compare, /caseId=\{r\.aCaseRef \?\? r\.caseId\}/);
+  assert.match(compare, /aCaseRef: left\?\.ref \?\? null, bCaseRef: right\?\.ref \?\? null/);
+  assert.match(compare, /href=\{evidenceHref\(runId, ref\)\}/);
+  assert.match(compare, /runId=\{a\.id\} attempts=\{row\.a\}/);
+  assert.match(compare, /runId=\{b\.id\} attempts=\{row\.b\}/);
 });
 
 test("leaderboard evidence exposes denominator, units, and sort state to assistive technology", () => {

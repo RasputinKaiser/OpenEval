@@ -1,48 +1,34 @@
+import {refreshRates} from "@/lib/refresh-rates";
+import { quickDashboard } from "@/lib/collection/quick-dashboard";
+import CollectionLibrary from "./CollectionLibrary";
 import CollectionClient from "@/components/CollectionClient";
 import type { AllSourcesResult } from "@/lib/collection/aggregate";
-import { getCollectionSnapshot } from "@/lib/collection/snapshot-service";
 import type { RollupReport } from "@/lib/collection/rollup";
 
 export const dynamic = "force-dynamic";
 const INITIAL_COLLECTION_SESSION_LIMIT = 80;
 
-export default async function CollectionPage({ searchParams }: { searchParams?: Promise<{ q?: string }> }) {
+export default async function CollectionPage({ searchParams }: { searchParams?: Promise<{ q?: string; legacy?:string; view?:string }> }) {
+  void refreshRates();
+  const legacy=(await searchParams)?.legacy==="1";
+  if((await searchParams)?.view==="library") return <CollectionLibrary key={String(legacy)} legacy={legacy}/>;
   const q = (await searchParams)?.q?.trim() || undefined;
   let data: AllSourcesResult;
   let error: string | undefined;
   let rollup: RollupReport | undefined;
   try {
-    const snapshot = await getCollectionSnapshot();
-    data = {
-      ...snapshot.value.aggregate,
-      // Keep the canonical snapshot complete for rollups and cursor paging,
-      // but preserve the bounded page payload/render contract. Older sessions
-      // remain available through the existing Load more cursor flow.
-      sessions: snapshot.value.aggregate.sessions.slice(0, INITIAL_COLLECTION_SESSION_LIMIT),
-      generatedAtMs: snapshot.generatedAtMs,
-      stale: snapshot.stale,
-      refreshing: snapshot.refreshing,
-      ...(snapshot.refreshError ? { refreshError: snapshot.refreshError } : {}),
-    };
-    error = snapshot.refreshError;
-    rollup = snapshot.value.rollup;
-  } catch (e) {
-    error = e instanceof Error ? e.message : String(e);
-    data = {
-      generatedAtMs: Date.now(),
-      sources: [], unknown: [], sessions: [], presentSources: 0, totalFiles: 0,
-      totalParsedSessions: 0, totalArchivedSessions: 0, totalCostUsd: 0, anyEstimatedCost: false, totalInputTokens: 0, totalOutputTokens: 0,
-      totalCacheReadTokens: 0, totalCacheCreateTokens: 0, totalToolCalls: 0,
-      totalMeasuredUsageSessions: 0, totalMeasuredDurationSessions: 0,
-      totalMissingModelSessions: 0, totalInferredModelSessions: 0,
-      totalMissingTokenSessions: 0, totalInferredCostSessions: 0,
-      totalMalformedLineSessions: 0, totalStaleSessions: 0,
-      totalParseableFiles: 0, totalDetectOnlyFiles: 0,
-      inventoryPartial: false, inventoryPartialSources: [],
-      totalPricedSessions: 0, totalMeasuredCostSessions: 0, totalListedRateSessions: 0,
-      totalFamilyRateSessions: 0, totalFallbackRateSessions: 0,
-      pricingListDate: "", pricingSource: "", byModel: [], byTool: [], partial: false, partialSources: [],
-    };
+    const {rollup:summary,...aggregate}=await quickDashboard(legacy);
+    data={...aggregate,sessions:aggregate.sessions.slice(0, INITIAL_COLLECTION_SESSION_LIMIT)};
+    error=aggregate.refreshError;
+    rollup=summary;
+  } catch {
+    return (
+      <main className="mx-auto max-w-6xl p-6">
+        <h1 className="text-2xl font-semibold">Collection</h1>
+        <p role="alert" className="my-4">The scan failed and no saved report is available. Session totals are unknown.</p>
+        <a className="underline" href={legacy ? "/collection?legacy=1" : "/collection"}>Retry Collection</a>
+      </main>
+    );
   }
-  return <CollectionClient initialData={data} error={error} initialQuery={q} rollup={rollup} />;
+  return <CollectionClient legacy={legacy} key={String(legacy)} initialData={data} error={error} initialQuery={q} rollup={rollup} />;
 }

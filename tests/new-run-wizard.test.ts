@@ -97,6 +97,45 @@ test("POST /api/runs: explicit-but-empty caseIds → 400 tagged field=caseIds", 
   assert.equal(body.field, "caseIds");
 });
 
+test("POST /api/runs rejects model IDs with invalid shape before starting a run", async () => {
+  const runsRoute = await import("../app/api/runs/route");
+  const db = await import("../lib/db");
+  const before = db.countRuns();
+  for (const model of ["\ngpt-6-luna", "a".repeat(201), ["gpt-6-luna"]]) {
+    const res = await runsRoute.POST(postRuns({ model, caseIds: ["whatever"] }));
+    assert.equal(res.status, 400);
+    assert.equal((await res.json()).field, "model");
+  }
+  assert.equal(db.countRuns(), before);
+});
+
+test("POST /api/runs blocks models that require a newer CLI for explicit and default harnesses", async () => {
+  const runsRoute = await import("../app/api/runs/route");
+  const db = await import("../lib/db");
+  const fakeClaude = path.join(tempRoot, "fake-claude");
+  fs.writeFileSync(fakeClaude, "#!/bin/sh\nprintf '%s\\n' '2.1.233 (Claude Code)'\n", { mode: 0o755 });
+  const previousBin = process.env.CLAUDE_BIN;
+  const previousDefault = process.env.OPENEVAL_DEFAULT_HARNESS;
+  process.env.CLAUDE_BIN = fakeClaude;
+  process.env.OPENEVAL_DEFAULT_HARNESS = "claude-code";
+  try {
+    const before = db.countRuns();
+    for (const harness of ["claude-code", undefined]) {
+      const res = await runsRoute.POST(postRuns({ harness, model: "claude-fable-5-2", caseIds: ["whatever"] }));
+      assert.equal(res.status, 400);
+      const body = await res.json();
+      assert.equal(body.field, "model");
+      assert.match(body.error, /requires CLI 2\.1\.321 or later; installed 2\.1\.233/);
+      assert.equal(db.countRuns(), before);
+    }
+  } finally {
+    if (previousBin === undefined) delete process.env.CLAUDE_BIN;
+    else process.env.CLAUDE_BIN = previousBin;
+    if (previousDefault === undefined) delete process.env.OPENEVAL_DEFAULT_HARNESS;
+    else process.env.OPENEVAL_DEFAULT_HARNESS = previousDefault;
+  }
+});
+
 test("POST /api/runs: registered harness passes the gate; case selection failure is tagged field=caseIds", async () => {
   const runsRoute = await import("../app/api/runs/route");
   const registry = await import("../lib/adapters/registry");

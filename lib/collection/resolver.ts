@@ -1,4 +1,4 @@
-import { parseAgentDbSessions } from "../live/parse-agent-db";
+import {openCodeSessions} from "../live/opencode";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -13,6 +13,8 @@ export interface CollectionSessionReference {
   pathHint?: string;
   /** Only cursors minted by this server may use the no-reparse fast path. */
   trustedPathHint?: boolean;
+  /** Transcript text requests have no need for a metrics rollup. */
+  textOnly?: boolean;
 }
 
 export interface ResolvedCollectionSession {
@@ -63,7 +65,7 @@ function isArchivedPathForSource(file: string, source: CollectionSourceDef): boo
   const extension = path.extname(file).toLowerCase();
   if (source.format === "hermes-json") {
     if (extension !== ".json" || !path.basename(file).startsWith("session_")) return false;
-  } else if (extension !== ".jsonl") {
+  } else if (source.format==="grok-markdown" ? extension!==".md" : extension !== ".jsonl") {
     return false;
   }
   const absolute = path.resolve(file);
@@ -71,6 +73,24 @@ function isArchivedPathForSource(file: string, source: CollectionSourceDef): boo
     const relative = path.relative(path.resolve(root), absolute);
     return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative);
   });
+}
+
+// Canonical Codex rollouts start with the owning session. Inherited
+// session_meta rows describe the parent and must not select a different file.
+export function ownsRollout(file:string,session:string) {
+  const name=path.basename(file);
+  if(!name.startsWith("rollout-")||!name.endsWith("-"+session+".jsonl"))return false;
+  try{
+    const fd=fs.openSync(file,"r");
+    try{
+      const b=Buffer.allocUnsafe(65536);
+      const n=fs.readSync(fd,b,0,b.length,0);
+      const end=b.subarray(0,n).indexOf(10);
+      if(end<0)return false;
+      const first=JSON.parse(b.toString("utf8",0,end));
+      return first.type==="session_meta"&&(first.payload?.id??first.payload?.session_id)===session;
+    }finally{fs.closeSync(fd)}
+  }catch{return false}
 }
 
 function revisionFor(stat: { size: number; mtimeMs: number }): string {
@@ -90,17 +110,29 @@ export function resolveCollectionSession(reference: CollectionSessionReference):
   const spec = defToSpec(source);
   const collected = collectSourceFiles(spec);
   const requestedHint = reference.pathHint ? path.resolve(reference.pathHint) : null;
-  const candidates = collected.files.filter((entry) => {
-    if (!isInsideRealRoot(entry.file, expandedRoots(source))) return false;
-    return requestedHint == null || path.resolve(entry.file) === requestedHint;
-  });
+  const roots = expandedRoots(source);
+  const candidates = requestedHint
+    ? collected.files.filter((entry) => path.resolve(entry.file) === requestedHint)
+    : collected.files.slice();
+  // Codex and Claude normally encode the session identity in the basename.
+  // Prioritize those inventory entries, but still verify their parsed identity;
+  // filenames are hints, and other formats may use arbitrary filenames.
+  const identitySuffix = `${reference.sessionId}.jsonl`;
+  const likelyIdentity = (file: string) => {
+    const name = path.basename(file);
+    return name === identitySuffix || name.endsWith(`-${identitySuffix}`);
+  };
+  candidates.sort((a, b) => Number(likelyIdentity(b.file)) - Number(likelyIdentity(a.file)));
 
   // The path hint fast path is used by Collection links and cursor continuations.
   // Without it, parse the source inventory until the source-local session id is
   // found. This supports direct source/session links without trusting a path.
   for (const entry of candidates) {
+    // Check containment before opening the candidate. Do not resolve every
+    // other file in the inventory for each signed cursor or playback poll.
+    if (!isInsideRealRoot(entry.file, roots)) continue;
     const stat = { size: entry.size, mtimeMs: entry.mtime };
-    if (requestedHint != null && reference.trustedPathHint) {
+    if ((requestedHint != null && reference.trustedPathHint) || (reference.textOnly && spec.format==="codex-sessions" && ownsRollout(entry.file,reference.sessionId))) {
       return {
         sourceId: source.id,
         source,
@@ -152,17 +184,17 @@ function parseCandidate(
   sessionId?: string,
 ): LiveSession | null {
   const sourceFormat = spec.format;
-  if (sourceFormat === "agent-sqlite") return parseAgentDbSessions(file).find(session => session.sessionId === sessionId) ?? null;
+  if(sourceFormat==="opencode-sqlite"){
+    try{return sessionId?openCodeSessions(file,sessionId)[0]??null:null;}catch{return null;}
+  }
   return sourceFormat === "codex-sessions"
     ? summarizeCodexSessionFile(file, project, mtime, stat)
     : sourceFormat === "hermes-json"
       ? summarizeHermesSessionFile(file, project, mtime, stat)
       : sourceFormat === "hermes-sqlite"
-        // A DB candidate expands to many sessions; the expansion is memoized
-        // per (file, stat) in parse-hermes-db, so scanning candidates for one
-        // session id re-parses nothing.
+        // Bind the requested identity in every ledger query.
         ? sessionId
-          ? parseHermesDbSessions(file, mtime, stat).find((session) => session.sessionId === sessionId) ?? null
+          ? parseHermesDbSessions(file, mtime, stat, sessionId).find((session) => session.sessionId === sessionId) ?? null
           : null
         : summarizeLiveSessionFile(file, project, mtime, {
             fields: spec.fields,
@@ -174,10 +206,11 @@ function parseCandidate(
 }
 
 /** Resolve a legacy absolute-file link only after current inventory equality. */
-export function resolveLegacyCollectionFile(filePath: string): ResolvedCollectionSession | ArchivedCollectionSession | null {
+export function resolveLegacyCollectionFile(filePath: string, sourceId?: string): ResolvedCollectionSession | ArchivedCollectionSession | null {
   if (typeof filePath !== "string" || !path.isAbsolute(filePath) || filePath.length > 4096) return null;
   const requested = path.resolve(filePath);
   for (const source of allCollectionSources().filter((candidate) => candidate.parseable)) {
+    if (sourceId && source.id !== sourceId) continue;
     const resolved = resolveCollectionSessionByPath(source, requested);
     if (resolved) return resolved;
   }

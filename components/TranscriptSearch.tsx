@@ -1,82 +1,690 @@
 "use client";
-import Link from "next/link";
-import { requestJson } from "@/lib/client-request";
-import { useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { useDebouncedValue } from "@/lib/use-debounced-value";
-import { useRedactedShow } from "@/lib/use-redaction";
+import { Fragment, useEffect, useRef, useState } from "react";
+import {
+  ArrowUpRight,
+  Bookmark,
+  BookOpen,
+  NotebookPen,
+  GitPullRequest,
+  Search,
+  X,
+} from "lucide-react";
+import { positionUrl } from "./transcript-reader";
+import {
+  literalPattern,
+  type RecordedResult as Result,
+} from "@/lib/live/reader-text";
 
-interface SearchResponse { matches: Match[]; scannedTurns: number; complete: boolean; truncated: boolean; nextCursor: string | null }
-interface Match { index: number; label: string; excerpt: string; windowCursor: string }
-export function HighlightText({ text, query }: { text: string; query: string }) {
-  const at = query ? text.toLocaleLowerCase().indexOf(query.toLocaleLowerCase()) : -1;
-  return at < 0 ? <>{text}</> : <>{text.slice(0, at)}<mark>{text.slice(at, at + query.length)}</mark>{text.slice(at + query.length)}</>;
-}
-
-export function TranscriptSearch({ sourceId, sessionId }: { sourceId: string; sessionId: string }) {
-  const searchParams = useSearchParams();
-  const urlQuery = searchParams.get("search") ?? "";
-  const activeRequest = useRef<AbortController | null>(null);
-  const [query, setQuery] = useState("");
-  const debouncedQuery = useDebouncedValue(query, 250);
-  const q = debouncedQuery.trim();
-  const [matches, setMatches] = useState<Match[]>([]);
-  const [scanned, setScanned] = useState(0), [complete, setComplete] = useState(false), [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [position, setPosition] = useState(0);
-  const [continuation, setContinuation] = useState<string | null>(null), [resume, setResume] = useState(0);
-  const [limited, setLimited] = useState(false);
-  const harvest = useMemo(() => matches.flatMap(m => [m.label, m.excerpt]), [matches]);
-  const { show } = useRedactedShow(harvest, { secrets: true });
-  useEffect(() => { setQuery(urlQuery); }, [urlQuery, sourceId, sessionId]);
-  useEffect(() => {
-    const controller = new AbortController(); activeRequest.current = controller;
-    setMatches([]); setScanned(0); setComplete(false); setError(""); setPosition(0); setContinuation(null); setLimited(false);
-    if (!q) { setBusy(false); return () => controller.abort(); }
-    setBusy(true);
-    void (async () => {
-      let cursor: string | null = null;
-      let found: Match[] = [];
-      // Yield between bounded requests. Stop after 40 pages or 240 matches;
-      // continuation is explicit, and no full-file read runs in the browser.
-      for (let page = 0; page < 40; page++) {
-        const params = new URLSearchParams({ sourceId, sessionId, q });
-        if (cursor) params.set("cursor", cursor);
-        const body = await requestJson<SearchResponse>(`/api/collection/transcript?${params}`, { signal: controller.signal, message: "Session search could not finish." });
-        if (controller.signal.aborted) return;
-        found = [...found, ...body.matches]; setMatches(found); setScanned(body.scannedTurns); setComplete(body.complete); setLimited(body.truncated);
-        cursor = body.nextCursor; setContinuation(cursor);
-        if (!cursor || found.length >= 240) break;
-      }
-    })().catch(reason => { if (!controller.signal.aborted) setError(reason.message); }).finally(() => { if (!controller.signal.aborted) setBusy(false); });
-    return () => controller.abort();
-  }, [q, debouncedQuery, sourceId, sessionId, resume]);
-  // Continue with a bounded next batch without retaining an unbounded result list.
-  async function continueSearch() {
-    if (!continuation || busy) return;
-    const controller = activeRequest.current;
-    if (!controller || controller.signal.aborted) return;
-    setBusy(true); setError("");
-    try {
-      const params = new URLSearchParams({ sourceId, sessionId, q, cursor: continuation });
-      const body = await requestJson<SearchResponse>(`/api/collection/transcript?${params}`, { signal: controller.signal, message: "Session search could not finish." });
-      if (controller.signal.aborted) return;
-      setMatches(body.matches); setPosition(0); setScanned(body.scannedTurns); setComplete(body.complete); setContinuation(body.nextCursor); setLimited(body.truncated);
-    } catch (reason) { if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : "Search failed."); } finally { if (!controller.signal.aborted) setBusy(false); }
+export function HighlightText({
+  text,
+  query,
+}: {
+  text: string;
+  query: string;
+}) {
+  if (!query) return <>{text}</>;
+  const output: React.ReactNode[] = [];
+  let at = 0;
+  for (const match of text.matchAll(literalPattern(query))) {
+    const start = match.index!;
+    output.push(
+      <Fragment key={start}>
+        {text.slice(at, start)}
+        <mark>{match[0]}</mark>
+      </Fragment>,
+    );
+    at = start + match[0].length;
+    if (output.length >= 100) break;
   }
-  return <section className="card p-3 mb-4 space-y-3" aria-label="Whole-session search">
-    <label className="block text-sm font-medium">Search the entire session<input type="search" maxLength={256} value={query} onChange={e => { activeRequest.current?.abort(); setMatches([]); setBusy(false); setContinuation(null); setComplete(false); setScanned(0); setError(""); setQuery(e.target.value); }} className="analysis-input block w-full mt-2" placeholder="Find a message, tool call or result…" /></label>
-    {q && <>
-      <p className="text-xs text-fg-muted" role="status">{busy ? "Searching… " : ""}{matches.length} matches in this result batch · {scanned} turns scanned · {complete ? limited ? "Reached available transcript limit" : "Search complete" : busy ? "Search in progress" : "Search paused"}. Search matches redacted text; hidden paths and secrets are not searchable.</p>
-      {error && <p role="alert" className="text-sm text-err">{error} <button className="analysis-control" onClick={() => setResume(v => v + 1)}>Restart search</button></p>}
-      {!!matches.length && <div className="flex flex-wrap items-center gap-2"><button className="analysis-control" disabled={position === 0} onClick={() => setPosition(v => v - 1)}>Previous match</button><span className="text-xs">{position + 1} / {matches.length}</span><button className="analysis-control" disabled={position >= matches.length - 1} onClick={() => setPosition(v => v + 1)}>Next match</button></div>}
-      {matches[position] && (() => {
-        const match = matches[position];
-        const params = new URLSearchParams(typeof window === "undefined" ? "" : window.location.search);
-        params.set("sourceId", sourceId); params.set("sessionId", sessionId); params.set("window", match.windowCursor); params.set("turn", String(match.index)); params.set("search", q);
-        return <Link className="evidence-result block rounded-md border border-bd p-3 text-sm hover:bg-bg-elev" href={`/collection/session?${params}#turn-${match.index}`}><span className="block font-medium">{show(match.label)} · message {match.index + 1} · Open context</span><span className="block whitespace-pre-wrap break-words mt-1 text-fg-muted"><HighlightText text={show(match.excerpt)} query={q} /></span></Link>;
-      })()}
-      {continuation && !busy && !error && <button className="analysis-control" onClick={() => void continueSearch()}>Continue searching later messages</button>}
-    </>}
-  </section>;
+  return (
+    <>
+      {output}
+      {text.slice(at)}
+    </>
+  );
+}
+const modes = {
+  all: {
+    label: "Full transcript",
+    icon: BookOpen,
+    help: "Messages, tool activity and saved notes in source order.",
+  },
+  notes: {
+    label: "Notes & scratchpads",
+    icon: NotebookPen,
+    help: "Recorded notes, plans, commentary and readable reasoning.",
+  },
+  changes: {
+    label: "Decisions & changes",
+    icon: GitPullRequest,
+    help: "Suggested by wording in this session. Open the original turn to check what happened.",
+  },
+};
+type Mode = keyof typeof modes;
+type Place = { cursor: string; turn: number; mode: Mode; top: number };
+type Request = {
+  mode: Mode;
+  q: string;
+  cursor?: string;
+  target?: number;
+  page?: number;
+  restore?: Place;
+  back?: boolean;
+};
+const choices = Object.keys(modes) as Mode[];
+const sizes = ["Small", "Standard", "Large"];
+const shelf = "oe.reader.place.v1";
+function loadPlace(id: string) {
+  try {
+    const all = JSON.parse(localStorage.getItem(shelf) ?? "[]");
+    const p = all.find((v: any) => v?.id === id);
+    if (
+      p &&
+      typeof p.cursor === "string" &&
+      p.cursor.length < 64000 &&
+      choices.includes(p.mode) &&
+      Number.isSafeInteger(p.turn) &&
+      Number.isFinite(p.top)
+    )
+      return p as Place;
+  } catch {}
+}
+export function TranscriptSearch({
+  sourceId,
+  sessionId,
+  show,
+  count,
+}: {
+  sourceId: string;
+  sessionId: string;
+  show: (s: unknown) => string;
+  count: number;
+}) {
+  const [options, settings] = useState(false);
+  const [jump, choose] = useState("");
+  const [mode, setMode] = useState<Mode>("all");
+  const [draft, setDraft] = useState(""),
+    [query, setQuery] = useState("");
+  const [result, setResult] = useState<Result>();
+  const [expanded, open] = useState<{
+    index: number;
+    page: number;
+    text: string;
+  }>();
+  const [busy, setBusy] = useState(false),
+    [error, fail] = useState("");
+  const [size, resize] = useState(1),
+    [tools, toggle] = useState(true);
+  const [saved, save] = useState<Place>(),
+    [notice, notify] = useState("");
+  const [trail, setTrail] = useState<Place[]>([]);
+  const id = useRef("");
+  const retry = useRef<Request>();
+  const controller = useRef<AbortController | null>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const scroll = useRef<HTMLDivElement>(null);
+  // At the end of a window the target cannot always align to the top.
+  const landed = useRef<HTMLElement>();
+
+  useEffect(() => {
+    let active = true;
+    try {
+      const n = Number(localStorage.getItem("oe.reader.text") ?? 1);
+      if (Number.isInteger(n) && sizes[n]) resize(n);
+      void crypto.subtle
+        .digest(
+          "SHA-256",
+          new TextEncoder().encode(JSON.stringify([sourceId, sessionId])),
+        )
+        .then((bytes) => {
+          if (!active) return;
+          id.current = Array.from(new Uint8Array(bytes)).join("-");
+          save(loadPlace(id.current));
+        })
+        .catch(() => {});
+    } catch {}
+    return () => {
+      active = false;
+      controller.current?.abort();
+    };
+  }, [sourceId, sessionId]);
+  function stop() {
+    controller.current?.abort();
+    setBusy(false);
+  }
+  function place(): Place | undefined {
+    if (!result || !scroll.current) return;
+    const el = scroll.current;
+    const bounds = el.getBoundingClientRect();
+    const pinned = landed.current;
+    const rect = pinned?.getBoundingClientRect();
+    // Browser anchoring changes scrollTop when deferred text is laid out.
+    // Preserve an explicit jump while its heading is still in the viewport.
+    const current =
+      pinned &&
+      rect &&
+      el.contains(pinned) &&
+      rect.top >= bounds.top - 2 &&
+      rect.top < bounds.bottom
+        ? pinned
+        : [...el.querySelectorAll<HTMLElement>("article")].find(
+            (a) => a.getBoundingClientRect().bottom > bounds.top + 1,
+          );
+    return {
+      mode,
+      cursor: result.windowCursor,
+      turn: Number(current?.dataset.turn ?? result.offset + 1),
+      top: el.scrollTop,
+    };
+  }
+  function mark() {
+    const p = place();
+    if (!p) return;
+    try {
+      if (!id.current || p.cursor.length >= 64000) throw Error();
+      const prior = JSON.parse(localStorage.getItem(shelf) ?? "[]");
+      localStorage.setItem(
+        shelf,
+        JSON.stringify(
+          [
+            { ...p, id: id.current },
+            ...prior.filter((x: any) => x?.id !== id.current),
+          ].slice(0, 12),
+        ),
+      );
+      save(p);
+      notify("Saved turn " + p.turn + " on this device");
+    } catch {
+      notify("Couldn’t save this position in browser storage.");
+    }
+  }
+  function focusTurn(turn?: number, top?: number) {
+    requestAnimationFrame(() => {
+      const el = scroll.current;
+      if (!el || !dialog.current?.open) return;
+      const article = turn
+        ? el.querySelector<HTMLElement>('[data-turn="' + turn + '"]')
+        : null;
+      if (article) {
+        landed.current = article;
+        article.focus({ preventScroll: true });
+        article.scrollIntoView({ block: "start", behavior: "instant" });
+        requestAnimationFrame(() => {
+          if (article === document.activeElement && turn) {
+            article.scrollIntoView({ block: "start", behavior: "instant" });
+          }
+        });
+      } else {
+        landed.current = undefined;
+        el.scrollTop = top ?? 0;
+        el.focus({ preventScroll: true });
+      }
+    });
+  }
+  async function read(req: Request) {
+    const { mode: next, q, target, page = 0, restore, back } = req;
+    let cursor = req.cursor;
+    const last =
+      req.cursor && !req.restore && target == null ? place() : undefined;
+    if (target == null) {
+      choose("");
+      settings(false);
+    }
+    stop();
+    fail("");
+    notify("");
+    retry.current = req;
+    const ctrl = (controller.current = new AbortController());
+    setBusy(true);
+    setMode(next);
+    setQuery(q);
+    if (target == null) {
+      open(undefined);
+      if (!cursor) {
+        setResult(undefined);
+        setTrail([]);
+      }
+    }
+    try {
+      let missing = 0,
+        limited = 0,
+        cut = false;
+      for (let n = 0; n < 20; n++) {
+        const r = await fetch("/api/collection/transcript", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            sourceId,
+            sessionId,
+            notes: next === "notes",
+            changes: next === "changes",
+            query: q,
+            cursor,
+            target,
+            page,
+          }),
+          signal: ctrl.signal,
+          cache: "no-store",
+        });
+        if (ctrl.signal.aborted) return;
+        if (!r.ok) {
+          if (r.status === 409) {
+            retry.current = { mode: next, q };
+            throw Error("The source changed. Restart to read the new version.");
+          }
+          if (r.status === 410)
+            throw Error("Only the archived summary remains for this session.");
+          throw Error("Couldn’t read this part of the session.");
+        }
+        const data: Result = await r.json();
+        if (ctrl.signal.aborted) return;
+        if (data.continued) notify("Session grew. Earlier records verified.");
+        if (target != null) {
+          if (data.detail == null) throw Error("This page is unavailable.");
+          open({ index: target, page, text: data.detail });
+          focusTurn(target + 1);
+          return;
+        }
+        missing += data.unavailable;
+        limited += data.limited;
+        cut ||= data.truncated;
+        if (
+          req.cursor === result?.follow &&
+          !data.continued &&
+          data.complete &&
+          !data.rows.length
+        ) {
+          notify("No new turns yet.");
+          return;
+        }
+        if (data.rows.length || !data.nextCursor || n === 19 || restore) {
+          if (back) setTrail((t) => t.slice(0, -1));
+          else if (req.cursor && last && !restore)
+            setTrail((t) => [...t, last].slice(-12));
+          notify((v) => (v.startsWith("Searching") ? "" : v));
+          setResult({ ...data, unavailable: missing, limited, truncated: cut });
+          focusTurn(restore?.turn, restore?.top);
+          return;
+        }
+        notify("Searching past turn " + data.scanned + "…");
+        cursor = data.nextCursor;
+      }
+    } catch (e) {
+      if (!ctrl.signal.aborted)
+        fail(e instanceof Error ? e.message : "Scan interrupted.");
+    } finally {
+      if (!ctrl.signal.aborted) {
+        setBusy(false);
+        notify((v) => (v.startsWith("Searching") ? "" : v));
+      }
+    }
+  }
+  function start(next: Mode, restore?: Place) {
+    if (!dialog.current?.open) dialog.current?.showModal();
+    setDraft("");
+    setTrail([]);
+    setResult(undefined);
+    toggle(true);
+    void read({ mode: next, q: "", cursor: restore?.cursor, restore });
+  }
+  const rows =
+    result?.rows.filter((r) => tools || mode !== "all" || r.role !== "tool") ??
+    [];
+  const prompts = rows.filter((r) => r.role === "user" || r.cue);
+  function tabs(inner: boolean) {
+    return choices.map((m) => {
+      const { label, icon: Icon } = modes[m];
+      return (
+        <button
+          type="button"
+          key={m}
+          aria-haspopup={inner ? undefined : "dialog"}
+          aria-pressed={inner ? mode === m : undefined}
+          onClick={() => start(m)}
+        >
+          <Icon size={16} aria-hidden />
+          {label}
+        </button>
+      );
+    });
+  }
+  return (
+    <section className="source-notes" aria-label="Recorded transcript text">
+      <div className="source-actions">
+        {tabs(false)}
+        {saved && (
+          <button onClick={() => start(saved.mode, saved)}>
+            <Bookmark aria-hidden size={15} />
+            Resume turn {saved.turn}
+          </button>
+        )}
+        {!!count && <small>{count} reasoning records loaded</small>}
+      </div>
+      <dialog
+        className="record-reader"
+        ref={dialog}
+        aria-labelledby="record-title"
+        onKeyDown={(e) => e.stopPropagation()}
+        onClose={() => {
+          stop();
+          settings(false);
+          setResult(undefined);
+          landed.current = undefined;
+          open(undefined);
+          setTrail([]);
+          setDraft("");
+          setQuery("");
+          fail("");
+        }}
+      >
+        <header>
+          <div className="source-actions reader-top">
+            <h2 id="record-title" className="sr-only">
+              Session reader
+            </h2>
+            <div className="source-actions record-modes">{tabs(true)}</div>
+            <select
+              className="reader-mode"
+              aria-label="Reading view"
+              value={mode}
+              onChange={(e) => start(e.target.value as Mode)}
+            >
+              {choices.map((m) => (
+                <option key={m} value={m}>
+                  {modes[m].label}
+                </option>
+              ))}
+            </select>
+            <button
+              aria-label="Reading options"
+              aria-expanded={options}
+              onClick={() => settings(!options)}
+              className="ml-auto"
+            >
+              Options
+            </button>
+            <button
+              onClick={() => dialog.current?.close()}
+              aria-label="Close session reader"
+            >
+              <X size={18} />
+            </button>
+          </div>
+          {mode === "changes" && (
+            <p>
+              Suggestions from wording alone. Check the linked turn for context.
+            </p>
+          )}
+          <form
+            className="source-actions"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void read({ mode, q: draft.trim() });
+            }}
+          >
+            <input
+              type="search"
+              aria-label="Search recorded text"
+              placeholder="Search this session"
+              className="analysis-input"
+              maxLength={256}
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+            />
+            <button aria-label="Search from start">
+              <Search size={16} aria-hidden />
+              <span className="record-search-label">Search from start</span>
+            </button>
+            {busy && (
+              <button type="button" onClick={stop}>
+                Stop
+              </button>
+            )}
+          </form>
+          {options && (
+            <div className="record-settings">
+              <p>{modes[mode].help} Source limits and redactions apply.</p>
+              <div className="source-actions record-options">
+                {mode === "all" && (
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={tools}
+                      onChange={(e) => toggle(e.target.checked)}
+                    />{" "}
+                    Tool activity
+                  </label>
+                )}
+                <select
+                  aria-label="Reading size"
+                  value={size}
+                  onChange={(e) => {
+                    resize(+e.target.value);
+                    try {
+                      localStorage.setItem("oe.reader.text", e.target.value);
+                    } catch {}
+                  }}
+                >
+                  {sizes.map((s, i) => (
+                    <option key={s} value={i}>
+                      {s} text
+                    </option>
+                  ))}
+                </select>
+                {!!prompts.length && (
+                  <>
+                    <select
+                      aria-label="Jump to a passage"
+                      value={jump}
+                      onChange={(e) => choose(e.target.value)}
+                    >
+                      <option value="">
+                        Jump to {mode === "changes" ? "a change" : "a prompt"}
+                      </option>
+                      {prompts.map((r) => (
+                        <option key={r.index} value={r.index + 1}>
+                          {r.index + 1} · {show(r.excerpt).slice(0, 65)}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      disabled={!jump}
+                      onClick={() => {
+                        settings(false);
+                        focusTurn(Number(jump));
+                      }}
+                    >
+                      Go
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+          <div className="record-summary">
+            <p role="status">
+              {busy
+                ? "Reading… "
+                : result
+                  ? `${rows.length} shown · Through turn ${result.scanned}${result.complete ? " · End of readable source" : ""}`
+                  : ""}{" "}
+              {notice}
+              {!!result?.unavailable &&
+                " · " + result.unavailable + " without readable reasoning"}
+              {(!!result?.limited || result?.truncated) &&
+                " · Some records are limited"}
+            </p>
+            <button
+              disabled={busy || !rows.length}
+              onClick={mark}
+              aria-label="Save position"
+            >
+              <Bookmark size={15} aria-hidden />
+              <span className="record-search-label">Save position</span>
+            </button>
+          </div>
+          {error && (
+            <div role="alert">
+              {error}{" "}
+              <button onClick={() => retry.current && void read(retry.current)}>
+                {retry.current?.cursor ? "Retry" : "Restart"}
+              </button>
+            </div>
+          )}
+        </header>
+        <div
+          className="source-records"
+          ref={scroll}
+          tabIndex={0}
+          aria-label="Recorded messages"
+          role="region"
+          aria-busy={busy}
+          data-size={size}
+        >
+          {result && !rows.length && !busy && (
+            <p>
+              {result.rows.length
+                ? "Enable tool activity to see these records."
+                : result.complete
+                  ? "No matching passages in the remaining records."
+                  : "No matches in this section. Continue to search farther."}
+            </p>
+          )}
+          {rows.map((row) => {
+            const active = expanded?.index === row.index ? expanded : undefined;
+            const detail = (page: number) => {
+              if (!busy && result)
+                void read({
+                  mode,
+                  q: query,
+                  cursor: result.windowCursor,
+                  target: row.index,
+                  page,
+                });
+            };
+            const href = positionUrl(sourceId, sessionId, row.key);
+            return (
+              <article
+                key={row.index}
+                data-role={row.role}
+                data-turn={row.index + 1}
+                data-record={row.record}
+                tabIndex={-1}
+              >
+                <h3>
+                  <span>{row.cue ?? row.kind ?? show(row.label)}</span>
+                  {row.kind && row.role && <small>{row.role}</small>}
+                  {href && (
+                    <a
+                      href={href}
+                      aria-label={"Open original turn " + (row.index + 1)}
+                    >
+                      Turn {row.index + 1}{" "}
+                      <ArrowUpRight aria-hidden size={14} />
+                    </a>
+                  )}
+                  {!href && <small>Turn {row.index + 1}</small>}
+                </h3>
+                <div className="source-record-text" dir="auto">
+                  <HighlightText
+                    text={show(active?.text ?? row.excerpt)}
+                    query={query}
+                  />
+                </div>
+                {row.more &&
+                  (active ? (
+                    <div className="source-actions">
+                      <button
+                        aria-disabled={busy || !active.page}
+                        onClick={() => active.page && detail(active.page - 1)}
+                      >
+                        Previous page
+                      </button>
+                      <span>
+                        {active.page + 1} / {row.pages}
+                      </span>
+                      <button
+                        aria-disabled={busy || active.page + 1 >= row.pages}
+                        onClick={() =>
+                          active.page + 1 < row.pages && detail(active.page + 1)
+                        }
+                      >
+                        Next page
+                      </button>
+                      <button
+                        onClick={() => {
+                          stop();
+                          open(undefined);
+                          requestAnimationFrame(() =>
+                            scroll.current
+                              ?.querySelector<HTMLButtonElement>(
+                                '[data-turn="' + (row.index + 1) + '"] button',
+                              )
+                              ?.focus(),
+                          );
+                        }}
+                      >
+                        Collapse
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      aria-disabled={busy}
+                      onClick={() => detail(row.page)}
+                    >
+                      Read full record
+                    </button>
+                  ))}
+              </article>
+            );
+          })}
+        </div>
+        {(!!trail.length || result?.nextCursor || result?.follow) && (
+          <footer className="source-actions">
+            {!!trail.length && (
+              <button
+                aria-disabled={busy}
+                onClick={() => {
+                  const restore = trail.at(-1)!;
+                  if (!busy)
+                    void read({
+                      mode,
+                      q: query,
+                      cursor: restore.cursor,
+                      restore,
+                      back: true,
+                    });
+                }}
+              >
+                Back to turn {trail.at(-1)?.turn}
+              </button>
+            )}
+            {result?.follow && (
+              <button
+                className="ml-auto"
+                aria-disabled={busy}
+                onClick={() =>
+                  !busy && void read({ mode, q: query, cursor: result.follow! })
+                }
+              >
+                Check for new turns
+              </button>
+            )}
+            {result?.nextCursor && (
+              <button
+                className="ml-auto"
+                aria-disabled={busy}
+                onClick={() =>
+                  !busy &&
+                  void read({ mode, q: query, cursor: result.nextCursor! })
+                }
+              >
+                Continue after turn {result.scanned} →
+              </button>
+            )}
+          </footer>
+        )}
+      </dialog>
+    </section>
+  );
 }

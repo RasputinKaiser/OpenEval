@@ -1,6 +1,4 @@
-function Bar({ className }: { className: string }) {
-  return <div aria-hidden="true" className={`shimmer rounded ${className}`} />;
-}
+import { Bar } from "@/components/shimmer";
 
 /** Mirrors RunDetailClient: hero band with progress card, then the
  * cases-list / case-detail two-column grid. */

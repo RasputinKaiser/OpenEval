@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { AlertCircle, FileCode2, Loader2, ScanEye } from "lucide-react";
 import ArtifactPreview from "./ArtifactPreview";
-import { fetchArtifact, type ArtifactReceipt } from "./run-detail/artifact-utils";
+import { ArtifactFetchError, fetchArtifact, type ArtifactReceipt } from "./run-detail/artifact-utils";
+import { isTerminalCaseStatus, isTerminalRunStatus } from "@/lib/status";
 
 export interface VisualComparisonStageProps {
   baseline: { id: string; name: string; status: string };
@@ -179,6 +180,7 @@ function ByteReceipt({ a, b }: { a: FetchState; b: FetchState }) {
   const aReceipt = a.status === "ready" ? a.receipt : null;
   const bReceipt = b.status === "ready" ? b.receipt : null;
   const hashesMatch = aReceipt && bReceipt && aReceipt.sha256 === bReceipt.sha256;
+  const awaitingReceipts = [a, b].some((side) => side.status === "idle" || side.status === "loading");
 
   return (
     <section className="rounded-lg border px-3 py-3" style={{ backgroundColor: "color-mix(in srgb, var(--color-bg-elev) 42%, var(--color-bg-subtle))", borderColor: "var(--color-bd)" }} aria-label="Byte receipt">
@@ -198,7 +200,7 @@ function ByteReceipt({ a, b }: { a: FetchState; b: FetchState }) {
         <div className="min-w-0">
           <div className="text-fg-dim">SHA-256 relation</div>
           <div className="mt-0.5 truncate font-mono text-fg" title={aReceipt && bReceipt ? `${aReceipt.sha256} / ${bReceipt.sha256}` : undefined}>
-            {hashesMatch == null ? "Waiting for both receipts" : hashesMatch ? "Same hash" : "Different hashes"}
+            {hashesMatch == null ? awaitingReceipts ? "Waiting for receipts" : "Two receipts required" : hashesMatch ? "Same hash" : "Different hashes"}
           </div>
         </div>
       </div>
@@ -208,6 +210,8 @@ function ByteReceipt({ a, b }: { a: FetchState; b: FetchState }) {
 }
 
 export default function VisualComparisonStage({ baseline, comparison, rows }: VisualComparisonStageProps) {
+  const { id: baselineId, status: baselineStatus } = baseline;
+  const { id: comparisonId, status: comparisonStatus } = comparison;
   const [selectedCaseKey, setSelectedCaseKey] = useState(() => (rows[0] ? caseKey(rows[0]) : ""));
   const [selectedArtifact, setSelectedArtifact] = useState("");
   const [retryToken, setRetryToken] = useState(0);
@@ -229,16 +233,16 @@ export default function VisualComparisonStage({ baseline, comparison, rows }: Vi
   }, [artifactOptions]);
 
   useEffect(() => {
-    let cancelled = false;
     if (!selectedRow || !selectedArtifact) {
       setArtifactStates({
         a: { status: "unavailable", message: "No visual artifact is declared for this case." },
         b: { status: "unavailable", message: "No visual artifact is declared for this case." },
       });
-      return () => { cancelled = true; };
+      return;
     }
 
-    const load = async (runId: string, caseRef: string | null, declaredArtifacts: string[]): Promise<FetchState> => {
+    const controller = new AbortController();
+    const load = async (runId: string, runStatus: string, caseRef: string | null, caseStatus: string | null, declaredArtifacts: string[]): Promise<FetchState> => {
       if (!declaredArtifacts.includes(selectedArtifact)) {
         return { status: "unavailable", message: "The selected path is not declared on this run." };
       }
@@ -246,22 +250,28 @@ export default function VisualComparisonStage({ baseline, comparison, rows }: Vi
         return { status: "unavailable", message: "This side has no unique case record for the selected sample." };
       }
       try {
-        return { status: "ready", receipt: await fetchArtifact(runId, caseRef, selectedArtifact) };
+        return { status: "ready", receipt: await fetchArtifact(runId, caseRef, selectedArtifact, controller.signal) };
       } catch (error) {
+        if (error instanceof ArtifactFetchError && error.status === 404) {
+          if (isTerminalCaseStatus(caseStatus) || isTerminalRunStatus(runStatus)) {
+            return { status: "unavailable", message: "The recorded case has no retained file at this path." };
+          }
+          return { status: "error", message: "The artifact has not appeared in the case workdir yet." };
+        }
         return { status: "error", message: error instanceof Error ? error.message : "The artifact could not be fetched." };
       }
     };
 
     setArtifactStates({ a: { status: "loading" }, b: { status: "loading" } });
     Promise.all([
-      load(baseline.id, selectedRow.aCaseRef, selectedRow.aVisualArtifacts),
-      load(comparison.id, selectedRow.bCaseRef, selectedRow.bVisualArtifacts),
+      load(baselineId, baselineStatus, selectedRow.aCaseRef, selectedRow.aStatus, selectedRow.aVisualArtifacts),
+      load(comparisonId, comparisonStatus, selectedRow.bCaseRef, selectedRow.bStatus, selectedRow.bVisualArtifacts),
     ]).then(([a, b]) => {
-      if (!cancelled) setArtifactStates({ a, b });
+      if (!controller.signal.aborted) setArtifactStates({ a, b });
     });
 
-    return () => { cancelled = true; };
-  }, [baseline.id, comparison.id, retryToken, selectedArtifact, selectedRow]);
+    return () => controller.abort();
+  }, [baselineId, baselineStatus, comparisonId, comparisonStatus, retryToken, selectedArtifact, selectedRow]);
 
   if (!rows.length) {
     return (

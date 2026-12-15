@@ -1,4 +1,7 @@
 import { DashboardUsagePeriods } from "@/components/DashboardUsagePeriods";
+import PersonalDesk from "@/components/PersonalDesk";
+import {cookies} from "next/headers";
+import {redirect} from "next/navigation";
 import fs from "node:fs";
 import Link from "next/link";
 import clsx from "clsx";
@@ -6,7 +9,8 @@ import { countRuns, listRuns } from "@/lib/db";
 import { formatCaseLoadErrors, loadCasesWithErrors } from "@/lib/cases";
 import { CASES_DIR } from "@/lib/config";
 import { auditCases } from "@/lib/accuracy";
-import { loadDashboardObservationSnapshot } from "@/lib/dashboard-observation";
+import { observationLanding } from "@/lib/collection/observation-service";
+import ObservationRefresh from "@/components/ObservationRefresh";
 import HarnessBadge from "@/components/HarnessBadge";
 import RecentSessions from "@/components/RecentSessions";
 import FirstRunGuide from "@/components/FirstRunGuide";
@@ -15,12 +19,13 @@ import { Sparkline } from "@/components/Sparkline";
 import { fmtNum, fmtNumFull, fmtUsd, fmtUsdFull, fmtDuration, fmtSigned, fmtPct, fmtDateTime } from "@/lib/format";
 import { presentSummaryCost } from "@/lib/cost-display";
 import {
-  Activity, AlertTriangle, ArrowRight, BarChart3, Boxes, Brain, CircleHelp, Clock3, Cpu, DollarSign, FileText, Gavel, LayoutDashboard, Palette, Radio, RefreshCw, Search, Timer, TrendingDown, TrendingUp, Wrench, Zap,
+  Activity, AlertTriangle, ArrowRight, BarChart3, Boxes, Brain, CheckCircle2, CircleHelp, CircleSlash2, Clock3, Cpu, DollarSign, FileText, Gavel, LayoutDashboard, LoaderCircle, Minus, Palette, Radio, RefreshCw, Search, Timer, TrendingDown, TrendingUp, Wrench, Zap,
 } from "lucide-react";
 import { InfoHint } from "@/components/InfoHint";
 import { EvidenceComposition } from "@/components/evidence/EvidenceComposition";
 import { ActivityDayStrip } from "@/components/live/ActivityDayStrip";
 import { displayModelId } from "@/lib/pricing";
+import { tagModel } from "@/lib/model-taxonomy";
 import type { AllSourcesResult } from "@/lib/collection/aggregate";
 import type { TimelineReport } from "@/lib/insights/collect";
 import DashboardTrends from "@/components/DashboardTrends";
@@ -42,7 +47,8 @@ const CAT_ICONS: Record<string, typeof Wrench> = {
 };
 
 
-export default async function Page() {
+export default async function Page({searchParams}:{searchParams:Promise<{dashboard?:string}>}) {
+  if ((await searchParams)?.dashboard!=="1" && (await cookies()).get("openeval-start")?.value==="telemetry") redirect("/telemetry");
   const runs = listRuns(5);
   const totalRuns = countRuns();
   const loadedCases = await loadCasesWithErrors();
@@ -61,7 +67,7 @@ export default async function Page() {
   // The dashboard unifies both halves of the product: eval runs (Evaluate) and
   // real-session analytics (Observe). Either half failing must not blank the
   // page — but it must remain visibly unavailable rather than looking empty.
-  const { collection, timeline, collectionError, timelineError } = await loadDashboardObservationSnapshot();
+  const { collection, timeline, collectionError, timelineError, activity, saved, at } = await observationLanding();
 
   const byCat = cases.reduce<Record<string, number>>((a, c) => { a[c.category] = (a[c.category] || 0) + 1; return a; }, {});
   const recentSessions = collection?.sessions.slice(0, 6) ?? [];
@@ -72,9 +78,15 @@ export default async function Page() {
   // guide requires a successful scan that found nothing.
   const firstRun = totalRuns === 0 && collection !== null && collection.totalFiles === 0;
   const trend = timeline?.overall.trend ?? 0;
-  const TrendIcon = trend >= 0 ? TrendingUp : TrendingDown;
   const topImpacts = (timeline?.impacts ?? []).filter((im) => !im.lowConfidence).slice(0, 3);
   const trendAvailable = Boolean(timeline && timeline.signalSessions >= 2 && timeline.overall.comparable !== false);
+  const trendTone = !trendAvailable ? "text-fg-dim" : trend > 0 ? "text-ok" : trend < 0 ? "text-err" : "text-fg";
+  const TrendIcon = !trendAvailable ? CircleHelp : trend === 0 ? Minus : trend > 0 ? TrendingUp : TrendingDown;
+  const outcomeSeries = timeline?.outcomeSeries ?? [];
+  const outcomeValues = outcomeSeries.map((point) => point.value).filter(Number.isFinite);
+  const outcomeMin = outcomeValues.length > 0 ? Math.min(...outcomeValues) : 0;
+  const outcomeMax = outcomeValues.length > 0 ? Math.max(...outcomeValues) : 0;
+  const maxImpactDelta = Math.max(0.01, ...topImpacts.map((impact) => Math.abs(impact.deltas.outcome)));
   const recentFailedRuns = runs.filter((run) => run.status === "failed").length;
   const inferredCostSessions = collection?.totalInferredCostSessions ?? (collection?.anyEstimatedCost ? 1 : 0);
   const missingCostSessions = collection
@@ -91,7 +103,7 @@ export default async function Page() {
   });
 
   return (
-    <div className="p-6 md:p-8 w-full">
+    <div className="report-home p-6 md:p-8 w-full min-w-0">
       <header className="mb-6 -mx-6 md:-mx-8 -mt-6 md:-mt-8 px-6 md:px-8 py-6 border-b border-bd-subtle bg-gradient-to-b from-bg-subtle/50 to-transparent">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="flex min-w-0 items-start gap-3">
@@ -99,28 +111,44 @@ export default async function Page() {
               <LayoutDashboard className="size-[18px]" />
             </span>
             <div className="min-w-0">
-              <h1 className="text-2xl font-semibold tracking-tight text-balance">Dashboard</h1>
+              <h1 className="page-header-title">Dashboard</h1>
               <p className="mt-1 max-w-[64ch] text-sm leading-5 text-fg-muted">
               Benchmark agent CLIs — and learn from every real session they&apos;ve ever run on this machine.
               {collection && collection.presentSources > 0 && (
                 <span className="text-fg-dim"> Currently observing {collection.presentSources} source{collection.presentSources === 1 ? "" : "s"} · {fmtNum(collection.totalParsedSessions)} sessions.</span>
               )}
             </p>
+            {(collection || collectionError) && (
+              <DashboardSnapshotStatus collection={collection} error={collectionError} />
+            )}
             </div>
           </div>
-          <form action="/collection" method="get" className="dashboard-search flex min-h-11 w-full items-center gap-2 rounded-xl border border-bd bg-bg-subtle px-3 py-2 sm:w-auto sm:min-w-[320px]">
-            <Search className="size-4 text-fg-dim shrink-0" />
-            <input
-              name="q"
-              placeholder="Search every session, every harness…"
-              className="flex-1 bg-transparent text-sm outline-none placeholder:text-fg-dim"
-              aria-label="Search sessions"
-            />
-            <kbd className="hidden sm:block text-[10px] text-fg-dim border border-bd rounded px-1.5 py-0.5 mono">⏎</kbd>
-          </form>
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+            <Link
+              href="/"
+              prefetch={false}
+              className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-bd bg-bg-subtle px-3 text-xs text-fg-muted transition-colors hover:border-accent/40 hover:bg-bg-elev hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              aria-label="Refresh dashboard data"
+              title="Refresh dashboard data"
+            >
+              <RefreshCw aria-hidden="true" className="size-3.5" />
+              Refresh
+            </Link>
+            <Link href="/telemetry" className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-bd px-3 text-xs text-accent-soft hover:bg-bg-elev"><Activity className="size-4" /> Telemetry</Link>
+            <form action="/collection" method="get" className="dashboard-search flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-xl border border-bd bg-bg-subtle px-3 py-2 sm:w-auto sm:min-w-[320px] sm:flex-none">
+              <Search className="size-4 shrink-0 text-fg-dim" />
+              <input
+                name="q"
+                placeholder="Search every session, every harness…"
+                className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-fg-dim"
+                aria-label="Search sessions"
+              />
+              <kbd className="hidden text-[10px] text-fg-dim border border-bd rounded px-1.5 py-0.5 mono sm:block">⏎</kbd>
+            </form>
+          </div>
         </div>
       </header>
-
+      {saved && <ObservationRefresh key={at} at={at} />}
       {(collectionError && timelineError) && (
         <section
           className="mb-6 rounded-lg border border-warn/35 bg-warn/10 p-4"
@@ -158,14 +186,14 @@ export default async function Page() {
       {/* Verdict-first hero: the one number that matters, with its baseline, plus the
           actionable count inline. Everything below is evidence for this sentence. */}
       {timeline && (
-        <section className="card mb-4 overflow-hidden" aria-label="Outcome verdict">
+        <section className="dashboard-verdict card mb-4 overflow-hidden" aria-label="Outcome verdict">
           <div className="flex flex-col gap-4 p-5 md:flex-row md:items-center md:gap-6">
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                 <span
                   className={clsx(
                     "text-4xl font-semibold tracking-tight mono tabular-nums",
-                    !trendAvailable ? "text-fg-dim" : trend > 0 ? "text-ok" : trend < 0 ? "text-err" : "text-fg",
+                    trendTone,
                   )}
                 >
                   {trendAvailable ? (Math.abs(trend) > 0 && Math.abs(trend) < 0.005 ? (trend < 0 ? "−<0.01" : "+<0.01") : fmtSigned(trend)) : "—"}
@@ -186,34 +214,58 @@ export default async function Page() {
                 )}
               </div>
             </div>
-            <div className="min-w-0 md:w-[280px] shrink-0">
-              {timeline && timeline.outcomeSeries.length > 1 && (
-                <>
-                  <Sparkline data={timeline.outcomeSeries.map((p) => p.value)} width={280} height={44} responsive drawIn color={trend >= 0 ? "var(--color-ok)" : "var(--color-err)"} />
-                  <div className="text-[10px] text-fg-dim mt-1">trailing median per session · full history on <Link href="/collection/timeline" className="text-accent-soft hover:underline">Timeline</Link></div>
-                </>
-              )}
-            </div>
+            {timeline && (
+              <div className="min-w-0 shrink-0 md:w-[280px]">
+                {outcomeSeries.length > 1 ? (
+                  <div
+                    className="dashboard-sparkline"
+                    role="group"
+                    aria-label={`Outcome median sparkline across ${fmtNum(outcomeSeries.length)} sampled points; range ${outcomeMin.toFixed(2)} to ${outcomeMax.toFixed(2)}`}
+                  >
+                    <div className="mb-1 flex items-center justify-between gap-2 text-[10px] text-fg-dim mono tabular-nums">
+                      <span title={`Earliest sampled outcome: ${outcomeSeries[0].value.toFixed(2)}`}>older {outcomeSeries[0].value.toFixed(2)}</span>
+                      <span title={`Latest sampled outcome: ${outcomeSeries[outcomeSeries.length - 1].value.toFixed(2)}`}>latest {outcomeSeries[outcomeSeries.length - 1].value.toFixed(2)}</span>
+                    </div>
+                    <Sparkline data={outcomeSeries.map((p) => p.value)} width={280} height={44} responsive drawIn color={!trendAvailable ? "var(--color-fg-dim)" : trend > 0 ? "var(--color-ok)" : trend < 0 ? "var(--color-err)" : "var(--color-fg)"} />
+                    <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[10px] text-fg-dim">
+                      <span className="mono tabular-nums" title={`Sampled outcome range: ${outcomeMin.toFixed(2)} to ${outcomeMax.toFixed(2)}`}>range {outcomeMin.toFixed(2)}–{outcomeMax.toFixed(2)}</span>
+                      <span>trailing median · <Link href="/collection/timeline" className="text-accent-soft hover:underline">Timeline</Link></span>
+                    </div>
+                  </div>
+                ) : (
+                  <div
+                    className="flex min-h-[4.5rem] items-center justify-center rounded-md border border-dashed border-bd-subtle bg-bg-subtle/30 px-3 py-2 text-center"
+                    role="status"
+                    aria-label={outcomeSeries.length === 1 ? "Outcome trend chart needs more history" : "Outcome trend chart is awaiting history"}
+                  >
+                    <div>
+                      <Activity aria-hidden="true" className="mx-auto mb-1 size-3.5 text-fg-dim" />
+                      <p className="text-[11px] text-fg-muted">{outcomeSeries.length === 1 ? "More outcome history needed" : "Awaiting outcome history"}</p>
+                      <p className="mt-0.5 text-[10px] text-fg-dim">Trend chart appears after 2+ samples</p>
+                      <Link
+                        href="/collection/timeline"
+                        className="mt-1 inline-flex min-h-8 items-center gap-1 rounded-full px-2 text-[10px] text-accent-soft transition-colors hover:bg-accent/10 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                      >
+                        Review timeline <ArrowRight aria-hidden="true" className="size-3" />
+                      </Link>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
             {attention.length > 0 && (
               <div className="flex flex-wrap gap-2 md:flex-col md:items-end md:justify-center">
-                {attention.slice(0, 3).map((item) => (
-                  <Link
-                    key={item.id}
-                    href={item.href}
-                    title={item.detail}
-                    className={clsx(
-                      "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
-                      item.tone === "err"
-                        ? "border-err/40 bg-err/10 text-err hover:bg-err/15"
-                        : item.tone === "warn"
-                          ? "border-warn/40 bg-warn/10 text-warn hover:bg-warn/15"
-                          : "border-bd bg-bg-elev text-fg-muted hover:bg-bg-subtle",
-                    )}
-                  >
-                    {item.tone === "err" ? <AlertTriangle className="size-3" /> : <CircleHelp className="size-3" />}
-                    {item.title}
-                  </Link>
-                ))}
+                {attention.slice(0, 3).map((item) => <DashboardAttentionLink key={item.id} item={item} />)}
+                {attention.length > 3 && (
+                  <details className="relative">
+                    <summary className="inline-flex min-h-8 cursor-pointer list-none items-center rounded-full border border-bd bg-bg-elev px-3 py-1.5 text-xs text-fg-muted transition-colors hover:bg-bg-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent [&::-webkit-details-marker]:hidden">
+                      +{attention.length - 3} more signal{attention.length - 3 === 1 ? "" : "s"}
+                    </summary>
+                    <div className="mt-2 grid w-[min(22rem,calc(100vw-3rem))] gap-1.5 rounded-lg border border-bd bg-bg-subtle p-2 shadow-lg">
+                      {attention.slice(3).map((item) => <DashboardAttentionLink key={item.id} item={item} expanded />)}
+                    </div>
+                  </details>
+                )}
               </div>
             )}
           </div>
@@ -248,7 +300,7 @@ export default async function Page() {
           href="/collection"
         />
         <Stat
-          icon={trend >= 0 ? TrendingUp : TrendingDown}
+          icon={TrendIcon}
           label="Outcome trend"
           value={trendAvailable ? (Math.abs(trend) > 0 && Math.abs(trend) < 0.005 ? (trend < 0 ? "−<0.01" : "+<0.01") : fmtSigned(trend)) : "—"}
           tone={trendAvailable ? (trend > 0 ? "ok" : trend < 0 ? "err" : undefined) : undefined}
@@ -265,7 +317,7 @@ export default async function Page() {
           sub={timeline && timeline.totalSessions > 0 ? `signal ${fmtPct(timeline.signalCoverage)}` : timelineError ? "coverage unavailable" : "no session evidence"}
           href="/collection/timeline"
         />
-        <Stat icon={Activity} label="Eval runs" value={String(totalRuns)} sub={recentFailedRuns > 0 ? `${recentFailedRuns} recent failed` : summary ? `last: ${(summary.passRate * 100).toFixed(0)}% pass` : "none yet"} href="/runs" />
+        <Stat icon={Activity} label="Eval runs" value={String(totalRuns)} sub={recentFailedRuns > 0 ? `${recentFailedRuns} recent failed` : summary?.total ? `last: ${(summary.passRate * 100).toFixed(0)}% pass` : lastRun?.status ?? "none yet"} href="/runs" />
       </section>
       {/* Inventory context (cases/harnesses) lives on its destination pages; the KPI row
           carries only performance measures. */}
@@ -292,14 +344,24 @@ export default async function Page() {
               href="/collection"
             />
           ) : (
-            <RecentSessions sessions={recentSessions} />
+            <RecentSessions sessions={recentSessions} totalSessions={collection?.totalParsedSessions ?? recentSessions.length} />
           )}
         </section>
 
         <section className="card flex flex-col p-5">
-          <div className="flex items-center justify-between mb-3">
-            <h2 className="text-sm font-medium flex items-center gap-1.5"><TrendIcon className={clsx("size-3.5", trend >= 0 ? "text-ok" : "text-err")} /> Adoption effects</h2>
-            <Link href="/collection/timeline" className="text-xs text-accent-soft hover:underline inline-flex items-center gap-1">
+          <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+              <h2 className="flex items-center gap-1.5 text-sm font-medium"><TrendIcon className={clsx("size-3.5", trendTone)} /> Adoption effects</h2>
+              <div className="flex items-center gap-2.5 text-[10px] text-fg-dim" aria-label="Adoption effects legend">
+                <span className="inline-flex items-center gap-1" title="Negative outcome delta">
+                  <span aria-hidden="true" className="h-1.5 w-3 rounded-full bg-err/75" /> Declined
+                </span>
+                <span className="inline-flex items-center gap-1" title="Positive outcome delta">
+                  <span aria-hidden="true" className="h-1.5 w-3 rounded-full bg-ok/75" /> Improved
+                </span>
+              </div>
+            </div>
+            <Link href="/collection/timeline" className="inline-flex shrink-0 items-center gap-1 text-xs text-accent-soft hover:underline">
               Timeline <ArrowRight className="size-3" />
             </Link>
           </div>
@@ -314,20 +376,37 @@ export default async function Page() {
               </Link>
             </div>
           ) : topImpacts.length > 0 ? (
-            <div className="flex-1 space-y-2">
+            <div className="flex-1 space-y-3">
               {topImpacts.map((im) => {
                 const Icon = KIND_ICON[im.marker.kind];
+                const delta = im.deltas.outcome;
+                const magnitude = Math.min(50, (Math.abs(delta) / maxImpactDelta) * 50);
+                const deltaTone = delta > 0 ? "text-ok" : delta < 0 ? "text-err" : "text-fg-dim";
                 return (
-                  <div key={`${im.marker.kind}-${im.marker.name}`} className="flex items-center gap-2 text-sm min-w-0">
-                    <Icon className="size-3.5 text-fg-dim shrink-0" />
-                    <span className="min-w-0 flex-1 break-all line-clamp-1" title={im.marker.name}>{im.marker.name}</span>
-                    <span className={clsx("mono tabular-nums text-xs shrink-0", im.deltas.outcome > 0 ? "text-ok" : im.deltas.outcome < 0 ? "text-err" : "text-fg-dim")}>
-                      {fmtSigned(im.deltas.outcome)}
-                    </span>
+                  <div key={`${im.marker.kind}-${im.marker.name}`} className="min-w-0">
+                    <div className="flex items-center gap-2 text-sm min-w-0">
+                      <Icon className="size-3.5 text-fg-dim shrink-0" />
+                      <span className="min-w-0 flex-1 break-all line-clamp-1" title={im.marker.name}>{im.marker.name}</span>
+                      <span className={clsx("mono tabular-nums text-xs shrink-0", deltaTone)}>{fmtSigned(delta)}</span>
+                    </div>
+                    <div
+                      className="dashboard-inspection-bar relative mt-1.5 flex h-1.5 overflow-hidden rounded-full bg-bg-elev"
+                      role="img"
+                      tabIndex={0}
+                      aria-label={`${im.marker.name}: ${fmtSigned(delta)} outcome delta when adopted`}
+                      title={`${fmtSigned(delta)} outcome delta when adopted`}
+                    >
+                      <div className="flex w-1/2 justify-end border-r border-bd/80">
+                        {delta < 0 && <div className="h-full rounded-l-full bg-err/75 transition-[width] duration-300" style={{ width: `${magnitude}%` }} />}
+                      </div>
+                      <div className="w-1/2">
+                        {delta > 0 && <div className="h-full rounded-r-full bg-ok/75 transition-[width] duration-300" style={{ width: `${magnitude}%` }} />}
+                      </div>
+                    </div>
                   </div>
                 );
               })}
-              <div className="pt-2 text-[10px] text-fg-dim">
+              <div className="pt-1 text-[10px] text-fg-dim">
                 Outcome delta when each marker was adopted · correlation only, caveats on <Link href="/collection/timeline" className="text-accent-soft hover:underline">Timeline</Link>
               </div>
             </div>
@@ -354,10 +433,10 @@ export default async function Page() {
               <Link href="/runs/new" className="text-sm text-accent-soft hover:underline">Start your first evaluation →</Link>
             </div>
           ) : (
-            <div className="space-y-1.5">
+            <div className="recent-run-list space-y-1.5">
               {runs.map((r) => (
                 <div key={r.id} className="px-3 py-2.5 rounded-md border border-transparent transition-[background-color,border-color] duration-150 hover:border-bd-subtle hover:bg-bg-elev/60">
-                  <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3">
+                  <div className="recent-run-row grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3">
                     <div className="min-w-0">
                       <Link href={`/runs/${r.id}`} className="font-medium text-sm truncate block hover:text-accent-soft">{r.name}</Link>
                       <div className="text-[11px] text-fg-dim mono mt-0.5 flex items-center gap-1.5 flex-wrap">
@@ -390,13 +469,24 @@ export default async function Page() {
                       )}
                       {/* Lifecycle is context, not verdict — demoted to a glyph so the
                           pass fraction reads as the single authoritative outcome. */}
-                      <span
-                        className="text-fg-dim"
-                        title={`Run ${r.status}`}
-                        aria-label={`Run ${r.status}`}
-                      >
-                        {r.status === "failed" ? <AlertTriangle className="size-3.5 text-err" /> : <CircleHelp className="size-3.5" />}
-                      </span>
+                      {(() => {
+                        const lifecycle = r.status === "completed"
+                          ? { Icon: CheckCircle2, tone: "text-ok", label: "Run completed" }
+                          : r.status === "failed"
+                            ? { Icon: AlertTriangle, tone: "text-err", label: "Run failed" }
+                            : r.status === "running"
+                              ? { Icon: LoaderCircle, tone: "text-accent-soft", label: "Run is still running" }
+                              : { Icon: CircleSlash2, tone: "text-warn", label: "Run aborted" };
+                        return (
+                          <span
+                            className={clsx("text-fg-dim", lifecycle.tone)}
+                            title={lifecycle.label}
+                            aria-label={lifecycle.label}
+                          >
+                            <lifecycle.Icon className="size-3.5" />
+                          </span>
+                        );
+                      })()}
                     </Link>
                     <Link href={`/runs/${r.id}/bench`} className="min-h-8 min-w-8 flex items-center justify-center text-fg-dim hover:text-accent-soft transition-colors" aria-label={`Open bench for ${r.name}`}>
                       <BarChart3 className="size-4" />
@@ -449,11 +539,12 @@ export default async function Page() {
         </section>
       </div>
 
-      {/* Source inventory + tooling health: the pipeline view the KPI row abstracts away.
-          A failed scan is unavailable, not empty — the panel vanishing would read as zero. */}
+      {/* Source inventory + pipeline health: the KPI row abstracts away the detail.
+          The wide layout gives the source inventory the main column and keeps the
+          smaller diagnostic panels together in a readable right rail. */}
       {collection ? (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-          <section className="card cv-auto p-5 lg:col-span-2" aria-labelledby="dash-sources-title">
+          <section className="dashboard-sources card cv-auto p-5 lg:col-span-2" aria-labelledby="dash-sources-title">
             <div className="flex items-center justify-between mb-4">
               <h2 id="dash-sources-title" className="text-sm font-medium flex items-center gap-1.5"><Boxes className="size-3.5 text-accent-soft" /> Sources</h2>
               <Link href="/collection" className="text-xs text-accent-soft hover:underline inline-flex items-center gap-1">Collection <ArrowRight className="size-3" /></Link>
@@ -464,16 +555,26 @@ export default async function Page() {
                 const maxSessions = Math.max(1, ...collection.sources.map((x) => x.parsedSessions));
                 return (
                   <div key={s.id} className="min-w-0">
-                    <div className="flex items-center justify-between gap-3 text-xs">
+                    <div className="dashboard-source-row flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs">
                       <span className="flex min-w-0 items-center gap-2">
                         <span className={clsx("size-1.5 rounded-full shrink-0", s.status === "present" ? "bg-ok" : s.status === "empty" ? "bg-fg-dim" : "bg-bd")} aria-hidden="true" />
                         <span className="truncate text-fg" title={`${s.label} · ${s.format}`}>{s.label}</span>
                         {!s.parseable && <span className="shrink-0 rounded border border-warn/40 px-1 text-[9px] uppercase tracking-wide text-warn">detect-only</span>}
                         {s.archivedSessions > 0 && <span className="shrink-0 text-fg-dim">+{fmtNum(s.archivedSessions)} archived</span>}
                       </span>
-                      <span className="mono shrink-0 tabular-nums text-fg-dim">{fmtNum(sessions)} sessions · {fmtNum(s.filesFound)} files</span>
+                      <span className="dashboard-source-meta mono shrink-0 tabular-nums text-fg-dim">{fmtNum(sessions)} sessions · {fmtNum(s.filesFound)} files</span>
                     </div>
-                    <div className="mt-1 h-[3px] overflow-hidden rounded-full bg-bg-elev" role="img" aria-label={`${s.label}: ${sessions} sessions of ${maxSessions} max`} title={`${sessions} sessions parsed from ${s.filesFound} files`}>
+                    <div
+                      className="dashboard-inspection-bar mt-1 h-[3px] overflow-hidden rounded-full bg-bg-elev"
+                      role="progressbar"
+                      tabIndex={0}
+                      aria-label={`${s.label} session coverage`}
+                      aria-valuemin={0}
+                      aria-valuemax={maxSessions}
+                      aria-valuenow={sessions}
+                      aria-valuetext={`${fmtNum(sessions)} sessions parsed from ${fmtNum(s.filesFound)} files`}
+                      title={`${sessions} sessions parsed from ${s.filesFound} files`}
+                    >
                       <div className={clsx("h-full rounded-full transition-[width] duration-500", sessions > 0 ? "bg-accent/50" : "bg-bg-elev")} style={{ width: `${Math.max(sessions > 0 ? 2 : 0, (sessions / maxSessions) * 100)}%` }} />
                     </div>
                   </div>
@@ -485,68 +586,99 @@ export default async function Page() {
                 aria-live day chip) fed from the already-parsed session list — no fetch. */}
             {collection.totalParsedSessions > 0 && (
               <div className="mt-4 border-t border-bd pt-4">
-                <ActivityDayStrip startedAts={collection.sessions.map((s) => s.lastEventAt)} />
+                <ActivityDayStrip startedAts={activity} />
               </div>
             )}
           </section>
 
+          <div className="flex flex-col gap-4 lg:col-span-1">
           {/* Token economy: cache vs. fresh-token composition, hit rate, and spend efficiency —
               the panel for anyone watching context bills. All server-computed from the scan. */}
-          {collection && collection.totalInputTokens + collection.totalOutputTokens + collection.totalCacheReadTokens > 0 && (() => {
+          {collection && (() => {
             const cacheRead = collection.totalCacheReadTokens;
             const input = collection.totalInputTokens;
             const output = collection.totalOutputTokens;
             const fresh = input + output;
             const total = cacheRead + fresh;
+            const hasTokenData = total > 0;
             const hitRate = total > 0 ? cacheRead / total : 0;
             // Efficiency: API-equivalent dollars per 1M fresh units (cache reads are ~10x
             // cheaper on list rates, so fresh units are the spend driver).
             const per1M = fresh > 0 ? (collection.totalCostUsd / (fresh / 1_000_000)) : 0;
             const seg = (n: number) => `${total > 0 ? (n / total) * 100 : 0}%`;
             return (
-              <section className="card p-5" aria-labelledby="dash-token-economy-title">
+              <section className="token-economy-panel card p-5" aria-labelledby="dash-token-economy-title">
                 <div className="flex items-center justify-between mb-4">
                   <h2 id="dash-token-economy-title" className="text-sm font-medium flex items-center gap-1.5"><Cpu className="size-3.5 text-accent-soft" /> Token economy</h2>
                   <Link href="/collection" className="text-xs text-accent-soft hover:underline inline-flex items-center gap-1">Collection <ArrowRight className="size-3" /></Link>
                 </div>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-4">
-                  <div className="rounded-md border border-bd-subtle bg-bg-subtle/40 p-3">
-                    <div className="text-[10px] uppercase tracking-[0.12em] text-fg-dim">Cache hit rate</div>
-                    <div className="text-2xl font-semibold mono tabular-nums text-ok mt-1">{(hitRate * 100).toFixed(1)}%</div>
-                    <div className="text-[10px] text-fg-dim mt-0.5">of all units processed were served from prompt cache</div>
+                {hasTokenData ? (
+                  <>
+                    <div className="token-economy-stats grid grid-cols-1 gap-3 mb-4">
+                      <div className="rounded-md border border-bd-subtle bg-bg-subtle/40 p-3">
+                        <div className="text-[10px] uppercase tracking-[0.12em] text-fg-dim">Cache hit rate</div>
+                        <div className="text-2xl font-semibold mono tabular-nums text-ok mt-1">{(hitRate * 100).toFixed(1)}%</div>
+                        <div className="text-[10px] text-fg-dim mt-0.5">of all units processed were served from prompt cache</div>
+                      </div>
+                      <div className="rounded-md border border-bd-subtle bg-bg-subtle/40 p-3">
+                        <div className="text-[10px] uppercase tracking-[0.12em] text-fg-dim">Fresh units</div>
+                        <div className="text-2xl font-semibold mono tabular-nums text-fg mt-1">{fmtNum(fresh)}</div>
+                        <div className="text-[10px] text-fg-dim mt-0.5">input + output — the units that drive spend</div>
+                      </div>
+                      <div className="rounded-md border border-bd-subtle bg-bg-subtle/40 p-3">
+                        <div className="text-[10px] uppercase tracking-[0.12em] text-fg-dim">Spend efficiency</div>
+                        <div className="text-2xl font-semibold mono tabular-nums text-fg mt-1">{per1M > 0 ? fmtUsd(per1M) : "—"}</div>
+                        <div className="text-[10px] text-fg-dim mt-0.5">API-equivalent per 1M fresh units · lower is better</div>
+                      </div>
+                    </div>
+                    <div>
+                      <div className="mb-1 flex items-center justify-between text-[10px] text-fg-dim">
+                        <span>Composition of {fmtNum(total)} processed units</span>
+                        <span className="mono tabular-nums">{(hitRate * 100).toFixed(0)}% cached</span>
+                      </div>
+                      <div className="flex h-4 overflow-hidden rounded-full bg-bg-elev" role="img" aria-label={`Unit composition: cache reads ${fmtNum(cacheRead)}, input ${fmtNum(input)}, output ${fmtNum(output)}`}>
+                        <div className="h-full" style={{ width: seg(cacheRead), background: "color-mix(in srgb, var(--color-accent) 30%, transparent)" }} title={`Cache reads: ${fmtNumFull(cacheRead)}`} />
+                        <div className="h-full" style={{ width: seg(input), background: "var(--color-accent)" }} title={`Input: ${fmtNumFull(input)}`} />
+                        <div className="h-full" style={{ width: seg(output), background: "var(--color-ok)" }} title={`Output: ${fmtNumFull(output)}`} />
+                      </div>
+                      <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[10px] text-fg-dim" role="group" aria-label="Token composition details">
+                        <span
+                          className="inline-flex items-center gap-1 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                          tabIndex={0}
+                          role="img"
+                          aria-label={`Cache reads: ${fmtNumFull(cacheRead)} (${seg(cacheRead)})`}
+                          title={`Cache reads: ${fmtNumFull(cacheRead)} (${seg(cacheRead)})`}
+                        ><span aria-hidden className="size-2 rounded-[2px]" style={{ background: "color-mix(in srgb, var(--color-accent) 30%, transparent)" }} /> cache reads {fmtNum(cacheRead)}</span>
+                        <span
+                          className="inline-flex items-center gap-1 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                          tabIndex={0}
+                          role="img"
+                          aria-label={`Input: ${fmtNumFull(input)} (${seg(input)})`}
+                          title={`Input: ${fmtNumFull(input)} (${seg(input)})`}
+                        ><span aria-hidden className="size-2 rounded-[2px]" style={{ background: "var(--color-accent)" }} /> input {fmtNum(input)}</span>
+                        <span
+                          className="inline-flex items-center gap-1 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                          tabIndex={0}
+                          role="img"
+                          aria-label={`Output: ${fmtNumFull(output)} (${seg(output)})`}
+                          title={`Output: ${fmtNumFull(output)} (${seg(output)})`}
+                        ><span aria-hidden className="size-2 rounded-[2px]" style={{ background: "var(--color-ok)" }} /> output {fmtNum(output)}</span>
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <div className="rounded-md border border-dashed border-bd-subtle bg-bg-subtle/30 p-4" role="status">
+                    <p className="text-sm text-fg-muted">No token ledger in the parsed session slice.</p>
+                    <p className="mt-1 text-xs leading-5 text-fg-dim">Token totals, cache coverage, and spend efficiency are unavailable here—not zero. Open Collection to inspect source coverage.</p>
+                    <Link href="/collection" className="mt-3 inline-flex min-h-8 items-center gap-1 rounded-full px-2 text-xs text-accent-soft transition-colors hover:bg-accent/10 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+                      Review source coverage <ArrowRight className="size-3" aria-hidden="true" />
+                    </Link>
                   </div>
-                  <div className="rounded-md border border-bd-subtle bg-bg-subtle/40 p-3">
-                    <div className="text-[10px] uppercase tracking-[0.12em] text-fg-dim">Fresh units</div>
-                    <div className="text-2xl font-semibold mono tabular-nums text-fg mt-1">{fmtNum(fresh)}</div>
-                    <div className="text-[10px] text-fg-dim mt-0.5">input + output — the units that drive spend</div>
-                  </div>
-                  <div className="rounded-md border border-bd-subtle bg-bg-subtle/40 p-3">
-                    <div className="text-[10px] uppercase tracking-[0.12em] text-fg-dim">Spend efficiency</div>
-                    <div className="text-2xl font-semibold mono tabular-nums text-fg mt-1">{per1M > 0 ? fmtUsd(per1M) : "—"}</div>
-                    <div className="text-[10px] text-fg-dim mt-0.5">API-equivalent per 1M fresh units · lower is better</div>
-                  </div>
-                </div>
-                <div>
-                  <div className="mb-1 flex items-center justify-between text-[10px] text-fg-dim">
-                    <span>Composition of {fmtNum(total)} processed units</span>
-                    <span className="mono tabular-nums">{(hitRate * 100).toFixed(0)}% cached</span>
-                  </div>
-                  <div className="flex h-4 overflow-hidden rounded-full bg-bg-elev" role="img" aria-label={`Unit composition: cache reads ${fmtNum(cacheRead)}, input ${fmtNum(input)}, output ${fmtNum(output)}`}>
-                    <div className="h-full" style={{ width: seg(cacheRead), background: "color-mix(in srgb, var(--color-accent) 30%, transparent)" }} title={`Cache reads: ${fmtNumFull(cacheRead)}`} />
-                    <div className="h-full" style={{ width: seg(input), background: "var(--color-accent)" }} title={`Input: ${fmtNumFull(input)}`} />
-                    <div className="h-full" style={{ width: seg(output), background: "var(--color-ok)" }} title={`Output: ${fmtNumFull(output)}`} />
-                  </div>
-                  <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[9px] text-fg-dim">
-                    <span className="inline-flex items-center gap-1"><span aria-hidden className="size-2 rounded-[2px]" style={{ background: "color-mix(in srgb, var(--color-accent) 30%, transparent)" }} /> cache reads {fmtNum(cacheRead)}</span>
-                    <span className="inline-flex items-center gap-1"><span aria-hidden className="size-2 rounded-[2px]" style={{ background: "var(--color-accent)" }} /> input {fmtNum(input)}</span>
-                    <span className="inline-flex items-center gap-1"><span aria-hidden className="size-2 rounded-[2px]" style={{ background: "var(--color-ok)" }} /> output {fmtNum(output)}</span>
-                  </div>
-                </div>
+                )}
               </section>
             );
           })()}
 
-          <div className="flex flex-col gap-4">
             <section className="card p-5" aria-labelledby="dash-tooling-title">
               <h2 id="dash-tooling-title" className="text-sm font-medium mb-4 flex items-center gap-1.5"><Wrench className="size-3.5 text-accent-soft" /> Tooling</h2>
               <div className="space-y-3">
@@ -570,24 +702,58 @@ export default async function Page() {
               </div>
             </section>
 
-            <section className="card p-5" aria-labelledby="dash-models-title">
-              <h2 id="dash-models-title" className="text-sm font-medium mb-4 flex items-center gap-1.5"><Cpu className="size-3.5 text-accent-soft" /> Models</h2>
+            <section className="models-panel card p-5" aria-labelledby="dash-models-title">
+              <div className="mb-4 flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <h2 id="dash-models-title" className="text-sm font-medium flex items-center gap-1.5"><Cpu className="size-3.5 text-accent-soft" /> Models</h2>
+                  <p id="dash-models-meta" className="mt-1 text-[11px] leading-4 text-fg-dim">Top 5 by model-attributed tokens · {fmtNum((collection.byModel ?? []).length)} models</p>
+                </div>
+                <Link href="/collection#models" className="inline-flex min-h-8 shrink-0 items-center gap-1 text-xs text-accent-soft hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent" aria-label="Open the full model breakdown in Collection">
+                  Full breakdown <ArrowRight className="size-3" aria-hidden="true" />
+                </Link>
+              </div>
               {(() => {
+                const allModelTokens = (collection.byModel ?? []).reduce((sum, model) => sum + model.inputTokens + model.outputTokens, 0);
                 const models = [...(collection.byModel ?? [])].sort((a, b) => (b.inputTokens + b.outputTokens) - (a.inputTokens + a.outputTokens)).slice(0, 5);
-                const maxTok = Math.max(1, ...models.map((m) => m.inputTokens + m.outputTokens));
+                const maxTok = Math.max(1, allModelTokens);
                 if (models.length === 0) return <div className="text-sm text-fg-dim">No model metadata in the parsed slice.</div>;
                 return (
                   <div className="space-y-2.5">
                     {models.map((m) => {
                       const toks = m.inputTokens + m.outputTokens;
+                      const share = allModelTokens > 0 ? toks / allModelTokens : 0;
+                      const shareLabel = share > 0 && share < 0.01 ? "<1%" : fmtPct(share);
                       const label = displayModelId(m.model) ?? "unknown";
+                      const tag = tagModel(m.model);
                       return (
                         <div key={m.model} className="min-w-0">
-                          <div className="flex items-center justify-between gap-3 text-xs">
-                            <span className="mono truncate text-fg" title={m.model}>{label}</span>
-                            <span className="mono shrink-0 tabular-nums text-fg-dim">{fmtNum(toks)} tok · {fmtNum(m.sessions)} sessions</span>
+                          <div className="models-panel__row flex min-w-0 flex-col gap-1 text-xs">
+                            <span className="flex min-w-0 items-center gap-1.5">
+                              <span className="min-w-0 flex-1 truncate mono text-fg" title={m.model}>{label}</span>
+                              {!tag.providerUnknown && (
+                                <span
+                                  className="shrink-0 rounded-sm border border-bd-subtle bg-bg-subtle px-1.5 py-px text-[10px] uppercase tracking-[0.08em] text-fg-dim"
+                                  title={`Provider: ${tag.provider} · family: ${tag.family}`}
+                                >
+                                  {tag.provider}
+                                </span>
+                              )}
+                            </span>
+                            <span className="models-panel__metric mono tabular-nums text-fg-dim" title={`${fmtNumFull(toks)} tokens · ${fmtNum(m.sessions)} sessions · ${shareLabel} of model-attributed tokens`}>
+                              {fmtNum(toks)} tok · {fmtNum(m.sessions)} sessions · {shareLabel}
+                            </span>
                           </div>
-                          <div className="mt-1 h-[3px] overflow-hidden rounded-full bg-bg-elev" role="img" aria-label={`${label}: ${fmtNum(toks)} tokens`} title={`${fmtNumFull(toks)} tokens · ${fmtNum(m.toolCalls)} tool calls`}>
+                          <div
+                            className="dashboard-inspection-bar mt-1 h-[3px] overflow-hidden rounded-full bg-bg-elev"
+                            role="progressbar"
+                            tabIndex={0}
+                            aria-label={`${label} token share of model-attributed tokens`}
+                            aria-valuemin={0}
+                            aria-valuemax={maxTok}
+                            aria-valuenow={toks}
+                            aria-valuetext={`${fmtNumFull(toks)} tokens · ${shareLabel} of model-attributed tokens · ${fmtNum(m.sessions)} sessions · ${fmtNum(m.toolCalls)} tool calls`}
+                            title={`${fmtNumFull(toks)} tokens · ${shareLabel} of model-attributed tokens · ${fmtNum(m.toolCalls)} tool calls`}
+                          >
                             <div className="h-full rounded-full bg-accent/50 transition-[width] duration-500" style={{ width: `${Math.max(2, (toks / maxTok) * 100)}%` }} />
                           </div>
                         </div>
@@ -608,6 +774,11 @@ export default async function Page() {
         />
       ) : null}
 
+      {/* Personal history is a secondary return-to-work surface. Keep the
+          dashboard's live verdict, evidence, and evaluation workflow first;
+          returning ideas can be explored after the operational snapshot. */}
+      <PersonalDesk/>
+
     </div>
   );
 }
@@ -626,6 +797,34 @@ function DashboardUnavailable({ title, detail, action, href }: { title: string; 
   );
 }
 
+function DashboardSnapshotStatus({ collection, error }: { collection: AllSourcesResult | null; error: string | null }) {
+  const state = error
+    ? { label: "Evidence unavailable", detail: "Open Collection diagnostics", tone: "err", Icon: AlertTriangle }
+    : collection?.refreshing
+      ? { label: "Refreshing evidence", detail: "Showing the last readable snapshot", tone: "warn", Icon: RefreshCw }
+      : collection?.stale
+        ? { label: "Cached evidence", detail: "A refresh is pending", tone: "warn", Icon: Clock3 }
+        : (collection?.totalStaleSessions ?? 0) > 0
+          ? { label: "Evidence needs review", detail: `${fmtNum(collection?.totalStaleSessions ?? 0)} stale sessions`, tone: "info", Icon: Clock3 }
+          : { label: "Evidence snapshot", detail: collection ? fmtDateTime(collection.generatedAtMs) : "Open Collection diagnostics", tone: "ok", Icon: CheckCircle2 };
+  const tone = state.tone === "err" ? "text-err" : state.tone === "warn" ? "text-warn" : state.tone === "info" ? "text-accent-soft" : "text-ok";
+
+  return (
+    <Link
+      href="/collection"
+      className="mt-2 inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-full border border-bd-subtle bg-bg-subtle/50 px-2.5 py-1 text-[11px] text-fg-dim transition-colors hover:border-accent/40 hover:bg-bg-elev hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+      aria-label={`${state.label}: ${state.detail}`}
+      title={error ? error : collection ? `Snapshot generated ${fmtDateTime(collection.generatedAtMs)}` : undefined}
+      aria-live="polite"
+    >
+      <state.Icon aria-hidden="true" className={clsx("size-3.5 shrink-0", tone, state.label === "Refreshing evidence" && "animate-spin")} />
+      <span className="font-medium text-fg-muted">{state.label}</span>
+      <span className="truncate">· {state.detail}</span>
+      <ArrowRight aria-hidden="true" className="size-3 shrink-0 text-fg-dim" />
+    </Link>
+  );
+}
+
 type AttentionTone = "warn" | "err" | "info";
 
 interface DashboardAttention {
@@ -635,6 +834,38 @@ interface DashboardAttention {
   action: string;
   href: string;
   tone: AttentionTone;
+}
+
+function DashboardAttentionLink({ item, expanded = false }: { item: DashboardAttention; expanded?: boolean }) {
+  const Icon = item.tone === "err" ? AlertTriangle : CircleHelp;
+  const tone = item.tone === "err"
+    ? "border-err/40 bg-err/10 text-err hover:bg-err/15"
+    : item.tone === "warn"
+      ? "border-warn/40 bg-warn/10 text-warn hover:bg-warn/15"
+      : "border-bd bg-bg-elev text-fg-muted hover:bg-bg-subtle";
+
+  return (
+    <Link
+      href={item.href}
+      title={expanded ? undefined : item.detail}
+      aria-label={expanded ? `${item.title}: ${item.detail}` : item.title}
+      className={clsx(
+        "border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+        expanded
+          ? "flex items-start gap-2.5 rounded-md p-2"
+          : "inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs",
+        tone,
+      )}
+    >
+      <Icon className={clsx("shrink-0", expanded ? "mt-0.5 size-3.5" : "size-3")} />
+      {expanded ? (
+        <span className="min-w-0">
+          <span className="block text-xs font-medium">{item.title}</span>
+          <span className="mt-0.5 block text-[11px] leading-4 text-fg-muted">{item.action}</span>
+        </span>
+      ) : item.title}
+    </Link>
+  );
 }
 
 function buildDashboardAttention({
@@ -745,7 +976,7 @@ function buildDashboardAttention({
       title: `${failedRuns} recent evaluation${failedRuns === 1 ? "" : "s"} failed`,
       detail: "Open the run history to inspect the failing cases and their retained error details.",
       action: "Inspect failed runs",
-      href: "/runs",
+      href: "/runs?status=failed",
       tone: "err",
     });
   }
@@ -813,18 +1044,22 @@ function Stat({ icon: Icon, label, value, sub, href, tone, title, hint }: {
   title?: string;
   hint?: string;
 }) {
-  // The whole card is clickable via a stretched link EXCEPT the info hint, which sits
-  // above it (z-index + relative) so its tooltip/focus never triggers navigation.
+  // Keep the card-wide navigation target separate from the keyboard-reachable
+  // info hint. A focusable hint inside a Link creates a nested focus path and can
+  // make the card announce or activate inconsistently across browsers.
   return (
     <div className="card interactive-card group relative block p-4">
-      <Link href={href} className="after:absolute after:inset-0 after:rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent after:focus-visible:ring-2 after:focus-visible:ring-accent" aria-label={`${label}: ${value}${sub ? ` — ${sub}` : ""}`}>
+      <Link
+        href={href}
+        className="absolute inset-0 z-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        aria-label={`${label}: ${value}${sub ? ` — ${sub}` : ""}`}
+      />
+      <div className="relative z-10 pointer-events-none">
         <div className="flex items-center justify-between">
           <span className="inline-flex min-w-0 items-center gap-1 text-xs text-fg-muted">
             <span className="truncate">{label}</span>
-            {/* Visually beside the label; positioned above the stretched link so the
-                hint is hoverable/focusable without navigating. */}
             {hint && (
-              <span className="relative z-10">
+              <span className="pointer-events-auto">
                 <InfoHint term={label} explanation={hint} />
               </span>
             )}
@@ -837,7 +1072,7 @@ function Stat({ icon: Icon, label, value, sub, href, tone, title, hint }: {
           {value}
         </div>
         {sub && <div className="text-[11px] text-fg-dim mono mt-0.5 truncate">{sub}</div>}
-      </Link>
+      </div>
     </div>
   );
 }

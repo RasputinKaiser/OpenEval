@@ -1,5 +1,6 @@
+import {ledgerSearchCount} from "@/lib/live-cache";
 import { NextResponse } from "next/server";
-import { SEARCH_QUERY_MAX_CHARS, searchSessions } from "@/lib/collection/search";
+import { SEARCH_QUERY_MAX_CHARS, searchIndexedSessions, searchSessions } from "@/lib/collection/search";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +15,8 @@ export async function GET(req: Request) {
     });
   }
   const limit = Number(url.searchParams.get("limit") ?? 50);
-  const result = searchSessions(q, Number.isFinite(limit) ? limit : 50);
-  return NextResponse.json(result);
+  const result = url.searchParams.get("coverage") === "skip"
+    ? { hits: searchIndexedSessions(q, limit, url.searchParams.get("legacy")==="0"), index: null }
+    : searchSessions(q, limit);
+  return NextResponse.json(result.index?{...result,ledgerSessions:ledgerSearchCount()}:result, { headers: { "Cache-Control": "private, no-store" } });
 }

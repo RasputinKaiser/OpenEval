@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import {RememberRoute} from "./TranscriptReturn";
 import dynamic from "next/dynamic";
 import { useGotoNavigation } from "@/lib/use-goto-navigation";
 import { cachedFetch } from "@/lib/cached-fetch";
@@ -25,6 +26,7 @@ export default function SidebarNavClient() {
 
   return (
     <>
+      <RememberRoute/>
       <CommandPalette runs={runs} />
       <ShortcutsOverlay />
     </>

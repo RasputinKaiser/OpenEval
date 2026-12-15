@@ -28,7 +28,7 @@ export function MetricGroup({ label, children }: { label: string; children: Reac
 
 export function Stat({ label, value, icon: Icon, tone }: { label: string; value: string; icon: any; tone?: "err" | "warn" | "ok" }) {
   return (
-    <div className="flex items-center justify-between gap-2">
+    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
       <div className="flex items-center gap-1 text-[10px] uppercase tracking-[0.12em] text-fg-muted">
         <Icon aria-hidden="true" className="size-3" /> {label}
       </div>

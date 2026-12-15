@@ -5,9 +5,11 @@ import { z } from "zod";
 import { getAdapter } from "../adapters/registry";
 import type { RunnerContext } from "../types";
 import { spawnHarnessProcess, emptyRunnerResult } from "../runner/spawn";
+import { codexJudgeIsolationArgs } from "./codex-isolation";
 import {
   CODEX_JUDGE_MODEL,
   CODEX_JUDGE_REASONING_EFFORT,
+  OPENROUTER_JUDGE_MODEL,
   defaultJudgeModelForSource,
   defaultJudgeReasoningForSource,
   DETERMINISTIC_JUDGE_SOURCE,
@@ -22,6 +24,7 @@ export interface JudgeResult {
   text: string;
   durationMs: number;
   raw: string;
+  sessionId?: string | null;
   error?: string;
 }
 
@@ -62,7 +65,7 @@ export interface RubricJudgeFailureRecord {
   response?: string;
 }
 
-export const OPENROUTER_DEFAULT_JUDGE_MODEL = "tencent/hy3:free";
+export const OPENROUTER_DEFAULT_JUDGE_MODEL = OPENROUTER_JUDGE_MODEL;
 /** The Codex subscription-backed judge used by the current Evaluate workflow. */
 export const CODEX_DEFAULT_JUDGE_MODEL = CODEX_JUDGE_MODEL;
 export const CODEX_DEFAULT_JUDGE_REASONING_EFFORT = CODEX_JUDGE_REASONING_EFFORT;
@@ -76,27 +79,49 @@ export function defaultJudgeReasoningEffort(harness: string): string | undefined
 }
 
 /**
- * Extract a JSON object from a judge's reply, tolerating prose, code fences, or
- * chain-of-thought around it. Tries the widest `{…}` span first, then narrows
- * the start forward until one parses — far more robust than a single greedy
- * match, which fails whenever the model adds any text around the JSON.
+ * Extract one unambiguous JSON object from a judge's reply, tolerating prose
+ * and code fences. Balanced spans keep surrounding braces and trailing text
+ * from swallowing the verdict; valid nested objects remain part of their root.
  */
 export function extractJudgeJson(text: string): Record<string, unknown> | null {
-  if (!text) return null;
-  const direct = text.trim();
-  try {
-    const v = JSON.parse(direct);
-    if (v && typeof v === "object" && !Array.isArray(v)) return v as Record<string, unknown>;
-  } catch {}
-  const end = text.lastIndexOf("}");
-  if (end === -1) return null;
-  for (let start = text.indexOf("{"); start !== -1 && start < end; start = text.indexOf("{", start + 1)) {
+  const candidates: Record<string, unknown>[] = [];
+  for (let start = text.indexOf("{"); start !== -1;) {
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    let end = -1;
+    for (let i = start; i < text.length; i++) {
+      const char = text[i];
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (char === "\\") escaped = true;
+        else if (char === '"') inString = false;
+        continue;
+      }
+      if (char === '"') inString = true;
+      else if (char === "{") depth++;
+      else if (char === "}" && --depth === 0) {
+        end = i;
+        break;
+      }
+    }
+    if (end === -1) {
+      start = text.indexOf("{", start + 1);
+      continue;
+    }
     try {
-      const v = JSON.parse(text.slice(start, end + 1));
-      if (v && typeof v === "object" && !Array.isArray(v)) return v as Record<string, unknown>;
+      const value: unknown = JSON.parse(text.slice(start, end + 1));
+      if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+        candidates.push(value as Record<string, unknown>);
+        // Keep a valid nested object as part of its root, not another verdict.
+        start = text.indexOf("{", end + 1);
+        continue;
+      }
     } catch {}
+    // An unrelated or malformed span may contain a later valid object.
+    start = text.indexOf("{", start + 1);
   }
-  return null;
+  return candidates.length === 1 ? candidates[0] : null;
 }
 
 function formatSchemaIssues(error: z.ZodError): string {
@@ -164,7 +189,6 @@ export function resolveJudge(): { harness: string; model?: string; reasoningEffo
 }
 
 const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Pull the assistant text out of an OpenRouter chat completion. */
 export function openRouterContent(json: unknown): string | null {
@@ -180,22 +204,91 @@ export function openRouterContent(json: unknown): string | null {
 export async function runOpenRouterJudge(prompt: string, model: string, timeoutMs: number, signal?: AbortSignal): Promise<{ ok: boolean; text: string; error?: string }> {
   const key = process.env.OPENROUTER_API_KEY;
   if (!key) return { ok: false, text: "", error: "OPENROUTER_API_KEY not set" };
+  const deadline = Date.now() + Math.max(0, timeoutMs);
+  const controller = new AbortController();
+  let stoppedBy: "cancelled" | "timeout" | null = null;
+  const stop = (reason: "cancelled" | "timeout") => {
+    if (stoppedBy !== null) return;
+    stoppedBy = reason;
+    controller.abort();
+  };
+  const stopError = () => new Error(stoppedBy === "cancelled" ? "judge cancelled" : `judge timed out after ${timeoutMs}ms`);
+  const onCancel = () => stop("cancelled");
+  if (signal?.aborted) stop("cancelled");
+  else signal?.addEventListener("abort", onCancel, { once: true });
+  const deadlineTimer = setTimeout(() => stop("timeout"), Math.max(0, deadline - Date.now()));
+
+  const throwIfStopped = () => {
+    if (signal?.aborted && stoppedBy === null) stop("cancelled");
+    if (stoppedBy === null && Date.now() >= deadline) stop("timeout");
+    if (stoppedBy !== null) throw stopError();
+  };
+  const waitFor = <T>(operation: PromiseLike<T>): Promise<T> => {
+    throwIfStopped();
+    return new Promise<T>((resolve, reject) => {
+      const cleanup = () => controller.signal.removeEventListener("abort", onAbort);
+      const onAbort = () => {
+        cleanup();
+        reject(stopError());
+      };
+      controller.signal.addEventListener("abort", onAbort, { once: true });
+      Promise.resolve(operation).then(
+        (value) => {
+          cleanup();
+          try {
+            throwIfStopped();
+            resolve(value);
+          } catch (error) {
+            reject(error);
+          }
+        },
+        (error) => {
+          cleanup();
+          try {
+            throwIfStopped();
+            reject(error);
+          } catch (stopped) {
+            reject(stopped);
+          }
+        },
+      );
+    });
+  };
+  const waitForBackoff = (ms: number): Promise<void> => {
+    throwIfStopped();
+    return new Promise<void>((resolve, reject) => {
+      const remaining = Math.max(0, deadline - Date.now());
+      const timer = setTimeout(() => {
+        cleanup();
+        try {
+          throwIfStopped();
+          if (remaining <= ms) {
+            stop("timeout");
+            throw stopError();
+          }
+          resolve();
+        } catch (error) {
+          reject(error);
+        }
+      }, Math.min(ms, remaining));
+      const onAbortDuringSleep = () => {
+        clearTimeout(timer);
+        cleanup();
+        reject(stopError());
+      };
+      const cleanup = () => controller.signal.removeEventListener("abort", onAbortDuringSleep);
+      controller.signal.addEventListener("abort", onAbortDuringSleep, { once: true });
+    });
+  };
+
   let lastError = "";
-  for (let attempt = 0; attempt < 4; attempt++) {
-    // A cancelled run must stop the judge promptly, not queue another backoff.
-    if (signal?.aborted) return { ok: false, text: "", error: "judge cancelled" };
-    if (attempt > 0) await sleep(5_000 * 2 ** (attempt - 1)); // 5s, 10s, 20s
-    try {
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-      const onCancel = () => ctrl.abort();
-      if (signal) {
-        if (signal.aborted) ctrl.abort();
-        else signal.addEventListener("abort", onCancel, { once: true });
-      }
-      let res: Response;
+  try {
+    for (let attempt = 0; attempt < 4; attempt++) {
       try {
-        res = await fetch(OPENROUTER_URL, {
+        throwIfStopped();
+        if (attempt > 0) await waitForBackoff(5_000 * 2 ** (attempt - 1)); // 5s, 10s, 20s
+        throwIfStopped();
+        const res = await waitFor(fetch(OPENROUTER_URL, {
           method: "POST",
           headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -206,23 +299,34 @@ export async function runOpenRouterJudge(prompt: string, model: string, timeoutM
             // at the end doesn't get truncated away.
             max_tokens: 2000,
           }),
-          signal: ctrl.signal,
-        });
-      } finally {
-        clearTimeout(timer);
-        if (signal) signal.removeEventListener("abort", onCancel);
+          signal: controller.signal,
+        }));
+        if (res.status === 429) { lastError = "429 rate limited"; continue; }
+        const json: unknown = await waitFor(res.json());
+        if (!res.ok) return { ok: false, text: "", error: JSON.stringify(json).slice(0, 300) };
+        const text = openRouterContent(json);
+        if (text) return { ok: true, text };
+        lastError = "empty completion";
+      } catch (error) {
+        if (stoppedBy !== null || signal?.aborted) {
+          if (stoppedBy === null) stop("cancelled");
+          return { ok: false, text: "", error: stopError().message };
+        }
+        lastError = error instanceof Error ? error.message : String(error);
       }
-      if (res.status === 429) { lastError = "429 rate limited"; continue; }
-      const json: unknown = await res.json();
-      if (!res.ok) return { ok: false, text: "", error: JSON.stringify(json).slice(0, 300) };
-      const text = openRouterContent(json);
-      if (text) return { ok: true, text };
-      lastError = "empty completion";
-    } catch (e) {
-      lastError = e instanceof Error ? e.message : String(e);
     }
+    throwIfStopped();
+    return { ok: false, text: "", error: lastError };
+  } catch (error) {
+    if (stoppedBy !== null || signal?.aborted) {
+      if (stoppedBy === null) stop("cancelled");
+      return { ok: false, text: "", error: stopError().message };
+    }
+    return { ok: false, text: "", error: error instanceof Error ? error.message : String(error) };
+  } finally {
+    clearTimeout(deadlineTimer);
+    signal?.removeEventListener("abort", onCancel);
   }
-  return { ok: false, text: "", error: lastError };
 }
 
 /**
@@ -257,7 +361,7 @@ export async function runJudge(opts: {
     // Codex exposes reasoning effort as a config override rather than a
     // dedicated exec flag. Keep the judge setting explicit and reproducible.
     extraArgs: opts.harness === "codex"
-      ? ["-c", `model_reasoning_effort=${JSON.stringify(opts.reasoningEffort || CODEX_DEFAULT_JUDGE_REASONING_EFFORT)}`]
+      ? [...codexJudgeIsolationArgs(), "-c", `model_reasoning_effort=${JSON.stringify(opts.reasoningEffort || CODEX_DEFAULT_JUDGE_REASONING_EFFORT)}`]
       : [],
     harness: opts.harness,
     signal: opts.signal,
@@ -278,6 +382,7 @@ export async function runJudge(opts: {
       text,
       durationMs,
       raw: stdout,
+      sessionId: r.sessionId ?? null,
       error: timedOut
         ? `judge timed out after ${opts.timeoutMs}ms`
         : r.isError
@@ -304,19 +409,23 @@ export async function runJudgeBackend(opts: {
   prompt: string;
   timeoutMs: number;
   signal?: AbortSignal;
-}): Promise<{ ok: boolean; text: string; error?: string }> {
+}): Promise<{ ok: boolean; text: string; error?: string; sessionId?: string | null }> {
   if (opts.harness === DETERMINISTIC_JUDGE_SOURCE) {
     // Deterministic transport is intentionally boring: it exercises the exact
     // receipt/parser path without spending provider tokens or creating a CLI
-    // trace. Keep the response shape valid for both session and rubric judges.
+    // trace. The two judge consumers intentionally have separate contracts.
     const score = deterministicScore(opts.prompt);
-    return { ok: true, text: JSON.stringify({ passed: score >= 0.7, score, reason: "deterministic judge stub" }) };
+    const isSessionJudge = opts.prompt.startsWith("You are grading whether an AI coding-agent session achieved");
+    const verdict = isSessionJudge
+      ? { score, reasons: ["deterministic judge stub"] }
+      : { passed: score >= 0.7, score, reason: "deterministic judge stub" };
+    return { ok: true, text: JSON.stringify(verdict) };
   }
   if (opts.harness === "openrouter") {
     return runOpenRouterJudge(opts.prompt, opts.model ?? OPENROUTER_DEFAULT_JUDGE_MODEL, opts.timeoutMs, opts.signal);
   }
   const res = await runJudge(opts);
-  return { ok: res.ok, text: res.text, error: res.error };
+  return { ok: res.ok, text: res.text, error: res.ok ? undefined : res.error, sessionId: res.sessionId };
 }
 
 function deterministicScore(prompt: string): number {

@@ -7,9 +7,9 @@ import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { loadCursorKey } from '../lib/collection/cursor-key';
 import { encodeTranscriptCursor, decodeTranscriptCursor, type TranscriptCursorPayload } from '../lib/collection/transcript-cursor';
-import { PARSER_VERSION } from '../lib/live-cache';
+import { TRANSCRIPT_PARSER_VERSION } from '../lib/live-cache';
 
-const payload: TranscriptCursorPayload = { v: 1, sourceId: 'fixture', sessionId: 'session', file: '/private/fixture-user/session.jsonl', project: '/private/fixture-project', format: 'jsonl-dir', parserVersion: PARSER_VERSION, descriptorHash: 'fixture', revision: { size: 12, mtimeMs: 1, fingerprint: 'a'.repeat(64) }, byteOffset: 0, state: { calls: [['call', { name: 'tool-private-name' }]], recordIndex: 0, semanticTurns: 0 } };
+const payload: TranscriptCursorPayload = { v: 1, sourceId: 'fixture', sessionId: 'session', file: '/private/fixture-user/session.jsonl', project: '/private/fixture-project', format: 'jsonl-dir', parserVersion: TRANSCRIPT_PARSER_VERSION, descriptorHash: 'fixture', revision: { size: 12, mtimeMs: 1, fingerprint: 'a'.repeat(64) }, byteOffset: 0, state: { calls: [['call', { name: 'tool-private-name' }]], recordIndex: 0, semanticTurns: 0 } };
 test('encrypted cursors conceal local metadata, authenticate content and retire signed-only links', () => {
   const cursor = encodeTranscriptCursor(payload);
   assert.match(cursor, /^v2\./);
@@ -21,7 +21,7 @@ test('encrypted cursors conceal local metadata, authenticate content and retire 
   const oldBody = Buffer.from(JSON.stringify(payload)).toString('base64url');
   const signature = crypto.createHmac('sha256', 'openeval-local-transcript-cursor-v1').update(oldBody).digest('base64url');
   assert.equal(decodeTranscriptCursor(`${oldBody}.${signature}`), null);
-  assert.equal(decodeTranscriptCursor(encodeTranscriptCursor({ ...payload, parserVersion: PARSER_VERSION - 1 })), null);
+  assert.equal(decodeTranscriptCursor(encodeTranscriptCursor({ ...payload, parserVersion: TRANSCRIPT_PARSER_VERSION - 1 })), null);
   assert.equal(decodeTranscriptCursor('v2.' + 'x'.repeat(2_000_001)), null);
 });
 test('cursor key persists across processes, has private permissions, and fails closed on corruption', () => {

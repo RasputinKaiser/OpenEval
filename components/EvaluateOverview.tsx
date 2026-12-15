@@ -58,7 +58,7 @@ export default function EvaluateOverview({
 
   return (
     <section className="card mb-5 p-5 md:p-6" aria-labelledby="evaluate-overview-title">
-      <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
+      <div className="flex flex-col gap-5 xl:flex-row xl:items-start xl:justify-between">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <span aria-hidden="true" className="grid size-7 shrink-0 place-items-center rounded-md bg-accent/10">
@@ -91,7 +91,7 @@ export default function EvaluateOverview({
           </div>
         </div>
 
-        <nav className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 lg:w-[25rem]" aria-label="Evaluate actions">
+        <nav className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 xl:w-[25rem] xl:shrink-0" aria-label="Evaluate actions">
           {WORKFLOW_LINKS.map(({ href, label, description, icon: Icon }) => (
             <Link
               key={href}
@@ -103,7 +103,7 @@ export default function EvaluateOverview({
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block font-medium">{label}</span>
-                <span className="block truncate text-[11px] text-fg-dim">{description}</span>
+                <span className="block text-xs leading-4 text-fg-muted">{description}</span>
               </span>
               <ArrowRight aria-hidden="true" className="size-3.5 shrink-0 text-fg-dim transition-transform group-hover:translate-x-0.5 group-hover:text-accent-soft" />
             </Link>

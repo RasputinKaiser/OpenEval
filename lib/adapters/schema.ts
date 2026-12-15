@@ -45,7 +45,7 @@ const FieldMappingSchema = z
 const LiveTraceSchema = z
   .object({
     /** Session-file layout. "claude-projects" = ~/.claude/projects-style JSONL trees. */
-    format: z.enum(["claude-projects", "codex-sessions", "jsonl-dir", "hermes-json", "hermes-sqlite", "agent-sqlite", "kimi-wire", "deepseek-jsonl", "grok-markdown"]).default("jsonl-dir"),
+    format: z.enum(["claude-projects", "codex-sessions", "jsonl-dir", "hermes-json", "hermes-sqlite"]).default("jsonl-dir"),
     roots: z.array(z.string()).min(1),
     maxDepth: z.number().int().positive().optional(),
     fields: FieldMappingSchema.optional(),
@@ -59,6 +59,9 @@ const ModelAliasSchema = z
     id: z.string().min(1),
     label: z.string().min(1),
     family: z.string().min(1),
+    contextWindow: z.number().int().positive().optional(),
+    reasoningEfforts: z.array(z.string().min(1)).optional(),
+    minCliVersion: z.string().regex(/^\d+\.\d+\.\d+$/).optional(),
     capabilities: z
       .object({
         visionInput: z.boolean().nullable().optional(),

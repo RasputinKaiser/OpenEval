@@ -1,0 +1,387 @@
+.museum,
+.life {
+  --line: 1px solid var(--color-bd);
+  --ink: color-mix(in srgb, var(--color-fg-muted) 65%, var(--color-fg));
+  --wash: color-mix(in srgb, var(--color-accent) 12%, var(--color-bg));
+  color: var(--color-fg);
+  min-width: 0;
+  overflow-wrap: break-word;
+  line-height: 1.55;
+  font-size:var(--type-body);
+}
+.museum {
+  padding: clamp(16px, 3vw, 48px);
+  margin: auto;
+  max-width: 1480px;
+}
+.museum header,
+.links,
+.tags,
+.museum nav,
+.museum a,
+.museum small,
+.links span,
+.museum button,
+.life .links a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.museum header {
+  justify-content: space-between;
+  padding: 12px 0 22px;
+}
+.museum small,
+.life small {
+  font:var(--type-meta)/1.5 var(--type-ui);font-variant-numeric:tabular-nums;
+  color: var(--ink);
+}
+.museum header small {
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+}
+.museum h1,
+.museum h2,
+.museum h3,
+.life h3 {
+  font:600 var(--type-page)/1.15 var(--type-ui);
+  letter-spacing:-.035em;
+  margin: 10px 0;
+}
+.museum h2 {
+  font-size:var(--type-section);
+  margin-right: auto;
+}
+.museum h3,
+.life h3 {
+  font-size: var(--type-subhead);
+  line-height: 1.35;
+  letter-spacing: -.015em;
+  margin-top: 24px;
+}
+.museum a,
+.life a {
+  color: var(--color-accent-soft);
+  font-size:var(--type-control);
+}
+.museum a:hover,
+.life a:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.museum p,
+.life p {
+  color: var(--ink);
+  max-width: 74ch;
+  margin: 10px 0;
+}
+.museum button,
+.museum input {
+  min-height: 44px;
+  padding: 9px 13px;
+  border: var(--line);
+  border-radius: 7px;
+  background: var(--color-bg-elev);
+}
+.museum button:hover,
+.museum a[aria-current],
+.life button[aria-pressed="true"] {
+  color: var(--color-fg);
+  background: var(--wash);
+}
+.links {
+  gap: 12px 20px;
+  margin: 12px 0;
+  color: var(--ink);
+  font-size:var(--type-dense);
+}
+.links i,
+.museum h3 i {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.museum h3 i {
+  margin-right: 10px;
+  width: 13px;
+  height: 13px;
+}
+.river {
+  position: relative;
+  overflow: auto;
+  padding-top: 4px;
+}
+.river svg {
+  width: 100%;
+  min-width: 600px;
+  display: block;
+}
+.river > div {
+  display: flex;
+  min-width: 600px;
+}
+.museum .river button {
+  justify-content: center;
+  flex: 1;
+  border: 0;
+  background: none;
+  border-radius: 0;
+  padding: 7px 2px 12px;
+  color: var(--ink);
+  font:600 var(--type-meta)/1.5 var(--type-ui);font-variant-numeric:tabular-nums;
+  gap: 5px;
+}
+.museum .river button:hover {
+  background: var(--wash);
+}
+.river b {
+  width: 100%;
+  color: var(--color-fg);
+}
+.museum nav {
+  margin: 12px 0 32px;
+  gap: 3px;
+  border-block: var(--line);
+}
+.museum nav a {
+  padding: 12px 13px;
+  color: var(--ink);
+  border-bottom: 2px solid transparent;
+}
+.museum nav a[aria-current] {
+  border-color: var(--color-accent);
+}
+.gallery {
+  display: grid;
+  grid-template-columns: minmax(180px, 24%) minmax(0, 1fr);
+  gap: clamp(18px, 3vw, 52px);
+}
+.gallery > * {
+  min-width: 0;
+}
+.gallery input {
+  width: 100%;
+  font-size:var(--type-control);
+}
+.gallery aside > div {
+  overflow: auto;
+  max-height: 68vh;
+  margin-top: 12px;
+}
+.gallery aside a {
+  justify-content: space-between;
+  border-block-end: var(--line);
+  padding: 11px;
+  color: var(--ink);
+}
+.gallery aside span {
+  font-variant-numeric: tabular-nums;
+}
+.tags {
+  margin: 18px 0;
+}
+.tags a {
+  padding: 7px 11px;
+  border: var(--line);
+  border-radius: 6px;
+}
+.bars {
+  display: flex;
+  gap: 4px;
+  overflow: auto;
+  margin: 24px 0 12px;
+}
+.museum .bars a {
+  flex: 1 0 58px;
+  text-align: center;
+  justify-content: end;
+  flex-direction: column;
+  gap: 6px;
+  font:var(--type-meta)/1.5 var(--type-ui);font-variant-numeric:tabular-nums;
+  padding: 8px 0;
+  color: var(--ink);
+}
+.bars i {
+  width: 64%;
+  max-width: 68px;
+  background: var(--color-accent);
+  border-radius: 3px 3px 0 0;
+}
+.pieces {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(285px, 100%), 1fr));
+  gap: 18px;
+  margin: 20px 0;
+}
+.caption {
+  padding: 4px 14px;
+  border-left: 3px solid;
+  min-width: 0;
+}
+.caption blockquote,
+.life blockquote {
+  margin: 12px 0;
+  white-space: pre-wrap;
+  line-height: 1.7;
+  max-width: 70ch;
+}
+.museum article {
+  padding: 26px 0;
+  border-top: var(--line);
+  margin-top: 20px;
+}
+.museum article h3 {
+  margin: 8px 0 18px;
+}
+.museum article > .caption {
+  max-width: 75ch;
+}
+.life {
+  margin: 20px 0;
+  border-block: var(--line);
+  padding-bottom: 20px;
+}
+.life .plot {
+  overflow: auto;
+  scrollbar-width: thin;
+  position: relative;
+  margin: 20px 0;
+}
+.plot > div {
+  display: flex;
+  position: relative;
+  width: max-content;
+  isolation: isolate;
+}
+.plot svg {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+}
+.plot .event {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 6px;
+  position: absolute;
+  transform: translateX(-50%);
+  padding: 0;
+  width: 122px;
+  height: 74px;
+  background: var(--color-bg-subtle);
+  font-size:var(--type-meta);
+  line-height: 1.2;
+}
+.event b {
+  font-weight: 600;
+}
+.event span {
+  font:var(--type-label)/1.5 var(--type-ui);font-variant-numeric:tabular-nums;
+}
+.life .plot strong {
+  width: 112px;
+  background: var(--color-bg);
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  padding: 6px;
+  display: grid;
+  align-items: center;
+  font-size:var(--type-dense);
+}
+.life .plot em {
+  position: absolute;
+  font:var(--type-label)/1.5 var(--type-ui);font-variant-numeric:tabular-nums;
+  color: var(--ink);
+}
+.life .plot label {
+  position: absolute;
+  font-size:var(--type-meta);
+  color: var(--ink);
+}
+.life .detail {
+  padding: 18px;
+  border-left: 3px solid;
+  background: var(--color-bg-subtle);
+}
+@media (max-width: 800px) {
+  .gallery {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .gallery aside > div {
+    display: flex;
+    max-height: none;
+  }
+  .gallery aside a {
+    flex: none;
+    white-space: nowrap;
+  }
+  .museum nav {
+    margin-bottom: 20px;
+  }
+  .museum nav a {
+    padding: 10px;
+    font-size:var(--type-dense);
+  }
+  .links {
+    gap: 10px;
+  }
+  .museum header {
+    padding-bottom: 7px;
+  }
+}
+.life .plot button.event {
+  width: 152px;
+  height: 86px;
+  padding: 6px;
+  gap: 4px;
+  background: var(--color-bg-elev);
+  line-height: 1.16;
+  flex-wrap: nowrap;
+}
+.life .plot button.event[aria-pressed="true"] {
+  background: var(--wash);
+  box-shadow: inset 0 0 0 1px var(--color-accent);
+}
+.life .plot button.event:hover {
+  border-color: var(--color-accent);
+}
+.life .plot button.event span {
+  white-space: nowrap;
+  font-size:var(--type-meta);
+}
+.life .plot button.event b {
+  font-size:var(--type-dense);
+}
+.fork {
+  margin: 14px 0;
+  padding: 10px 16px;
+  border-left: 2px dashed var(--color-accent-soft);
+}
+
+.freshness {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  font-size: var(--type-control);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  padding-block: 8px;
+  border-block-start: var(--line);
+}
+.freshness time { color: var(--color-fg); }
+.museum p a { display: inline; }
+.museum blockquote, .museum h2, .gallery aside a { overflow-wrap: anywhere; }
+
+.museum { container: museum-width / inline-size; overflow-wrap: anywhere; }
+@container museum-width (max-width: 38rem) {
+  .gallery { grid-template-columns: minmax(0, 1fr); }
+  .gallery aside > div { display: flex; overflow: auto; max-height: 12rem; }
+  .gallery aside a { flex: none; }
+  .caption button { white-space: normal; max-width: 100%; overflow-wrap: anywhere; }
+}

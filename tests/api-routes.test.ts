@@ -418,3 +418,119 @@ test("GET artifact rejects symlinks that escape the case workdir", async () => {
   assert.equal(escaped.status, 400);
   assert.match((await escaped.json()).error, /invalid path/i);
 });
+
+test("Compare uses one scoped snapshot, compact evidence, and exact sample references even when case IDs collide", async () => {
+  const { db } = await importRoutes();
+  const { GET } = await import("../app/api/runs/compare/route");
+  const request = (query: string) => GET(new Request("http://localhost/api/runs/compare?" + query));
+  const left = makeRun(), right = makeRun(), other = makeRun();
+  for (const run of [left, right, other]) db.insertRun(run);
+  const spec = { type: "regex_match", pattern: "private-grader" } as const;
+  const graded = (run: RunRecord, seq: number, passed: boolean) => makeRunCase(run.id, seq, {
+    case_id: "shared-case", sample: seq - 1, status: passed ? "passed" : "failed",
+    case_def: { name: "Example", id: "shared-case", category: "agentic-swe", graders: [spec], prompt: "private-prompt" },
+    grader_result: { passed, passRatio: Number(passed), durationMs: 1, results: [
+      { spec, passed, durationMs: 1, detail: "private-detail", output: "private-output", score: Number(passed) },
+    ] },
+  });
+  const target = graded(right, 2, false);
+  db.insertRunCase(makeRunCase(right.id, 0, { case_id: target.id }));
+  db.insertRunCase(graded(left, 1, true));
+  db.insertRunCase(graded(left, 2, true));
+  db.insertRunCase(graded(right, 1, true));
+  db.insertRunCase(target);
+  db.insertRunCase(graded(other, 2, false));
+  const suggestions = [other.id, left.id];
+  assert.equal(db.suggestComparisonRun(right.id, suggestions), left.id);
+  assert.equal(db.getRunCaseByCaseId(right.id, target.id)?.sample, 1);
+  assert.equal(db.getRunCaseByCaseId(right.id, "shared-case")?.sample, 0);
+  assert.equal(db.getRunCaseByCaseId(left.id, target.id), null);
+  assert.equal((await request("a=x")).status, 400);
+  assert.equal((await request("a=x&b=x")).status, 400);
+  assert.equal((await request("a=x&b=gone")).status, 404);
+  const result = await request(`a=${left.id}&b=${right.id}`);
+  assert.equal(result.status, 200);
+  assert.equal(result.headers.get("cache-control"), "private, no-store");
+  const body = await result.json();
+  assert.equal(body.a.id, left.id);
+  assert.equal(body.b.id, right.id);
+  assert.equal(body.rows.length, 3);
+  assert.deepEqual(body.rows.map((row: { outcome: string }) => row.outcome).sort(), ["excluded", "passed", "regression"]);
+  const regression = body.rows.find((row: { outcome: string }) => row.outcome === "regression");
+  assert.equal(regression.b[0].ref, target.id);
+  assert.deepEqual(regression.b[0].checks, [{ kind: "regex_match", result: "failed" }]);
+  assert.doesNotMatch(JSON.stringify(body), /private-|runner_result|workdir_path|transcript_path|manifest/);
+});
+
+test("run history filters before paging, preserves exact case versions, and keeps result status on the same case", async () => {
+  const { db } = await importRoutes();
+  const { runHistory, caseHistory } = await import("../lib/run-history");
+  const { readLeaderboard } = await import("../lib/leaderboard-data");
+  const def = { ...makeRunCase("x", 7).case_def, id: "coverage-lab", graders: [{ type: "regex_match" as const, pattern: "ok" }] };
+  const runs = Array.from({ length: 66 }, (_, i) => makeRun({
+    name: "Paged history " + i, created_at: 1000 + i, status: "completed",
+    params: { runner: "headless", parallel: 1, harness: "lab", model: "selection-v2" },
+    manifest: { message: "large-private-manifest" },
+  }));
+  runs.forEach(db.insertRun);
+  db.insertRunCase(makeRunCase(runs[0].id, 1, { case_id: def.id, case_def: def }));
+  db.insertRunCase(makeRunCase(runs[0].id, 2, { status: "failed" }));
+  db.insertRunCase(makeRunCase(runs[1].id, 1, { case_id: def.id, case_def: { ...def, prompt: "older" }, status: "failed" }));
+  const { GET } = await import("../app/api/run-history/route");
+  const response = await GET(new Request("http://localhost/api/run-history?q=selection-V2&page=2"));
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get("cache-control") ?? "", /no-store/);
+  const historyPage = await response.json();
+  assert.equal(historyPage.total, 66);
+  assert.equal(historyPage.runs.at(-1).id, runs[0].id);
+  assert.doesNotMatch(JSON.stringify(historyPage), /large-private-manifest/);
+  const first = runHistory({ q: "selection-V2" });
+  assert.equal(first.total, 66);
+  assert.equal(first.runs.length, 50);
+  assert.equal(first.runs[0].id, runs[65].id);
+  const tail = runHistory({ q: "paged history", page: "987" });
+  assert.equal(tail.page, 2);
+  assert.equal(tail.runs.length, 16);
+  assert.equal(tail.runs.at(-1)?.id, runs[0].id);
+  assert.doesNotMatch(JSON.stringify(tail), /large-private-manifest/);
+  assert.equal(runHistory({ q: "paged history 0" }).total, 1);
+  assert.equal(runHistory({ q: "paged history 0", status: "failures", caseId: def.id }).total, 0);
+  assert.equal(runHistory({ q: "paged history", status: "failures", caseId: def.id }).runs[0].id, runs[1].id);
+  assert.deepEqual(caseHistory([def]), [[def.id, { passed: 1, failed: 0, errors: 0, other: 0, older: 1 }]]);
+  const entry = readLeaderboard().models.find((m) => m.model === "selection-v2")!;
+  assert.equal(entry.source, "requested");
+  assert.equal(entry.attempts, 3);
+  assert.equal(entry.tasks.length, 0);
+});
+
+test("run telemetry cache invalidates on same-status edits, CLI writes and finalization", async () => {
+  const { db } = await importRoutes();
+  const { GET } = await import("../app/api/runs/[id]/telemetry/route");
+  const run = makeRun();
+  db.insertRun(run);
+  const row = makeRunCase(run.id, 1, { status: "running" });
+  db.insertRunCase(row);
+  const read = async () => {
+    const response = await GET(new Request("http://localhost/api/runs/example/telemetry"), { params: Promise.resolve({ id: run.id }) });
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const a = await read();
+  assert.equal(a.settled, false);
+  assert.equal(a.telemetry.perCase[0].costSource, "missing");
+  assert.deepEqual(await read(), a);
+  db.getDb().prepare("UPDATE run_cases SET case_name='local edit' WHERE id=?").run(row.id);
+  assert.equal((await read()).perCase[0].caseName, "local edit");
+  const Database = (await import("better-sqlite3")).default;
+  const other = new Database(db.getDb().name);
+  try { other.prepare("UPDATE run_cases SET case_name='external edit' WHERE id=?").run(row.id); }
+  finally { other.close(); }
+  assert.equal((await read()).perCase[0].caseName, "external edit");
+  db.updateRunStatus(run.id, "aborted", Date.now(), null);
+  assert.equal((await read()).settled, false);
+  db.updateRunCase(row.id, { status: "skipped" });
+  const final = await read();
+  assert.equal(final.runStatus, "aborted");
+  assert.equal(final.settled, true);
+  assert.equal(final.perCase[0].ref, row.id);
+});

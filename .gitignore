@@ -1,6 +1,9 @@
 node_modules/
 .next/
+.next-motion/
 .next-interactive/
+.next-judge-polish-dev/
+.next-judge-polish-build/
 .next.pre-release-build-*/
 out/
 dist/

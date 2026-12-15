@@ -78,6 +78,8 @@ export interface LiveModeSummary {
 export interface LiveSessionToolDuration {
   name: string;
   count: number;
+  /** When present, percentiles use the first N timings. Count and maximum include later timings. */
+  percentileSamples?: number;
   p50Ms: number;
   p95Ms: number;
   maxMs: number;
@@ -95,10 +97,15 @@ export interface LiveModelUsage {
 }
 
 export interface LiveSession {
+  observedProviders?: string[];
   sessionId: string;
+  /** Competing active source files claim this identity; canonical inventory winner is retained. */
+  identityAmbiguous?: boolean;
   /** Explicit child-agent identity when the trace format records it. */
   isSubagent?: boolean;
   /** Parent thread/session id when the child trace records a stable link. */
+  archiveOf?: string;
+  forkedFrom?: string;
   parentSessionId?: string | null;
   /** Human-readable child label or storage agent id, when available. */
   agentLabel?: string | null;
@@ -106,8 +113,6 @@ export interface LiveSession {
   lastPromptPreview: string | null;
   project: string;
   model: string | null;
-  /** Provider identifiers explicitly recorded by the host, separate from source and model. */
-  observedProviders?: string[];
   startedAt: number;
   lastEventAt: number;
   durationMs: number;
@@ -244,6 +249,8 @@ export interface LiveScanCoverage {
   scannedFiles: number;
   parsedFiles: number;
   droppedFiles: number;
+  /** Confirmed instrumentation, counted in droppedFiles but not a coverage gap. */
+  judgeFiles?: number;
   unscannedFiles: number;
   archivedSessionsAdded: number;
   truncated: boolean;
@@ -321,6 +328,13 @@ export interface LiveAggregate {
 }
 
 export interface LiveTranscriptTurn {
+  recordedModel?: string;
+  parentKey?: string;
+  /** Stable position within the authoritative source, independent of paging. */
+  record?: { index: number; expansion: number; byteOffset?: number; rowId?: number };
+  inherited?: boolean;
+  timing?: "recorded" | "missing";
+
   type: string;
   subtype?: string;
   severity: "info" | "warning" | "error";
@@ -336,6 +350,7 @@ export interface LiveTranscriptTurn {
     phase: "call" | "result";
     status?: string;
     durationMs?: number;
+    statusSource?: "recorded" | "inferred";
   };
   /** Structured multimodal evidence retained without embedding image/file payloads. */
   media?: {
@@ -369,6 +384,11 @@ export interface TranscriptResult {
 
 /** Minimal parser checkpoint serialized inside a revision-bound transcript cursor. */
 export interface TranscriptCursorState {
+  contextSessionId?: string;
+  /** Replay this compound record from its pre-record parser state. */
+  expandedOffset?: number;
+  /** Compatibility for previously issued compound positions. */
+  skipCandidates?: number;
   calls: Array<[string, { name: string; at?: number }]>;
   lastCodexMessage?: {
     envelope: "event_msg" | "response_item";
@@ -378,8 +398,6 @@ export interface TranscriptCursorState {
   };
   recordIndex: number;
   semanticTurns: number;
-  /** Replay a compound raw record without dropping its remaining blocks. */
-  skipCandidates?: number;
 }
 
 export interface LiveSessionDetailResult {
@@ -387,7 +405,7 @@ export interface LiveSessionDetailResult {
   error?: string;
 }
 
-export type LiveTraceFormat = "claude-projects" | "codex-sessions" | "jsonl-dir" | "hermes-json" | "hermes-sqlite" | "agent-sqlite" | "kimi-wire" | "deepseek-jsonl" | "grok-markdown";
+export type LiveTraceFormat = "claude-projects" | "codex-sessions" | "jsonl-dir" | "hermes-json" | "hermes-sqlite" | "agent-sqlite" | "opencode-sqlite" | "kimi-wire" | "deepseek-jsonl" | "grok-markdown";
 
 export interface LiveTraceSource {
   id: string;

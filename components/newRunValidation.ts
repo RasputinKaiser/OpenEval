@@ -1,5 +1,5 @@
-// Pure helpers for the New Run wizard. Kept free of React/DOM imports so the
-// validation rules — which mirror app/api/runs/route.ts POST — are unit-testable.
+// Pure helpers for the New Run wizard.
+import { parseRunCount } from "../lib/run-defaults";
 
 export const RUN_INT_MIN = 1;
 export const RUN_INT_MAX = 8;
@@ -9,18 +9,10 @@ export interface ParsedBoundedInt {
   error: string | null;
 }
 
-/**
- * Parse a numeric wizard field the same way the API treats it, but instead of
- * silently clamping (the API's backstop behavior) return an inline error so
- * the user fixes the value before submitting.
- */
 export function parseBoundedInt(raw: string, min = RUN_INT_MIN, max = RUN_INT_MAX): ParsedBoundedInt {
-  const trimmed = raw.trim();
-  if (!trimmed) return { value: null, error: `Required — enter a whole number between ${min} and ${max}.` };
-  if (!/^[+-]?\d+$/.test(trimmed)) return { value: null, error: `Must be a whole number between ${min} and ${max}.` };
-  const n = Number.parseInt(trimmed, 10);
-  if (n < min || n > max) return { value: null, error: `Must be between ${min} and ${max}.` };
-  return { value: n, error: null };
+  if (!raw.trim()) return { value: null, error: `Required. Enter a whole number between ${min} and ${max}.` };
+  const value = parseRunCount(raw, min, max);
+  return { value, error: value === null ? `Must be a whole number between ${min} and ${max}.` : null };
 }
 
 export type RunField = "caseIds" | "harness" | "model" | "parallel" | "samples" | "runner" | "name" | "judgeSource" | "judgeModel" | "judgeReasoningEffort";

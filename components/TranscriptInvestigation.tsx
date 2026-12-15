@@ -1,0 +1,169 @@
+"use client";
+
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { useEffect, useMemo, useState } from "react";
+import { ChevronDown, Search, Timer } from "lucide-react";
+import clsx from "clsx";
+import type { ReplayManifest } from "@/lib/replay/types";
+import type { Investigation, InvestigationMode } from "@/lib/replay/investigate";
+import { useDebouncedValue } from "@/lib/use-debounced-value";
+import { useRedactedShow } from "@/lib/use-redaction";
+import { fmtDuration, fmtInt, fmtTime } from "@/lib/format";
+
+const views = { all: "All events", prompts: "Your prompts", chat: "Conversation", tools: "Tools", errors: "Errors", slow: "Slowest calls" };
+const control = "inline-flex items-center justify-center gap-1.5 min-h-11 rounded-md border border-bd px-3 text-xs text-fg-muted hover:bg-bg-elev disabled:opacity-50";
+const selected = "border-accent text-accent-soft bg-bg-elev";
+
+async function read<T>(url: string, signal: AbortSignal): Promise<T> {
+  const response = await fetch(url, { signal });
+  const body = await response.json();
+  if (!response.ok) throw new Error(body.error || "Could not load session evidence.");
+  return body;
+}
+
+export default function TranscriptInvestigation({ sourceId, sessionId }: { sourceId: string; sessionId: string }) {
+  const params = useSearchParams();
+  const initial = params.get("inspect") || "";
+  const active = Object.hasOwn(views, initial);
+  const [open, setOpen] = useState(active);
+  return <section className="investigation card mb-4 p-3 sm:p-4" aria-label="Session investigation">
+    <button type="button" className="flex min-h-11 w-full items-center justify-between text-left gap-3" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <span className="flex items-center gap-2 text-sm font-medium"><Search size={16} className="text-accent-soft" /> Search across this session</span>
+      <ChevronDown size={16} className={clsx("shrink-0", open && "rotate-180")} />
+    </button>
+    {!open && <p className="text-xs text-fg-muted leading-5">Find prompts, errors and slow calls beyond the loaded transcript. Uses the local Replay index.</p>}
+    {open && <InvestigationPanel key={JSON.stringify([sourceId,sessionId])} sourceId={sourceId} sessionId={sessionId}
+      initial={active ? initial as InvestigationMode : "all"} initialTool={params.get("tool") ?? ""} initialText={params.get("find")?.slice(0, 512) ?? ""} />}
+  </section>;
+}
+
+function InvestigationPanel({ sourceId, sessionId, initial, initialTool, initialText }: {
+  sourceId: string; sessionId: string; initial: InvestigationMode; initialTool: string; initialText: string;
+}) {
+  const [manifest, setManifest] = useState<ReplayManifest>();
+  const [batch, setBatch] = useState(0);
+  const [indexing, setIndexing] = useState(true);
+  const [paused, setPaused] = useState(false);
+  const [hidden, setHidden] = useState(false);
+  useEffect(() => {
+    const visibility = () => setHidden(document.hidden);
+    visibility();
+    document.addEventListener("visibilitychange", visibility);
+    return () => document.removeEventListener("visibilitychange", visibility);
+  }, []);
+  const [mode, setMode] = useState(initial);
+  const [tool, setTool] = useState(initialTool);
+  const [text, setText] = useState(initialText);
+  const q = useDebouncedValue(text.trim(), 250);
+  const [focus, setFocus] = useState("");
+  const [page, setPage] = useState(1);
+  const [error, setError] = useState("");
+  const [searchError, setSearchError] = useState("");
+  const [result, setResult] = useState<{ key: string; value: Investigation }>();
+  const base = new URLSearchParams({sourceId, sessionId}).toString();
+
+  const [completedBatch, setCompletedBatch] = useState(-1);
+  useEffect(() => {
+    if (paused || hidden || completedBatch === batch) return;
+    const controller = new AbortController();
+    setError(""); setIndexing(true);
+    async function index() {
+      let generation: string | undefined;
+      // Each advance consumes at most 240 events. Yield between batches and
+      // let the reader decide whether to continue on very large recordings.
+      for (let i = 0; i < 32 && !controller.signal.aborted; i++) {
+        const request = new URLSearchParams(base);
+        if (generation) request.set("generation", generation);
+        const next = await read<ReplayManifest>("/api/collection/replay?" + request, controller.signal);
+        if (controller.signal.aborted) return;
+        generation = next.generation;
+        if (!next.continuation || i === 0 || (i+1) % 8 === 0) setManifest(next);
+        if (!next.continuation) break;
+        await new Promise((resolve) => setTimeout(resolve, 45));
+      }
+    }
+    void index().catch((e) => { if (!controller.signal.aborted) setError(e.message); })
+      .finally(() => { if (!controller.signal.aborted) { setIndexing(false); setCompletedBatch(batch); } });
+    return () => controller.abort();
+  }, [base, batch, completedBatch, paused, hidden]);
+
+  const generation = manifest?.generation;
+  const key = JSON.stringify([base, generation, mode, tool, q, page]);
+  const updateInput = (newPage = 1) => { setPage(newPage); setFocus(""); };
+  useEffect(() => {
+    if (!generation || hidden || q !== text.trim()) return;
+    const controller = new AbortController();
+    setSearchError("");
+    const p = new URLSearchParams({sourceId, sessionId, generation, mode, tool, q, page: String(page), focus});
+    read<Investigation>("/api/collection/replay/investigate?" + p, controller.signal)
+      .then((value) => { if (!controller.signal.aborted) setResult({key, value}); })
+      .catch((e) => { if (!controller.signal.aborted) setSearchError(e.message); });
+    return () => controller.abort();
+  }, [key, sourceId, sessionId, generation, mode, tool, q, page, focus, batch, manifest?.status, manifest?.count, hidden, text]);
+
+  const data = result?.key === key && q === text.trim() && result.value.generation === generation ? result.value : null;
+  const refreshing = !searchError && data && (data.count !== manifest?.count || (!!focus && data.target !== focus && data.hits.some((hit) => hit.id === focus)));
+  const redactionFields = useMemo(() => [tool, ...[...data?.hits ?? [], ...data?.context ?? []].flatMap((e) => [e.label, e.preview])], [data, tool]);
+  const { show } = useRedactedShow(redactionFields, { secrets: true });
+  const replay = (event?: string) => "/collection/replay?" + base + (event ? "&event=" + encodeURIComponent(event) : "");
+  const summary = error || searchError || manifest?.message;
+  return <div>
+    <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Search by event type">
+      {(Object.keys(views) as InvestigationMode[]).map((v) =>
+        <button type="button" key={v} aria-pressed={mode===v} className={clsx(control, mode===v && selected)} onClick={() => {
+          setMode(v); updateInput();
+          if (v === "prompts" || v === "chat") setTool("");
+        }}>{views[v]}</button>)}
+    </div>
+    <div className="flex flex-wrap items-center gap-2 my-3">
+      <input className="grow min-w-0 w-48 rounded-md border border-bd bg-bg px-3 text-base sm:text-sm min-h-11" type="search" value={text}
+        maxLength={512} placeholder="Search indexed labels and previews…" aria-label="Search session index" onChange={(e) => { setText(e.target.value); updateInput(); }} />
+      {tool && <button className={control} onClick={() => { setTool(""); updateInput(); }}>Clear tool · {show(tool)} ×</button>}
+      {indexing
+        ? <button type="button" className={control} onClick={() => setPaused(v => !v)}>{paused ? "Resume indexing" : "Pause indexing"}</button>
+        : <button type="button" className={control} onClick={() => setBatch((b) => b+1)}>{manifest?.continuation ? "Continue indexing" : "Refresh index"}</button>}
+    </div>
+    <p className="text-sm text-fg-muted leading-5" role="status">
+      {manifest ? `${fmtInt(manifest.count)} events indexed · ${manifest.coverage} coverage` : paused ? "Indexing paused" : error ? "Index unavailable" : "Opening local index…"}
+      {indexing && manifest && (paused ? " · Paused" : " · Updating…")}{data && ` · ${fmtInt(data.total)} ${data.total === 1 ? "match" : "matches"}`}{refreshing && " · Updating results…"}
+    </p>
+    {summary && <div role="alert" className="text-warn text-xs my-2">{show(summary)} <button type="button" className={control} disabled={indexing} onClick={() => setBatch((b) => b+1)}>Retry</button> <Link className="underline" href={replay()}>Open Replay to review source</Link></div>}
+    <p className="text-sm text-fg-muted mt-1 leading-5">{mode === "slow"
+      ? "Elapsed time between paired call and result timestamps. Concurrent calls may overlap."
+      : "Search matches exact text in indexed labels and previews, including tool output. Open Replay for expanded evidence. Reasoning text stays collapsed."}</p>
+    {data && (data.hits.length === 0
+      ? <div className="py-5 text-sm text-fg-muted">No matches in {data.complete ? "the indexed previews" : "the indexed portion so far"}.{initialText && " Collection can match words across events. Try a single term."}</div>
+      : <div className="grid gap-3 mt-3 md:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
+        <div className="min-w-0">
+          <div key={JSON.stringify([mode, q, tool, data.page])} className="max-h-72 md:max-h-96 overflow-y-auto space-y-1 pr-1">
+            {data.hits.map((hit) => <button key={hit.id} type="button" onClick={() => setFocus(hit.id)}
+              aria-pressed={hit.id===data.target} className={clsx("w-full text-left text-sm p-2.5 border rounded-lg leading-5",hit.id===data.target ? selected : "border-bd hover:bg-bg-elev")}>
+              <span className="flex items-center gap-2"><span className="truncate font-medium">#{hit.sequence+1} · {show(hit.label)}</span>
+                {hit.elapsed != null && <span className="ml-auto flex items-center gap-1 shrink-0 mono"><Timer size={12}/>{hit.elapsed===0?"0ms":fmtDuration(hit.elapsed)}</span>}
+              </span>
+              <span className="block text-fg-muted line-clamp-2 break-words">{hit.reasoning ? "Reasoning collapsed" : show(hit.preview)}</span>
+            </button>)}
+          </div>
+          {data.pages > 1 && <div className="flex gap-3 items-center mt-2 text-xs">
+            <button type="button" className={control} disabled={data.page === 1} onClick={() => updateInput(data.page-1)}>Previous</button>
+            {data.page} / {data.pages}
+            <button type="button" className={control} disabled={data.page === data.pages} onClick={() => updateInput(data.page+1)}>Next</button>
+          </div>}
+        </div>
+        <div className="min-w-0 bg-bg rounded-lg p-3 border border-bd">
+          <div className="flex items-center justify-between gap-2 flex-wrap mb-2">
+            <h3 className="font-medium text-sm">Surrounding events</h3>
+            <Link href={replay(data.target)} prefetch={false} className={clsx(control,"text-accent-soft")}>Inspect in Replay →</Link>
+          </div>
+          <div className="max-h-96 overflow-y-auto space-y-1" key={data.target}>
+            {data.context.map((e) => <Link href={replay(e.id)} prefetch={false} key={e.id} className={clsx("block p-2 rounded text-sm leading-6 [overflow-wrap:anywhere] hover:bg-bg-elev",e.id===data.target && "bg-bg-elev border-l border-accent")}>
+              <span className={clsx("font-medium",e.kind==="errors" && "text-err")}>#{e.sequence+1} · {show(e.label)}</span>
+              <span className="ml-2 text-xs text-fg-muted">{e.at == null ? "Time unknown" : fmtTime(e.at) + " UTC"}{e.inherited && " · inherited"}{e.statusSource && " · " + e.statusSource + " status"}</span>
+              <span className={clsx("block whitespace-pre-wrap", e.id!==data.target && "line-clamp-2 text-fg-muted")}>{e.reasoning ? "Reasoning collapsed" : show(e.preview)}</span>
+            </Link>)}
+          </div>
+        </div>
+      </div>)}
+  </div>;
+}

@@ -1,3 +1,4 @@
+import {currentCollection} from "./aggregate";
 import { buildRollup, type RollupReport } from "./rollup";
 import {
   scanAllSourcesSnapshot,
@@ -249,6 +250,11 @@ export class SnapshotService<T> {
     return this.read(stale)!;
   }
 
+  /** Read the last complete corpus without starting a discovery walk. */
+  peek(): SnapshotRead<T> | null {
+    return this.read();
+  }
+
   /** Test/support seam for process-local lifecycle boundaries. */
   clear(): void {
     this.generation++;
@@ -304,6 +310,19 @@ export const collectionSnapshotService = new SnapshotService<CollectionSnapshotV
   maxAgeMs: ANALYTICS_SNAPSHOT_MAX_AGE_MS,
   cacheable: (value) => !value.aggregate.partial,
 });
+
+const scoped=new WeakMap<CollectionSnapshotValue,CollectionSnapshotValue>();
+export function collectionScope(snapshot:SnapshotRead<CollectionSnapshotValue>,legacy:boolean) {
+  if(legacy) return snapshot;
+  const original=snapshot.value;
+  let value=scoped.get(original);
+  if(!value){
+    const sessions=original.sessions.filter(s=>s.sourceId!=="ncode");
+    value={aggregate:currentCollection(original.aggregate),sessions,rollup:original.rollup?buildRollup(sessions):undefined};
+    scoped.set(original,value);
+  }
+  return {...snapshot,value};
+}
 
 export async function getCollectionSnapshot(options: { budgetMs?: number; forceRefresh?: boolean } = {}): Promise<SnapshotRead<CollectionSnapshotValue>> {
   if (options.budgetMs === undefined) {

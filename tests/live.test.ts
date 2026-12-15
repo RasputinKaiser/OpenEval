@@ -59,7 +59,7 @@ test("Codex thread/item rollouts preserve lineage, prose, measured usage, tools,
   ]);
   const session = summarizeCodexSessionFile(file, "2026/07/01", Date.parse("2026-07-01T00:00:00.000Z"));
   assert.ok(session);
-  assert.equal(PARSER_VERSION, 25);
+  assert.equal(PARSER_VERSION, 27);
   assert.equal(session.sessionId, "thread-new");
   assert.equal(session.isSubagent, true);
   assert.equal(session.parentSessionId, "parent");
@@ -932,9 +932,19 @@ test("measured zero cost remains cost evidence rather than missing coverage", ()
     const data = aggregate([session!]);
     assert.equal(data.usageSummary.sessionsWithMeasuredCost, 1);
     assert.equal(data.usageSummary.sessionsWithCostEvidence, 1);
-    assert.equal(data.usageSummary.sessionsWithPricedUsage, 1, "a provider-reported zero is priced evidence");
+    assert.equal(data.usageSummary.sessionsWithPricedUsage, 0);
     assert.equal(data.usageSummary.costCoverage, 1);
     assert.equal(data.byModel[0].measuredCostSessions, 1);
+
+    const listedFree = aggregate([{
+      ...session,
+      model: "openrouter/free",
+      modelUsage: undefined,
+      metricSources: { ...session.metricSources, cost: "inferred" },
+    }]);
+    assert.equal(listedFree.byModel[0].pricedSessions, 1);
+    assert.equal(listedFree.byModel[0].listedRateSessions, 1);
+    assert.equal(listedFree.byModel[0].missingCost, 0);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -1908,4 +1918,31 @@ test("unreadable live source roots remain explicitly partial", () => {
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("Codex keeps a late maximum and exact count beyond the percentile cap, excluding reversed and ambiguous pairs", () => {
+  const epoch = Date.UTC(2026, 5, 1);
+  const events: unknown[] = [{ type: "session_meta", payload: { id: "timing-tail", cwd: "/work" } }];
+  const event = (id: string, at: number, name?: string) => ({
+    type: "response_item", timestamp: new Date(epoch + at).toISOString(),
+    payload: name ? { type: "function_call", call_id: id, name, arguments: "{}" }
+      : { type: "function_call_output", call_id: id, output: "Exit code: 0" },
+  });
+  for (let i = 0; i < 256; i++) events.push(event(String(i), i*10, "run"), event(String(i), i*10+2));
+  events.push(event("zero", 3000, "run"), event("zero", 3000));
+  events.push(event("late", 3010, "run"), event("late", 99010));
+  events.push(event("back", 100000, "run"), event("back", 99000));
+  events.push(event("ambiguous", 100100, "run"), event("ambiguous", 100200, "run"), event("ambiguous", 300200));
+  const file = writeSession(events);
+  try {
+    const session = summarizeCodexSessionFile(file, "example", epoch);
+    assert.ok(session);
+    assert.deepEqual(session.toolDurations, [{ name: "run", count: 258, percentileSamples: 256, p50Ms: 2, p95Ms: 2, maxMs: 96000, errors: 0 }]);
+  } finally { fs.rmSync(path.dirname(file), { recursive: true, force: true }); }
+});
+
+test("duration summaries retain a rare longest call within the group limit", async () => {
+  const { summarizeToolDurations } = await import("../lib/live/util");
+  const times = new Map([["read",[1,2,3]], ["write",[1,2]], ["rare",[950]]]);
+  assert.deepEqual(summarizeToolDurations(times, new Map(), 2).map((row) => row.name), ["read","rare"]);
 });

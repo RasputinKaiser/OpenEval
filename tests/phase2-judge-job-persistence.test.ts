@@ -307,7 +307,7 @@ test("judge status API is uncached and exposes durable interruption details", as
       finishedAt: 200,
     }));
     const route = await import("../app/api/collection/timeline/judge/route");
-    const response = await route.GET();
+    const response = await route.GET(new Request("http://localhost/api/collection/timeline/judge"));
     assert.equal(response.status, 200);
     assert.match(response.headers.get("cache-control") ?? "", /private, no-store/);
     const body = await response.json();

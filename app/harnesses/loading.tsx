@@ -1,6 +1,4 @@
-function Bar({ className }: { className: string }) {
-  return <div aria-hidden="true" className={`shimmer rounded ${className}`} />;
-}
+import { Bar } from "@/components/shimmer";
 
 /** Mirrors HarnessesClient: page header with re-probe action, then the
  * harness-list sidebar / detail-card two-column grid. */

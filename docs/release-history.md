@@ -2,6 +2,14 @@
 
 Historical snapshots; use the [current installation guide](getting-started.md) for supported runtime versions.
 
+## v0.3.0
+
+[Find the conversation behind the code](releases/v0.3.0.md) covers rediscovery, direct transcript navigation, saved views, project history and run comparisons.
+
+## v0.2.0
+
+[Interactive analytics and setup](releases/v0.2.0.md) introduced the chart-to-session workflow, evaluation playground and local launcher.
+
 ## What's New in v0.1.6
 
 OpenEval v0.1.6 is the dashboard-visualization and outcome-evidence release: a verdict-first Dashboard, new per-session and per-token visualizations, an upgraded deterministic judge contract, and expansive model tagging across every harness.

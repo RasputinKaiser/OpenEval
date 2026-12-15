@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 const GOTO: Record<string, string> = {
   r: "/runs",
   l: "/live",
+  t: "/telemetry",
   c: "/cases",
   d: "/",
   n: "/runs/new",

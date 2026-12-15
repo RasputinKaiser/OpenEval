@@ -25,7 +25,9 @@ test("Collection opens in the full report and keeps a desktop return path", () =
   const nav = read("components/mobile/ProgressiveSectionNav.tsx");
 
   assert.match(collection, /useProgressiveSection\(sections, "all"\)/);
-  assert.match(collection, /id: "all", label: "All sections", detail: "View the full collection"/);
+  assert.match(collection, /<EvidenceRail/);
+  const rail=read("components/CollectionEvidenceRail.tsx");
+  assert.match(rail, /id: "all",\s+label: "Full report",\s+detail: "show every section"/);
   assert.match(nav, /initialSection: ProgressiveSectionId =/);
 });
 
@@ -79,7 +81,8 @@ test("coverage caveats are grouped and review-method copy names the denominator"
   assert.match(live, /Live scan notes/);
   assert.match(live, /Totals below describe only the parsed evidence in this slice/);
   assert.match(timeline, /Comparable scores/);
-  assert.match(timeline, /Saved review records share one source, model, and prompt version/);
+  assert.match(timeline, /Comparisons require the same source, model, effort, prompt contract and transcript revision/);
+  assert.match(timeline, /Current scores and saved receipts have separate denominators/);
 });
 
 test("dashboard attention, stats, search, and session rows expose clear interaction feedback", () => {

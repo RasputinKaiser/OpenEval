@@ -69,23 +69,27 @@ const TIME_FORMATTER = new Intl.DateTimeFormat(DISPLAY_LOCALE, {
   second: "2-digit",
 });
 
+function validTime(ms: number | null | undefined): ms is number {
+  return typeof ms === "number" && Number.isFinite(ms) && Math.abs(ms) <= 8.64e15;
+}
+
 /** Stable absolute fallback safe to use in server-rendered markup. */
 export function fmtStableDateTime(ms: number | null | undefined): string {
-  return typeof ms === "number" && Number.isFinite(ms) ? new Date(ms).toISOString() : "—";
+  return validTime(ms) ? new Date(ms).toISOString() : "—";
 }
 
 /** Human-readable date/time with an explicit locale and timezone. */
 export function fmtDateTime(ms: number | null | undefined): string {
-  return typeof ms === "number" && Number.isFinite(ms) ? DATE_TIME_FORMATTER.format(new Date(ms)) : "—";
+  return validTime(ms) ? DATE_TIME_FORMATTER.format(new Date(ms)) : "—";
 }
 
 /** Human-readable time with an explicit locale and timezone. */
 export function fmtTime(ms: number | null | undefined): string {
-  return typeof ms === "number" && Number.isFinite(ms) ? TIME_FORMATTER.format(new Date(ms)) : "—";
+  return validTime(ms) ? TIME_FORMATTER.format(new Date(ms)) : "—";
 }
 
 export function fmtRel(ms: number | null | undefined, nowMs = Date.now()): string {
-  if (!ms) return "—";
+  if (!ms || !validTime(ms)) return "—";
   const diff = nowMs - ms;
   if (diff < 60_000) return "just now";
   if (diff < 3_600_000) return Math.floor(diff / 60_000) + "m ago";
@@ -104,7 +108,7 @@ export function fmtDuration(ms: number): string {
 }
 
 export function fmtDate(ms: number | null | undefined): string {
-  return typeof ms === "number" && Number.isFinite(ms) ? new Date(ms).toISOString().slice(0, 10) : "—";
+  return validTime(ms) ? new Date(ms).toISOString().slice(0, 10) : "—";
 }
 
 export function fmtPct(x: number, digits = 0): string {

@@ -21,3 +21,26 @@ body:has(#evidence-dialog[open]){overflow:hidden}.evidence-header{position:stick
 .capture-grid{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin:28px 0}.capture-grid figure{margin:0;min-width:0}.capture-grid a{display:block;border:1px solid var(--line);border-radius:16px;overflow:hidden;background:#0a0a0b;transition:transform 180ms ease}.capture-grid a:hover{transform:translateY(-3px)}.capture-grid img{display:block;width:100%;height:auto;aspect-ratio:16/10;object-fit:contain}.capture-grid a span{display:block;padding:16px;color:#c9baff}.capture-grid figcaption{padding:16px 2px;line-height:1.6}.capture-grid figcaption strong{display:block}@media(max-width:760px){.capture-grid{grid-template-columns:1fr}}@media(prefers-reduced-motion:reduce){.capture-grid a{transition:none}.capture-grid a:hover{transform:none}}
 
 .contact-email{overflow-wrap:anywhere}
+
+/* Keep the portrait cut in frame, including on a short laptop display. */
+.release-hero {padding-block:clamp(40px,5vw,76px);grid-template-columns:minmax(0,1.2fr) minmax(300px,1fr)}
+.release-hero h1 {font-size:clamp(50px,5.8vw,84px);line-height:1.01;letter-spacing:-.055em;margin-block:26px}
+.release-hero .lede {max-width:47ch}
+.film {margin:0 auto;width:min(100%,clamp(320px,48vh,472px));min-width:0;scroll-margin-top:20px}
+.film video {display:block;width:100%;height:auto;aspect-ratio:4/5;background:#060606;border-radius:14px;outline:1px solid var(--line);box-shadow:0 24px 65px var(--shadow)}
+.film video:focus-visible {outline:3px solid var(--accent);outline-offset:4px}
+.film figcaption,.film-jumps:not([hidden]) {display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.film figcaption {margin:13px 0 7px;font-size:14px;color:var(--muted);font-variant-numeric:tabular-nums}
+.film strong {color:var(--text)}
+.film-jumps button {flex:1 1 auto;border:1px solid var(--line);border-radius:6px;padding:8px 6px;min-height:44px;font-size:13px;line-height:1.4;background:var(--surface);color:var(--text)}
+.film-jumps button:hover,.film-jumps button[aria-current] {color:var(--accent);border-color:var(--accent)}
+.film details {color:var(--muted);font-size:13px;line-height:1.55;padding:0;border:0;margin-top:9px}
+.film summary {cursor:pointer;color:inherit;padding:4px 0}
+.compare-tour {display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr);align-items:center;gap:64px}
+.compare-tour .preview {transform:none}
+@media(max-width:880px){
+  .release-hero,.compare-tour {grid-template-columns:minmax(0,1fr);gap:28px}
+  .release-hero h1 {font-size:clamp(44px,9vw,66px);max-width:14ch}
+  .film {width:min(100%,422px)}
+  .release-hero .lede {font-size:17px}
+}

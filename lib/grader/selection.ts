@@ -1,6 +1,8 @@
 import { getAdapter, hasAdapter } from "../adapters/registry";
 import { probeHarness } from "../adapters/discover";
 import { readAppSettings } from "../settings";
+import { discoverModels, isValidModelId, modelReadinessProblem } from "../models";
+import { DEFAULT_CODEX_JUDGE_MODEL, DEFAULT_CODEX_JUDGE_EFFORT, DEFAULT_OPENROUTER_JUDGE_MODEL } from "../model-catalog";
 
 export type JudgeResolution = "case" | "job" | "environment" | "settings" | "fallback";
 export type JudgeReadiness = "ready" | "unavailable" | "forbidden" | "unknown";
@@ -29,9 +31,9 @@ export interface JudgeCasePin extends JudgeSelectionInput {
 
 export const DETERMINISTIC_JUDGE_SOURCE = "stub";
 export const DETERMINISTIC_JUDGE_MODEL = "deterministic-v1";
-export const OPENROUTER_JUDGE_MODEL = "tencent/hy3:free";
-export const CODEX_JUDGE_MODEL = "gpt-5.6-luna";
-export const CODEX_JUDGE_REASONING_EFFORT = "high";
+export const OPENROUTER_JUDGE_MODEL = DEFAULT_OPENROUTER_JUDGE_MODEL;
+export const CODEX_JUDGE_MODEL = DEFAULT_CODEX_JUDGE_MODEL;
+export const CODEX_JUDGE_REASONING_EFFORT = DEFAULT_CODEX_JUDGE_EFFORT;
 
 /** Normalize user-facing aliases before validating or persisting a source. */
 export function normalizeJudgeSource(value: unknown): string | undefined {
@@ -145,24 +147,21 @@ export function resolveJudgeSelection(opts: {
 export async function checkJudgeSelection(selection: JudgeSelection): Promise<JudgeSelection> {
   const modelIsValid = selection.source === DETERMINISTIC_JUDGE_SOURCE
     ? selection.model === DETERMINISTIC_JUDGE_MODEL
-    : selection.source === "openrouter"
-      ? Boolean(selection.model)
-      : (() => {
-        try {
-          const models = getAdapter(selection.source).descriptor.models?.aliases;
-          return !models || models.length === 0 || models.some((model) => model.id === selection.model || model.label === selection.model);
-        } catch { return false; }
-      })();
-  if (!modelIsValid) return freezeSelection({ ...selection, readiness: "unavailable", readinessDetail: `model ${selection.model} is not registered for source ${selection.source}` });
+    : isValidModelId(selection.model);
+  if (!modelIsValid) return freezeSelection({ ...selection, readiness: "unavailable", readinessDetail: `model ${selection.model} is invalid for source ${selection.source}` });
   const forbidden = new Set((process.env.OPENEVAL_FORBIDDEN_JUDGE_SOURCES ?? "")
     .split(",").map((value) => value.trim()).filter(Boolean));
   if (forbidden.has(selection.source)) return freezeSelection({ ...selection, readiness: "forbidden", readinessDetail: "source is forbidden by environment policy" });
   if (selection.source === DETERMINISTIC_JUDGE_SOURCE) return freezeSelection({ ...selection, readiness: "ready", readinessDetail: "deterministic local stub" });
   if (selection.source === "openrouter") {
+    if (selection.model.endsWith(":batch")) return freezeSelection({ ...selection, readiness: "unavailable", readinessDetail: "OpenRouter batch models require the Batch API. Select a synchronous text model." });
     return freezeSelection({ ...selection, readiness: process.env.OPENROUTER_API_KEY ? "ready" : "unavailable", readinessDetail: process.env.OPENROUTER_API_KEY ? "API key detected" : "OPENROUTER_API_KEY not set" });
   }
   if (!hasAdapter(selection.source)) return freezeSelection({ ...selection, readiness: "unavailable", readinessDetail: "judge source is not registered" });
   const probe = await probeHarness(selection.source).catch(() => null);
+  const model = discoverModels(selection.source).find((entry) => entry.id === selection.model);
+  const problem = modelReadinessProblem(model, selection.source === "codex" ? selection.reasoningEffort : null, probe?.version);
+  if (problem) return freezeSelection({ ...selection, readiness: "unavailable", readinessDetail: problem });
   return freezeSelection({ ...selection, readiness: probe?.status === "available" ? "ready" : "unavailable", readinessDetail: probe?.detail ?? (probe?.status === "available" ? "CLI available" : "CLI unavailable") });
 }
 

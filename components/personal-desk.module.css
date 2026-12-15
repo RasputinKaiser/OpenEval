@@ -1,0 +1,16 @@
+.desk{border:1px solid var(--color-bd);border-radius:17px;margin:18px 0 28px;background:linear-gradient(120deg,color-mix(in srgb,var(--color-accent) 9%,var(--color-bg)),var(--color-bg-subtle) 66%);overflow:hidden}
+.head,.desk a,.desk b{display:flex;align-items:center;gap:8px}
+.head{padding:15px 22px;flex-wrap:wrap;gap:16px;border-bottom:1px solid var(--color-bd)}
+.head h2{font-size:var(--type-section);letter-spacing:-.045em;margin-right:auto;font-weight:600}
+.desk a,.desk button{font-size:var(--type-control);min-height:32px;color:var(--color-accent-soft);overflow-wrap:anywhere}
+.desk :is(a,button):hover{text-decoration:underline}
+.grid{display:grid;grid-template-columns:1.2fr 1fr 1fr}
+.grid>div{padding:18px 22px;border-right:1px solid var(--color-bd);display:flex;align-items:flex-start;flex-direction:column;min-width:0}
+.grid b{color:var(--color-fg-muted);font:var(--type-label)/1.5 var(--type-ui);font-variant-numeric:tabular-nums;text-transform:uppercase;letter-spacing:.085em;margin-bottom:10px}
+.grid i{flex:none;border-radius:50%;width:8px;height:8px}
+.grid small{color:var(--color-fg-muted);font-size:var(--type-meta)}
+.grid>div:first-child a{color:var(--color-fg);width:100%;line-height:1.35}
+.grid a small{margin-left:auto}
+.grid>div:not(:first-child) a:first-of-type{font:600 var(--type-subhead)/1.35 var(--type-ui);color:var(--color-fg);margin:6px 0 10px}
+.grid>div:not(:first-child)>:last-child{margin-top:auto;padding-top:14px}
+@media(max-width:950px){.grid{grid-template-columns:1fr}.grid>div{border-bottom:1px solid var(--color-bd)}.head h2{width:100%}}

@@ -1,4 +1,6 @@
-import { parseAgentDbSessions } from "./parse-agent-db";
+import {isCodexJudgeRollout} from "./parse-codex";
+import {openCodeSessions} from "./opencode";
+import {listDirectory} from "./directory-index";
 import fs from "node:fs";
 import path from "node:path";
 import { getCachedSessionRows, listCachedFilesUnder, PARSER_VERSION } from "../live-cache";
@@ -15,6 +17,9 @@ type BoundaryEvidence = "match" | "complete" | "unknown";
 
 const DUPLICATE_WARNING_PREFIX = "Duplicate transcript entries";
 const DEPTH_PROBE_ENTRY_CAP = 2048;
+// Hermes installs runtimes beside its ledgers. Their dependencies contain
+// millions of entries and sometimes fixture databases, not operator history.
+const HERMES_INSTALLATION_DIRECTORIES = new Set(["node_modules", ".git", ".venv", "venv", "__pycache__"]);
 
 function sourceFileIdentity(file: string): string {
   try { return fs.realpathSync(file); } catch { return path.resolve(file); }
@@ -33,11 +38,12 @@ function probeForMatchingFileBelow(
   dir: string,
   matches: (name: string) => boolean,
   budget: { remaining: number },
+  skipDirectories?: ReadonlySet<string>,
 ): BoundaryEvidence {
   if (budget.remaining <= 0) return "unknown";
-  let entries: fs.Dirent[];
+  let entries: ReturnType<typeof listDirectory>;
   try {
-    entries = fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+    entries = listDirectory(dir).sort((a, b) => a.name.localeCompare(b.name));
   } catch {
     return "unknown";
   }
@@ -48,7 +54,8 @@ function probeForMatchingFileBelow(
     const full = path.join(dir, entry.name);
     if (entry.isFile() && matches(entry.name)) return "match";
     if (!entry.isDirectory()) continue;
-    const nested = probeForMatchingFileBelow(full, matches, budget);
+    if (skipDirectories?.has(entry.name)) continue;
+    const nested = probeForMatchingFileBelow(full, matches, budget, skipDirectories);
     if (nested === "match") return "match";
     if (nested === "unknown") sawUnknown = true;
   }
@@ -89,8 +96,8 @@ export function collectSourceFiles(spec: CollectionSourceSpec): CollectedSourceF
  * (mtime, size) stat tuple — both parse-cache tiers key on that tuple, so a
  * listed file must skip them, re-parse, and overwrite the stale cached row.
  */
-export function scanSourceSessions(spec: CollectionSourceSpec, limit = 200, opts: { includeArchived?: boolean; preCollected?: CollectedSourceFiles; sessionRetention?: number; reparseFiles?: ReadonlySet<string> } = {}): LiveAggregate {
-  return scanResolvedSource(specToSource(spec), limit, opts.includeArchived ?? false, opts.preCollected, opts.sessionRetention, opts.reparseFiles);
+export function scanSourceSessions(spec: CollectionSourceSpec, limit = 200, opts: { disposable?: boolean; includeArchived?: boolean; preCollected?: CollectedSourceFiles; sessionRetention?: number; onSessions?: (sessions: readonly LiveSession[]) => void; fileLookup?:FileLookup; reparseFiles?: ReadonlySet<string> } = {}): LiveAggregate {
+  return scanResolvedSource(specToSource(spec), limit, opts.includeArchived ?? false, opts.preCollected, opts.sessionRetention, opts.reparseFiles, opts.onSessions,opts.fileLookup,opts.disposable);
 }
 
 export function scanLiveSessions(limit = 200, harness?: string): LiveAggregate {
@@ -206,6 +213,7 @@ export function readLiveSessionDetail(filePath: string, harness?: string, sessio
   return session ? refreshInferredSessionCost(session) : null;
 }
 
+type FileLookup=(file:string,project:string,force:boolean,parse:(reparse:boolean)=>LiveSession|null)=>LiveSession|null
 function parseSourceSessionList(
   source: LiveTraceSource,
   limit: number,
@@ -213,6 +221,8 @@ function parseSourceSessionList(
   includeArchived = false,
   preCollected?: CollectedSourceFiles,
   reparseFiles?: ReadonlySet<string>,
+  fileLookup?:FileLookup,
+  disposable = false,
 ): { sessions: LiveSession[]; coverage: LiveScanCoverage } {
   const sessions: LiveSession[] = [];
   if (source.status !== "available") {
@@ -235,7 +245,7 @@ function parseSourceSessionList(
   // flow through the one-file-one-session loop below. Profiles keep separate
   // ledgers (~/.hermes/profiles/<name>/state.db), so every discovered DB is
   // parsed and the id-deduped merge wins.
-  if (source.format === "hermes-sqlite" || source.format === "agent-sqlite") {
+  if (source.format === "hermes-sqlite" || source.format === "opencode-sqlite") {
     const files = preCollected ? [...preCollected.files] : collectLiveTraceFiles(source, scanWarnings);
     files.sort((a, b) => b.mtime - a.mtime || a.file.localeCompare(b.file));
     if (files.length === 0) {
@@ -244,14 +254,14 @@ function parseSourceSessionList(
         coverage: { requestedLimit: limit, discoveredFiles: 0, scannedFiles: 0, parsedFiles: 0, droppedFiles: 0, unscannedFiles: 0, archivedSessionsAdded: 0, truncated: false, partial: false },
       };
     }
-    let failedFiles = 0;
-    const all = source.format === "hermes-sqlite" ? parseHermesDbSource(files) : files.flatMap(file => {
-      try { return parseAgentDbSessions(file.file); } catch (error) { failedFiles++; scanWarnings.push(error instanceof Error ? error.message : String(error)); return []; }
-    });
+    let dropped=0;
+    const all = source.format==="opencode-sqlite"?files.flatMap(f=>{
+      try{return openCodeSessions(f.file);}catch{dropped++;addScanWarning(scanWarnings,"OpenCode ledger unavailable or incompatible");return [];}
+    }):parseHermesDbSource(files);
     sessions.push(...all.slice(0, limit).map(refreshInferredSessionCost));
     return {
       sessions,
-      coverage: { requestedLimit: limit, discoveredFiles: files.length, scannedFiles: files.length, parsedFiles: files.length - failedFiles, droppedFiles: failedFiles, unscannedFiles: 0, archivedSessionsAdded: 0, truncated: all.length > limit, partial: failedFiles > 0 },
+      coverage: { requestedLimit: limit, discoveredFiles: files.length, scannedFiles: files.length, parsedFiles: files.length-dropped, droppedFiles: dropped, unscannedFiles: 0, archivedSessionsAdded: 0, truncated: all.length > limit, partial: dropped>0 },
     };
   }
   let files: SourceFile[];
@@ -275,6 +285,7 @@ function parseSourceSessionList(
   let scanned = 0;
   let parsedFileCount = 0;
   let duplicateFileCount = 0;
+  let judgeFiles = 0;
   const sessionIndexes = new Map<string, number>();
   for (const f of files) {
     if (sessions.length >= limit || scanned >= maxScan) break;
@@ -283,11 +294,13 @@ function parseSourceSessionList(
     // of a second statSync per file inside summarizeWithCache.
     const stat = { mtimeMs: f.mtime, size: f.size };
     const forceReparse = reparseFiles?.has(f.file) ?? false;
-    const s = source.format === "codex-sessions"
+    const parse = (forceReparse:boolean) => source.format === "codex-sessions"
       ? summarizeCodexSessionFile(f.file, f.project, f.mtime, stat, forceReparse)
       : source.format === "hermes-json"
         ? summarizeHermesSessionFile(f.file, f.project, f.mtime, stat, forceReparse)
         : summarizeLiveSessionFile(f.file, f.project, f.mtime, { fields: source.fields, inferredModel: source.inferredModel, decodeProject: source.format !== "jsonl-dir", sourceFormat: source.format, stat, forceReparse });
+    const s=fileLookup?fileLookup(f.file,f.project,forceReparse,parse):parse(forceReparse);
+    if (!s && source.format==="codex-sessions" && isCodexJudgeRollout(f.file)) judgeFiles++;
     if (s) {
       // Codex/ChatGPT rotates older rollouts into a dedicated on-disk archive.
       // Those files are still live-readable, but must retain archive provenance
@@ -303,16 +316,21 @@ function parseSourceSessionList(
         // Prefer a current on-disk copy over an archived-root copy when both
         // carry the same session id. Otherwise the deterministic mtime/path
         // order above already selected the winner.
-        if (existing?.archived && !candidate.archived) sessions[existingIndex] = candidate;
+        const winner = existing?.archived && !candidate.archived ? candidate : existing;
+        // Preserve uncertainty for lineage consumers while retaining the
+        // established canonical winner and one logical session in totals.
+        // A normal archive/current rotation is not a competing active copy.
+        const ambiguous = existing.identityAmbiguous || (!existing.archived && !candidate.archived && existing.path !== candidate.path);
+        sessions[existingIndex] = ambiguous ? { ...winner, identityAmbiguous: true } : winner;
         continue;
       }
       sessionIndexes.set(candidate.sessionId, sessions.length);
       sessions.push(candidate);
     }
   }
-  const parseFailureCount = scanned - parsedFileCount;
+  const parseFailureCount = scanned - parsedFileCount - judgeFiles;
   if (sessions.length < limit && scanned >= maxScan && files.length > scanned) {
-    addScanWarning(scanWarnings, `Only ${sessions.length} of the newest ${scanned} files parsed as sessions (${parseFailureCount} dropped, e.g. judge rollouts or stubs); ${files.length - scanned} older files were not scanned — the view may be missing older sessions`);
+    addScanWarning(scanWarnings, `Only ${sessions.length} of the newest ${scanned} files parsed as sessions (${parseFailureCount + judgeFiles} dropped, e.g. judge rollouts or stubs); ${files.length - scanned} older files were not scanned — the view may be missing older sessions`);
   } else if (parseFailureCount > 0 && files.length === scanned) {
     addScanWarning(scanWarnings, `${parseFailureCount} discovered file(s) have unknown or unsupported content and were not parsed; parsed coverage is partial`);
   }
@@ -320,15 +338,17 @@ function parseSourceSessionList(
     addScanWarning(scanWarnings, `${DUPLICATE_WARNING_PREFIX}: ${duplicateFileCount} file(s) shared an existing session id and were excluded from totals`);
   }
   const partialWarnings = scanWarnings.filter((warning) => !warning.startsWith(DUPLICATE_WARNING_PREFIX));
+  if(judgeFiles) addScanWarning(scanWarnings, `${judgeFiles} OpenEval judge rollout(s) excluded from personal history`);
   const parsedFiles = sessions.length;
   const beforeArchive = sessions.length;
-  if (includeArchived) appendArchivedSessions(source, sessions, new Set(files.map((f) => f.file)));
+  if (includeArchived) appendArchivedSessions(source, sessions, new Set(files.map((f) => f.file)), disposable);
   const coverage: LiveScanCoverage = {
     requestedLimit: limit,
     discoveredFiles: files.length,
     scannedFiles: scanned,
     parsedFiles,
-    droppedFiles: parseFailureCount + duplicateFileCount,
+    droppedFiles: parseFailureCount + duplicateFileCount + judgeFiles,
+    ...(judgeFiles ? {judgeFiles} : {}),
     unscannedFiles: files.length - scanned,
     archivedSessionsAdded: sessions.length - beforeArchive,
     truncated: files.length > scanned,
@@ -375,20 +395,21 @@ function isUnderNamedRoot(file: string, roots: string[], name: string): boolean 
  * them into the void). Dedupes on sessionId so a rotated/moved file doesn't
  * count twice; the on-disk copy always wins.
  */
-function appendArchivedSessions(source: LiveTraceSource, sessions: LiveSession[], scannedFiles?: Set<string>): void {
+function appendArchivedSessions(source: LiveTraceSource, sessions: LiveSession[], scannedFiles?: Set<string>, disposable = false): void {
   const seenIds = new Set(sessions.map((s) => s.sessionId));
   // Two-step read: list file paths only (skips the session_json overflow
   // pages), drop the ~97% that still exist on disk, then hydrate + JSON.parse
   // just the pruned survivors. Files the walk just stat'd trivially exist.
-  const scannedIdentities = new Set(Array.from(scannedFiles ?? []).map(sourceFileIdentity));
   const pruned: string[] = [];
   for (const file of listCachedFilesUnder(source.roots)) {
-    if (scannedIdentities.has(sourceFileIdentity(file))) continue;
+    // Existing aliases are rejected by existsSync too. Avoid a throwing
+    // realpath call for every missing file in a large pruned archive.
+    if (scannedFiles?.has(file)) continue;
     let onDisk = false;
     try { onDisk = fs.existsSync(file); } catch {}
     if (!onDisk) pruned.push(file);
   }
-  for (const { session, parserVersion } of getCachedSessionRows(pruned.sort((a, b) => a.localeCompare(b)))) {
+  for (const { session, parserVersion } of getCachedSessionRows(pruned.sort((a, b) => a.localeCompare(b)), !disposable)) {
     if (seenIds.has(session.sessionId)) continue;
     seenIds.add(session.sessionId);
     // Rows for pruned files intentionally survive parser-version bumps, so an
@@ -422,10 +443,11 @@ export function collectSourceSessions(spec: CollectionSourceSpec, limit = 100_00
   return parseSourceSessionList(specToSource(spec), limit, [], opts.includeArchived ?? false, opts.preCollected, opts.reparseFiles).sessions;
 }
 
-function scanResolvedSource(source: LiveTraceSource, limit: number, includeArchived = false, preCollected?: CollectedSourceFiles, sessionRetention?: number, reparseFiles?: ReadonlySet<string>): LiveAggregate {
+function scanResolvedSource(source: LiveTraceSource, limit: number, includeArchived = false, preCollected?: CollectedSourceFiles, sessionRetention?: number, reparseFiles?: ReadonlySet<string>, onSessions?: (sessions: readonly LiveSession[]) => void,fileLookup?:FileLookup, disposable = false): LiveAggregate {
   const scanWarnings: string[] = [];
   if (source.status !== "available" && source.message) scanWarnings.push(source.message);
-  const { sessions, coverage } = parseSourceSessionList(source, limit, scanWarnings, includeArchived, preCollected, reparseFiles);
+  const { sessions, coverage } = parseSourceSessionList(source, limit, scanWarnings, includeArchived, preCollected, reparseFiles,fileLookup,disposable);
+  onSessions?.(sessions);
   return aggregate(sessions, scanWarnings, source, sessionRetention, coverage);
 }
 
@@ -442,16 +464,16 @@ function collectLiveTraceFiles(source: LiveTraceSource, scanWarnings: string[]):
     if (source.format === "claude-projects") {
       let projectDirs: string[] = [];
       try {
-        projectDirs = fs.readdirSync(root, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort((a, b) => a.localeCompare(b));
+        projectDirs = listDirectory(root).filter((d) => d.isDirectory()).map((d) => d.name).sort((a, b) => a.localeCompare(b));
       } catch (e) {
         addScanWarning(scanWarnings, `Could not read ${root}: ${e instanceof Error ? e.message : String(e)}`);
         continue;
       }
       for (const pd of projectDirs) {
         const pdir = path.join(root, pd);
-        let entries: fs.Dirent[] = [];
+        let entries: ReturnType<typeof listDirectory> = [];
         try {
-          entries = fs.readdirSync(pdir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+          entries = listDirectory(pdir).sort((a, b) => a.name.localeCompare(b.name));
         } catch (e) {
           if ((e as { code?: string })?.code !== "ENOENT") addScanWarning(scanWarnings, `Could not read ${pdir}: ${e instanceof Error ? e.message : String(e)}`);
           continue;
@@ -475,25 +497,34 @@ function collectLiveTraceFiles(source: LiveTraceSource, scanWarnings: string[]):
           collectClaudeSubagentFiles(subagentsDir, 2, files, pd, visited, scanWarnings, depthProbeBudget);
         }
       }
-    } else if (source.format === "agent-sqlite") {
-      collectJsonlRecursive(root, 3, files, root, name => name === "opencode.db" || name === "db.sqlite", visited, scanWarnings, depthProbeBudget);
-    } else if (source.format === "kimi-wire") {
-      collectJsonlRecursive(root, 6, files, root, name => name === "wire.jsonl", visited, scanWarnings, depthProbeBudget);
-    } else if (source.format === "deepseek-jsonl") {
-      collectJsonlRecursive(root, 4, files, root, name => name === "session.v3.jsonl", visited, scanWarnings, depthProbeBudget);
-    } else if (source.format === "grok-markdown") {
-      collectJsonlRecursive(root, 3, files, root, name => name.endsWith(".md"), visited, scanWarnings, depthProbeBudget);
     } else if (source.format === "hermes-json") {
       // Hermes sessions are single-JSON files; skip its request_dump_* payload logs.
       collectJsonlRecursive(root, source.maxDepth, files, root, (name) => name.startsWith("session_") && name.endsWith(".json"), visited, scanWarnings, depthProbeBudget);
+    } else if(source.format==="kimi-wire"||source.format==="deepseek-jsonl"||source.format==="grok-markdown"||source.id==="zcode"){
+      collectJsonlRecursive(root,source.format==="kimi-wire"?6:4,files,root,name=>
+        source.id==="zcode"?name==="db.sqlite"||name==="opencode.db":
+        source.format==="kimi-wire"?name==="wire.jsonl":
+        source.format==="deepseek-jsonl"?name==="session.v3.jsonl":name.endsWith(".md"),visited,scanWarnings,depthProbeBudget);
+    } else if(source.format==="opencode-sqlite"){
+      const file=path.join(root,"opencode.db");
+      try{
+        const stat=fs.lstatSync(file,{throwIfNoEntry:false});
+        if(stat?.isFile())files.push({file,project:"OpenCode",mtime:stat.mtimeMs,size:stat.size});
+      }catch{addScanWarning(scanWarnings,"Unable to read OpenCode ledger");}
     } else if (source.format === "hermes-sqlite") {
       // The session ledger DBs: the default ~/.hermes/state.db plus one
       // ~/.hermes/profiles/<name>/state.db per named profile. Depth 3 covers
       // root → profiles → <name> → state.db without walking unrelated trees
       // (sandboxes, chrome-debug, browser-profile …) that cannot match.
-      collectJsonlRecursive(root, 3, files, root, (name) => name === "state.db", visited, scanWarnings, depthProbeBudget);
+      if (path.basename(root) === ".hermes") {
+        collectHermesHomeLedgers(root, files, scanWarnings);
+      } else {
+        // Explicit import roots can use a different layout. Keep their bounded
+        // recursive discovery, without traversing installation dependencies.
+        collectJsonlRecursive(root, 3, files, root, (name) => name === "state.db", visited, scanWarnings, depthProbeBudget, HERMES_INSTALLATION_DIRECTORIES);
+      }
     } else {
-      collectJsonlRecursive(root, source.maxDepth, files, root, undefined, visited, scanWarnings, depthProbeBudget);
+      collectJsonlRecursive(root, source.maxDepth, files, root, source.id==="copilot-cli"?(name)=>name==="events.jsonl":undefined, visited, scanWarnings, depthProbeBudget);
     }
   }
   // A source may declare overlapping roots (or a symlinked root). Directory
@@ -511,6 +542,28 @@ function collectLiveTraceFiles(source: LiveTraceSource, scanWarnings: string[]):
 }
 
 const MAX_SCAN_WARNINGS = 32;
+
+/** Native Hermes history lives in the home ledger and named profile ledgers. */
+function collectHermesHomeLedgers(root: string, files: SourceFile[], warnings: string[]): void {
+  const addLedger = (dir: string) => {
+    const file = path.join(dir, "state.db");
+    try {
+      const stat = fs.lstatSync(file);
+      if (stat.isFile()) files.push({ file, project: path.dirname(path.relative(root, file)) || path.basename(root), mtime: stat.mtimeMs, size: stat.size });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") addScanWarning(warnings, `Could not stat Hermes ledger ${file}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
+  addLedger(root);
+  const profiles = path.join(root, "profiles");
+  try {
+    for (const entry of listDirectory(profiles).sort((a, b) => a.name.localeCompare(b.name))) {
+      if (entry.isDirectory()) addLedger(path.join(profiles, entry.name));
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") addScanWarning(warnings, `Could not read Hermes profiles ${profiles}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
 
 function addScanWarning(scanWarnings: string[], warning: string): void {
   if (!warning || scanWarnings.includes(warning) || scanWarnings.length >= MAX_SCAN_WARNINGS) return;
@@ -535,9 +588,9 @@ function collectClaudeSubagentFiles(
   }
   if (visited.has(real)) return;
   visited.add(real);
-  let entries: fs.Dirent[] = [];
+  let entries: ReturnType<typeof listDirectory> = [];
   try {
-    entries = fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+    entries = listDirectory(dir).sort((a, b) => a.name.localeCompare(b.name));
   } catch (e) {
     if ((e as { code?: string })?.code !== "ENOENT") addScanWarning(scanWarnings, `Could not read live trace directory ${dir}: ${e instanceof Error ? e.message : String(e)}`);
     return;
@@ -571,6 +624,7 @@ function collectJsonlRecursive(
   visited: Set<string> = new Set<string>(),
   scanWarnings: string[] = [],
   depthProbeBudget: { remaining: number } = { remaining: DEPTH_PROBE_ENTRY_CAP },
+  skipDirectories?: ReadonlySet<string>,
 ): void {
   if (depth < 0) return;
   // Canonicalize before descending so each physical directory is walked once,
@@ -587,9 +641,9 @@ function collectJsonlRecursive(
   }
   if (visited.has(real)) return;
   visited.add(real);
-  let entries: fs.Dirent[] = [];
+  let entries: ReturnType<typeof listDirectory> = [];
   try {
-    entries = fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+    entries = listDirectory(dir).sort((a, b) => a.name.localeCompare(b.name));
   } catch (e) {
     if ((e as { code?: string })?.code !== "ENOENT") addScanWarning(scanWarnings, `Could not read live trace directory ${dir}: ${e instanceof Error ? e.message : String(e)}`);
     return;
@@ -597,11 +651,12 @@ function collectJsonlRecursive(
   for (const ent of entries) {
     const full = path.join(dir, ent.name);
     if (ent.isDirectory()) {
+      if (skipDirectories?.has(ent.name)) continue;
       if (depth === 0) {
-        addDepthBoundaryWarning(scanWarnings, full, probeForMatchingFileBelow(full, matches, depthProbeBudget));
+        addDepthBoundaryWarning(scanWarnings, full, probeForMatchingFileBelow(full, matches, depthProbeBudget, skipDirectories));
         continue;
       }
-      collectJsonlRecursive(full, depth - 1, files, root, matches, visited, scanWarnings, depthProbeBudget);
+      collectJsonlRecursive(full, depth - 1, files, root, matches, visited, scanWarnings, depthProbeBudget, skipDirectories);
       continue;
     }
     if (!ent.isFile() || !matches(ent.name)) continue;

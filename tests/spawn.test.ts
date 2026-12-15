@@ -98,6 +98,9 @@ test("headless results ground missing Codex model and cost in the requested mode
 
   const result = normalizeParsedResult(acc.result as RunnerResult, "gpt-5.5");
   assert.equal(result.model, "gpt-5.5");
+  assert.equal(result.modelSource, "requested");
+  assert.equal(normalizeParsedResult(result, "other").modelSource, "requested");
+  assert.equal(normalizeParsedResult({ ...result, modelSource: undefined }, "other").modelSource, "reported");
   assert.equal(result.usage.costSource, "inferred");
   assert.equal(result.usage.costUsd, estimateCostUsd("gpt-5.5", {
     input: 250,

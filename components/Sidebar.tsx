@@ -1,33 +1,62 @@
 "use client";
 
+import {watchHistoryIntent} from "./prepare-history";
+import {workspaceActive as isActive} from "./navigation";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Activity, FileText, GitCompareArrows, LayoutDashboard, Radio, Plus, ShieldCheck, Terminal, Plug, Trophy, PanelLeftClose, PanelLeftOpen, Settings, Boxes, TrendingUp } from "lucide-react";
+import { TextSearch, BookMarked, PanelsTopLeft, Telescope, History, GitBranch, LibraryBig, Landmark, Orbit, Map as AtlasIcon, Search, ChartNoAxesCombined, Activity, Gauge, FileText, GitCompareArrows, LayoutDashboard, Radio, Plus, ShieldCheck, Terminal, Plug, Trophy, PanelLeftClose, PanelLeftOpen, Settings, Boxes, TrendingUp } from "lucide-react";
 import clsx from "clsx";
 import ThemeToggle from "./ThemeToggle";
 import SupportLinks from "./SupportLinks";
+import { useVisibilityPoll } from "@/lib/use-visibility-poll";
 import { cachedFetch } from "@/lib/cached-fetch";
 import packageMetadata from "@/package.json";
 
 interface NavItem { href: string; label: string; icon: typeof Activity }
 interface NavSection { label: string | null; items: NavItem[] }
 
-/**
- * Grouped by workflow: benchmarking your harnesses (Evaluate), understanding
- * your real day-to-day sessions (Observe), evaluation plumbing (Evaluate), and system plumbing (System).
- */
+// Desktop, mobile and command search use the same destination groups.
 export const SECTIONS: NavSection[] = [
   {
     label: null,
     items: [{ href: "/", label: "Dashboard", icon: LayoutDashboard }],
   },
   {
+    label: "History",
+    items: [
+      { href: "/collection", label: "Collection", icon: Boxes },
+      { href: "/collection/reading", label: "Reading library", icon: BookMarked },
+      { href: "/passages", label: "Deep search", icon: TextSearch },
+      { href: "/search", label: "Search history", icon: Search },
+      { href: "/collection/timeline", label: "Timeline", icon: TrendingUp },
+      { href: "/mining", label: "Transcript mining", icon: FileText },
+    ],
+  },
+  {
     label: "Observe",
     items: [
+      { href: "/telemetry", label: "Telemetry", icon: Gauge },
       { href: "/live", label: "Live", icon: Radio },
-      { href: "/collection", label: "Collection", icon: Boxes },
-      { href: "/collection/timeline", label: "Timeline", icon: TrendingUp },
+      { href: "/activity", label: "Event activity", icon: ChartNoAxesCombined },
+    ],
+  },
+  {
+    label: "Research",
+    items: [
+      { href: "/investigate", label: "Investigate", icon: PanelsTopLeft },
+      { href: "/inventions", label: "Invention atlas", icon: Telescope },
+      { href: "/chronicle", label: "Development replay", icon: History },
+      { href: "/lab", label: "Source history", icon: GitBranch },
+    ],
+  },
+  {
+    label: "Projects",
+    items: [
+      { href: "/atlas", label: "Activity atlas", icon: AtlasIcon },
+      { href: "/research", label: "Project research", icon: LibraryBig },
+      { href: "/museum", label: "Project museum", icon: Landmark },
+      { href: "/studio", label: "Research studio", icon: Orbit },
     ],
   },
   {
@@ -45,46 +74,55 @@ export const SECTIONS: NavSection[] = [
     label: "System",
     items: [
       { href: "/harnesses", label: "Harnesses", icon: Plug },
+      { href: "/diagnostics", label: "Diagnostics", icon: Activity },
       { href: "/settings", label: "Settings", icon: Settings },
     ],
   },
 ];
 
 
+const destinations=new Map(SECTIONS.flatMap(s=>s.items.map(item=>[item.href,item] as const)));
+function section(label:string|null,...routes:string[]):NavSection{
+  const names:Record<string,string>={"/atlas":"Projects","/runs":"Evaluations","/passages":"Search"};
+  return {label,items:routes.map(href=>{
+    const item=destinations.get(href)!;
+    return {...item,label:names[href]??item.label};
+  })};
+}
+export const PRIMARY_SECTIONS=[
+  section(null,"/"),
+  section("History","/collection","/telemetry","/passages","/collection/reading","/live"),
+  section("Workspaces","/investigate","/atlas","/runs"),
+  section("System","/harnesses","/diagnostics","/settings"),
+];
+
 export default function Sidebar() {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
+  const [ready,setReady]=useState(false);
+  useEffect(watchHistoryIntent,[]);
   const [runningCount, setRunningCount] = useState(0);
 
   useEffect(() => {
     try {
       setCollapsed(localStorage.getItem("openeval-sidebar-collapsed") === "1");
     } catch {}
+    setReady(true);
   }, []);
 
   useEffect(() => {
+    if(!ready)return;
     try { localStorage.setItem("openeval-sidebar-collapsed", collapsed ? "1" : "0"); } catch {}
-  }, [collapsed]);
+  }, [collapsed,ready]);
 
-  useEffect(() => {
-    let cancelled = false;
-    async function checkRunning() {
-      try {
-        const d = await cachedFetch<{ runs: Array<{ status: string }> }>("/api/runs");
-        const running = (d.runs ?? []).filter((r) => r.status === "running").length;
-        if (!cancelled) setRunningCount(running);
-      } catch {}
-    }
-    checkRunning();
-    const interval = setInterval(() => { if (document.visibilityState === "visible") void checkRunning(); }, 15000);
-    function onVis() { if (document.visibilityState === "visible") checkRunning(); }
-    document.addEventListener("visibilitychange", onVis);
-    return () => { cancelled = true; clearInterval(interval); document.removeEventListener("visibilitychange", onVis); };
-  }, []);
+  useVisibilityPoll(async (signal) => {
+    const data = await cachedFetch<{ runningCount?: number }>("/api/runs");
+    if (!signal.aborted && typeof data.runningCount === "number") setRunningCount(data.runningCount);
+  }, 15000);
 
   return (
     <aside className={clsx(
-      "sidebar-shell relative z-[130] hidden shrink-0 border-b border-bd md:sticky md:top-0 md:flex md:h-dvh md:self-start md:flex-col md:border-b-0 md:border-r",
+      "sidebar-shell relative md:sticky md:top-0 md:h-dvh md:self-start z-[130] hidden shrink-0 border-b border-bd backdrop-blur md:flex md:flex-col md:border-b-0 md:border-r transition-[width]",
       collapsed ? "md:w-14" : "md:w-60"
     )}>
       <div className="shrink-0 px-4 py-3 md:border-b md:border-bd md:py-5">
@@ -95,16 +133,19 @@ export default function Sidebar() {
           {!collapsed && (
             <div className="min-w-0">
               <div className="text-sm font-semibold tracking-tight">OpenEval</div>
-              <div className="text-[10px] text-fg-dim uppercase tracking-[0.12em]">OpenEval Suite</div>
+
             </div>
           )}
         </div>
       </div>
-      <nav aria-label="Primary" className="sidebar-nav flex gap-1 overflow-x-auto px-2 pb-2 md:min-h-0 md:flex-1 md:flex-col md:space-y-0.5 md:overflow-x-hidden md:overflow-y-auto md:overscroll-contain md:p-2">
-        {SECTIONS.map((section, si) => (
+      <button type="button" className="shell-jump" aria-label="Find a page or search transcripts" title="Find a page or search transcripts (⌘ K or Ctrl K)" onClick={()=>window.dispatchEvent(new Event("openeval:open-palette"))}>
+        <Search aria-hidden size={16}/>{!collapsed&&<>Jump to… <kbd>⌘ K</kbd></>}
+      </button>
+      <nav aria-label="Primary" className="sidebar-nav flex gap-1 overflow-x-auto px-2 pb-2 md:flex-1 md:flex-col md:space-y-0.5 md:min-h-0 md:overflow-y-auto md:overflow-x-hidden md:p-2">
+        {PRIMARY_SECTIONS.map((section, si) => (
           <div key={section.label ?? si} className="flex gap-1 md:block md:space-y-0.5 shrink-0">
             {section.label && !collapsed && (
-              <div className="hidden px-3 pb-1 pt-3 text-[10px] uppercase tracking-widest text-fg-dim select-none md:block">{section.label}</div>
+              <div className="hidden px-3 pb-1 pt-3 text-[11px] font-medium uppercase tracking-wider text-fg-muted select-none md:block">{section.label}</div>
             )}
             {section.label && collapsed && <div className="hidden md:block mx-2 my-2 border-t border-bd-subtle" />}
             {section.items.map((item) => {
@@ -114,7 +155,8 @@ export default function Sidebar() {
               return (
                 <Link
                   key={item.href}
-                  href={item.href}
+                  prefetch={false}
+                  href={item.href==="/" ? "/?dashboard=1" : item.href}
                   title={collapsed ? item.label : undefined}
                   aria-label={collapsed ? item.label : undefined}
                   data-tooltip={collapsed ? item.label : undefined}
@@ -144,8 +186,9 @@ export default function Sidebar() {
           </div>
         ))}
       </nav>
-      <div className="hidden shrink-0 border-t border-bd md:block">
-        <SupportLinks compact collapsed={collapsed} headingId="desktop-support-links-title" />
+      <div className="hidden border-t border-bd md:block">
+        <details className="shell-support"><summary aria-label="Support and contact">{collapsed?"?":"Support and contact"}</summary>
+        <SupportLinks compact collapsed={collapsed} headingId="desktop-support-links-title" /></details>
       </div>
       <div className={clsx("hidden shrink-0 border-t border-bd md:flex md:items-center md:justify-between", collapsed ? "p-1" : "p-3")}>
         {!collapsed && (
@@ -175,12 +218,4 @@ export default function Sidebar() {
       </div>
     </aside>
   );
-}
-
-function isActive(pathname: string, href: string): boolean {
-  if (href === "/") return pathname === "/";
-  if (href === "/runs") return pathname === "/runs" || /^\/runs\/(?!new(?:\/|$)|compare(?:\/|$)|leaderboard(?:\/|$))[^/]+/.test(pathname);
-  // /collection must not light up while its /collection/timeline sibling is active.
-  if (href === "/collection") return pathname === "/collection";
-  return pathname === href || pathname.startsWith(`${href}/`);
 }

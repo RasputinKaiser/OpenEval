@@ -62,7 +62,7 @@ test("run-start errors keep selection failures at 400 and unexpected failures at
 
 test("direct API launches preflight registered harness availability", () => {
   const route = read("app/api/runs/route.ts");
-  assert.match(route, /const discovered = await probeHarness\(harness\)/);
+  assert.match(route, /const discovered = await probeHarness\(effectiveHarness\)/);
   assert.match(route, /Harness .* is unavailable/);
 });
 

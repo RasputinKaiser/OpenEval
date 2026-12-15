@@ -42,7 +42,7 @@ export function SessionFilters({
     <div className="flex min-w-0 flex-wrap gap-2">
       <SelectPill icon={Filter} label="Filter sessions" value={filter} onChange={(v) => onFilterChange(v as FilterMode)} options={FILTER_MODES} />
       <SelectPill icon={ArrowDownWideNarrow} label="Sort sessions" value={sort} onChange={(v) => onSortChange(v as SortMode)} options={SORT_MODES} />
-      <div className="relative">
+      <div className="relative min-w-0 max-w-full">
         <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 size-3 text-fg-dim" />
         <input
           ref={searchRef}
@@ -50,7 +50,7 @@ export function SessionFilters({
           onChange={(e) => onSearchChange(e.target.value)}
           placeholder="Search…"
           aria-label="Search sessions"
-          className="min-h-10 w-36 min-w-0 flex-1 bg-bg pl-8 pr-2 text-[11px] border border-bd rounded-md focus:outline-none focus:border-accent focus-visible:ring-2 focus-visible:ring-accent sm:flex-none sm:w-32 lg:w-44 sm:focus:w-40 lg:focus:w-52 transition-[width,border-color] placeholder:text-fg-dim"
+          className="min-h-10 w-36 min-w-0 max-w-full flex-1 bg-bg pl-8 pr-2 text-[11px] border border-bd rounded-md focus:outline-none focus:border-accent focus-visible:ring-2 focus-visible:ring-accent sm:flex-none sm:w-32 lg:w-44 sm:focus:w-40 lg:focus:w-52 transition-[width,border-color] placeholder:text-fg-dim"
         />
       </div>
     </div>

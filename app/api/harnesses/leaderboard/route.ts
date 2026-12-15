@@ -1,3 +1,4 @@
+import { readLeaderboard } from "@/lib/leaderboard-data";
 import { NextResponse } from "next/server";
 import { countRuns, getRunCaseSummariesBatch, listRuns, type RunCaseSummary } from "@/lib/db";
 import { internalError } from "@/lib/api-http";
@@ -361,6 +362,7 @@ export function GET(request: Request): Promise<Response>;
 export async function GET(request: Request = new Request("http://localhost/api/harnesses/leaderboard")) {
   try {
     const params = request ? new URL(request.url).searchParams : new URLSearchParams();
+    if(params.get("scope")==="shared")return NextResponse.json(readLeaderboard(),{headers:{"Cache-Control":"private, no-store"}});
     const category = params.get("category") || undefined, model = params.get("model") || undefined;
     if ((category?.length ?? 0) > 100 || (model?.length ?? 0) > 256 || (params.has("matched") && !["0", "1"].includes(params.get("matched")!))) return NextResponse.json({ error: "Invalid workload filters" }, { status: 400 });
     return NextResponse.json(buildLeaderboardResponse({ category, model, matched: params.get("matched") === "1" }), {

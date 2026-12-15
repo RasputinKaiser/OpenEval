@@ -1,0 +1,468 @@
+.lab {
+  --line: 1px solid var(--color-bd);
+  --ink: color-mix(in srgb, var(--color-fg-muted) 63%, var(--color-fg));
+  --wash: color-mix(in srgb, var(--color-accent) 13%, var(--color-bg));
+  padding: clamp(15px, 3vw, 48px);
+  max-width: 1600px;
+  margin: auto;
+  line-height: 1.6;
+  font-size:var(--type-body);
+  overflow-wrap: anywhere;
+}
+.lab header {
+  padding: 10px 0 24px;
+}
+.lab h1,
+.lab h2,
+.lab h3,
+.cover h2 {
+  font:600 var(--type-page)/1.15 var(--type-ui);
+  letter-spacing:-.035em;
+  margin: 12px 0;
+  text-wrap: balance;
+}
+.lab h2 {
+  font-size:var(--type-section);
+}
+.lab h3 {
+  font-size: clamp(22px, 2vw, 30px);
+}
+.lab h4 {
+  margin: 7px 0;
+  font-weight: 600;
+}
+.lab p,
+.lab small {
+  color: var(--ink);
+  margin: 10px 0;
+  max-width: 75ch;
+}
+.lab small,
+.commit,
+.timeline a,
+.columns {
+  font:
+    12px/1.65 ui-monospace,
+    monospace;
+}
+.lab header small {
+  text-transform: uppercase;
+  letter-spacing: 0.11em;
+  color: var(--color-accent-soft);
+}
+.lab a {
+  color: var(--color-accent-soft);
+  font-size:var(--type-control);
+}
+.lab a:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.lab :is(button, select, input) {
+  background: var(--color-bg-elev);
+  border: var(--line);
+  border-radius: 7px;
+  padding: 9px 12px;
+  min-height: 42px;
+  min-width: 0;
+  max-width: 100%;
+  font-size:var(--type-control);
+}
+.lab button:hover,
+.lab button[aria-pressed="true"],
+.lab aside a[aria-current] {
+  border-color: var(--color-accent);
+  background: var(--wash);
+  color: var(--color-fg);
+}
+.lab button:disabled {
+  opacity: 0.5;
+}
+.lab input[type="number"] {
+  width: 110px;
+}
+.lab input[type="search"] {
+  flex: 1 1 200px;
+}
+.lab label {
+  color: var(--ink);
+  font-size:var(--type-control);
+}
+.lab label input {
+  margin-left: 7px;
+}
+.lab nav,
+.row,
+.commit,
+.lab header :is(small, a),
+.lab nav a,
+.row span {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+.lab nav {
+  margin-bottom: 18px;
+  gap: 3px;
+  border-block: var(--line);
+}
+.lab nav a {
+  padding: 13px 12px;
+  border-bottom: 2px solid transparent;
+  color: var(--ink);
+}
+.lab nav a[aria-current] {
+  background: linear-gradient(transparent, var(--wash));
+  border-color: var(--color-accent);
+  color: var(--color-fg);
+}
+.row {
+  margin: 12px 0;
+  gap: 10px;
+}
+.row .row {
+  margin: 0;
+}
+.commit {
+  background: var(--wash);
+  border-left: 3px solid var(--color-accent);
+  margin: 21px 0;
+  padding: 10px 16px;
+  gap: 14px;
+}
+.commit a {
+  margin-left: auto;
+}
+.lab article {
+  border-top: var(--line);
+  padding: 22px 0;
+}
+.lab blockquote {
+  white-space: pre-wrap;
+  font-size:var(--type-body);
+  line-height: 1.75;
+  max-width: 76ch;
+  margin: 10px 0;
+}
+.lab code {
+  white-space: pre-wrap;
+  font:
+    13px/1.7 ui-monospace,
+    monospace;
+}
+.browser,
+.split,
+.lineage,
+.chapter {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: clamp(18px, 2.5vw, 42px);
+  margin: 22px 0;
+}
+.browser,
+.chapter {
+  grid-template-columns: minmax(180px, 27%) minmax(0, 1fr);
+}
+.browser > *,
+.split > *,
+.chapter > *,
+.lineage > * {
+  min-width: 0;
+}
+.browser h2 {
+  margin-top: 0;
+}
+.browser aside > div,
+.source,
+.timeline,
+.diagram,
+.columns {
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.browser aside > div {
+  max-height: 670px;
+  margin-top: 10px;
+}
+.browser aside a,
+.path,
+.lineage > div > a {
+  display: block;
+  padding: 10px;
+  border-bottom: var(--line);
+  font:
+    13px/1.55 ui-monospace,
+    monospace;
+}
+.browser aside a {
+  color: var(--ink);
+}
+.timeline {
+  display: flex;
+  gap: 0;
+  padding-block: 14px;
+}
+.timeline a {
+  display: grid;
+  flex: 0 0 118px;
+  gap: 3px;
+  font-size:var(--type-meta);
+}
+.timeline i {
+  height: 20px;
+  position: relative;
+}
+.timeline i:before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 9px;
+  border-top: var(--line);
+}
+.timeline i:after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--color-accent);
+  background: var(--color-bg);
+  border-radius: 50%;
+}
+.timeline a[aria-current] i:after,
+.timeline a:hover i:after {
+  background: var(--color-accent);
+}
+.source {
+  margin: 16px 0;
+  max-height: 545px;
+  padding: 12px 0;
+  background: var(--color-bg-subtle);
+  font:
+    13px/1.8 ui-monospace,
+    monospace;
+  border: var(--line);
+  border-radius: 10px;
+  tab-size: 2;
+  white-space: pre;
+}
+.source > div {
+  width: max-content;
+  min-width: 100%;
+  padding-right: 18px;
+}
+.source span {
+  display: inline-block;
+  color: var(--ink);
+  width: 56px;
+  padding-right: 14px;
+  text-align: right;
+  user-select: none;
+}
+.source [data-current="true"] {
+  box-shadow: inset 3px 0 var(--color-accent);
+  background: var(--wash);
+}
+.source [data-op="add"] {
+  background: color-mix(in srgb, #60c990 17%, transparent);
+}
+.source [data-op="remove"] {
+  background: color-mix(in srgb, #ee785a 17%, transparent);
+}
+.evidence {
+  margin: 24px 0;
+}
+.lab article.quote {
+  border: 0;
+  border-left: 3px solid;
+  margin: 18px 0;
+  padding: 6px 16px;
+  background: var(--color-bg-subtle);
+}
+.lineage {
+  position: relative;
+  border-left: var(--line);
+  padding-inline: 20px;
+}
+.lineage:before {
+  position: absolute;
+  content: "";
+  width: 12px;
+  height: 12px;
+  background: var(--color-accent);
+  border-radius: 50%;
+  left: -6px;
+  top: 26px;
+}
+.diagram {
+  border: var(--line);
+  border-radius: 14px;
+  margin: 20px 0;
+  background: var(--color-bg-subtle);
+}
+.diagram > div {
+  position: relative;
+  display: grid;
+  grid-template-columns: 25% 24% 25%;
+  justify-content: space-between;
+  align-items: center;
+  height: 456px;
+  min-width: 740px;
+  isolation: isolate;
+}
+.diagram svg {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  inset: 0;
+  z-index: -1;
+}
+.diagram a,
+.diagram strong {
+  display: block;
+  text-align: center;
+  background: var(--color-bg-elev);
+  border: var(--line);
+  border-radius: 8px;
+  padding: 9px;
+  margin: 10px 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  height: 44px;
+  font-size:var(--type-dense);
+}
+.diagram strong {
+  padding: 21px 12px;
+  white-space: normal;
+  height: auto;
+  background: var(--wash);
+  border-color: var(--color-accent);
+}
+.diagram > div > div:last-child a {
+  color: var(--color-fg);
+  border-right: 3px solid #d99555;
+}
+.diagram > div > div:first-child a {
+  border-left: 3px solid #828bef;
+}
+.lab .cover {
+  background: var(--color-bg-subtle);
+  border: var(--line);
+  padding: clamp(18px, 3vw, 44px);
+  border-radius: 15px;
+  margin: 24px 0;
+}
+.cover small {
+  letter-spacing: 0.13em;
+}
+.lab .cover h2 {
+  font-size:var(--type-section);
+  font-style: italic;
+}
+.columns {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  margin: 24px 0;
+}
+.columns a {
+  display: flex;
+  flex-direction: column;
+  text-align: center;
+  gap: 6px;
+  align-items: center;
+  flex: 1 0 63px;
+  font-size:var(--type-meta);
+}
+.columns span {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  width: min(100%, 100px);
+  overflow: hidden;
+  border-radius: 4px;
+}
+.columns i {
+  width: 100%;
+}
+.row i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+.chapter blockquote {
+  font:400 var(--type-prose)/1.7 var(--type-ui);
+}
+.chapter > div > div {
+  margin-bottom: 24px;
+}
+@media (max-width: 930px) {
+  .browser,
+  .split,
+  .lineage,
+  .chapter {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .browser aside > div {
+    max-height: 220px;
+  }
+  .lab nav a {
+    padding: 11px 6px;
+    font-size:var(--type-dense);
+  }
+  .commit a {
+    margin-left: 0;
+  }
+  .lab .row select {
+    max-width: 100%;
+  }
+  .diagram > div {
+    min-width: 690px;
+  }
+}
+@media print {
+  .lab :is(header, nav, button, form, select),
+  .lab > .row {
+    display: none;
+  }
+  .lab {
+    padding: 0;
+  }
+  .chapter,
+  .cover,
+  .source {
+    break-inside: avoid;
+    print-color-adjust: exact;
+  }
+  .source {
+    white-space: pre-wrap;
+    overflow: visible;
+  }
+  .source > div {
+    width: auto;
+  }
+  .columns {
+    overflow: visible;
+  }
+}
+.columns[data-daily="true"] {
+  gap: 3px;
+}
+.columns[data-daily="true"] a {
+  flex-basis: 24px;
+  font-size:var(--type-meta);
+}
+.columns[data-daily="true"] span {
+  width: 85%;
+}
+@media print {
+  .columns[data-daily="true"] a {
+    flex-basis: 0;
+    min-width: 0;
+    font-size: 9px;
+  }
+}

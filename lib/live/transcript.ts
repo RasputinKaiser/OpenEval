@@ -1,10 +1,14 @@
-import { normalizeNativeEvent, grokMarkdownRecords } from "./native-events";
+import {grokMarkdownRecords} from "./native-events";
 import { agentDbRecords } from "./parse-agent-db";
+import {openCodeRecords} from "./opencode";
 import fs from "node:fs";
+import {eventFormat,eventFile,eventRecord,eventFields} from "./event-formats";
+import {isHemlock,hemlockMessage,hemlockFields,conversationFile} from "./hemlock";
+import { getPath, type FieldMapping } from "../adapters/generic";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { hermesJsonToRecords } from "../adapters/hermes";
-import { hermesDbMessagesToRecords } from "./parse-hermes-db";
+import { hermesDbMessagesToRecords, visitHermesText } from "./parse-hermes-db";
 import type { LiveTraceFormat, LiveTranscriptTurn, TranscriptCursorState, TranscriptNormalization, TranscriptResult } from "./types";
 import {
   isTruncatedJsonlRecord,
@@ -18,10 +22,9 @@ import {
   TRUNCATED_JSONL_RECORD_PREFIX,
 } from "./util";
 
-// Transcript content is evidence, not a dashboard teaser. The raw-record reader
-// already caps each record at 4 MiB; keep text up to that boundary.
+// Preserve the recorded text in a reader window. The JSONL decoder limits
+// each record individually and the window budget limits the whole response.
 const jsonPreview = (value: unknown, max = MAX_JSONL_RECORD_BYTES) => compactPreview(value, max);
-
 const TRANSCRIPT_TURN_CAP = 20_000;
 /** Error context is useful only as a bounded drawer timeline, not a transcript dump. */
 export const ERRORING_TURN_CAP = 240;
@@ -31,6 +34,7 @@ const HERMES_TRANSCRIPT_MAX_BYTES = 32 * 1024 * 1024;
 export const TRANSCRIPT_WINDOW_CAP = 240;
 
 interface TranscriptParseState {
+  contextSessionId?: string;
   calls: Map<string, { name: string; at?: number }>;
   lastCodexMessage?: {
     envelope: "event_msg" | "response_item";
@@ -40,117 +44,129 @@ interface TranscriptParseState {
   };
 }
 
+type Visitor=(turn:LiveTranscriptTurn,obj:unknown,index:number,block?:unknown)=>void;
 interface ParseRecordsOptions {
+  visit?:Visitor;
+  sessionId?: string;
   state?: TranscriptParseState;
   startRecordIndex?: number;
   maxTurns?: number;
-  skipCandidates?: number;
-  format?: LiveTraceFormat;
+  expandedOffset?: number;
+  location?: () => number;
+  fields?: FieldMapping;
 }
-
 interface ParseRecordsResult extends TranscriptResult {
   state: TranscriptParseState;
   recordIndex: number;
-  pendingCandidates?: number;
+  resume?: { byteOffset?: number; expandedOffset: number };
 }
 
-function parseTranscriptRecords(records: Iterable<string>, options: ParseRecordsOptions = {}): ParseRecordsResult {
+function mappedRecord(obj: any, fields?: FieldMapping,expected?:string): any {
+  const format=eventFormat(fields);
+  if(format)return eventRecord(obj,format);
+  if(isHemlock(fields)){
+    const message=hemlockMessage(obj,expected);
+    if(!message)throw Error("Invalid Hemlock conversation record");
+    return message;
+  }
+  if (!fields || !obj || typeof obj !== "object") return obj;
+  const name = getPath(obj, fields.toolCallName);
+  const output = getPath(obj, fields.toolCallOutput);
+  const id = getPath(obj, fields.toolCallId);
+  if (output !== undefined) {
+    const error = getPath(obj, fields.toolCallError);
+    return { ...obj, type: "response_item", payload: { type: "function_call_output", call_id: id, output,
+      ...(typeof error === "boolean" ? { is_error: error } : {}) } };
+  }
+  if (name) return { ...obj, type: "response_item", payload: { type: "function_call", call_id: id, name, arguments: getPath(obj, fields.toolCallInput) } };
+  const text = getPath(obj, fields.finalText);
+  return typeof text === "string" ? { ...obj, type: "assistant", message: { content: text } } : obj;
+}
+
+/** One semantic projection shared by transcripts and replay. */
+export function parseTranscriptRecords(records: Iterable<string>, options: ParseRecordsOptions = {}): ParseRecordsResult {
   const turns: LiveTranscriptTurn[] = [];
-  const state: TranscriptParseState = options.state ?? { calls: new Map() };
-  const normalization: TranscriptNormalization = {
-    rawRecords: 0,
-    suppressedMirrors: 0,
-    compoundRecords: 0,
-  };
+  let state: TranscriptParseState = options.state ?? { calls: new Map() };
+  const normalization: TranscriptNormalization = { rawRecords: 0, suppressedMirrors: 0, compoundRecords: 0 };
   let index = options.startRecordIndex ?? 0;
-  let pendingCandidates: number | undefined;
-  let windowBytes = 0;
+  let windowBytes = 2;
+  let skip = options.expandedOffset ?? 0;
   for (const line of records) {
     if (!NON_WS_RE.test(line)) continue;
+    const before = { calls: new Map(state.calls), lastCodexMessage: state.lastCodexMessage, contextSessionId: state.contextSessionId };
     index++;
     normalization.rawRecords++;
-    if (isTruncatedJsonlRecord(line)) {
-      turns.push({
-        type: "truncated",
-        severity: "warning",
+    let obj: any;
+    let candidates: LiveTranscriptTurn[];
+    try {
+      if (isTruncatedJsonlRecord(line)) throw new Error("oversized");
+      obj = mappedRecord(JSON.parse(line), options.fields, options.sessionId);
+      if (obj?.type === "session_meta" && typeof obj.payload?.id === "string") state.contextSessionId = obj.payload.id;
+      candidates = expandCompoundTranscriptRecord(obj, state) ?? [toTranscriptTurn(obj, index, state)];
+      if (candidates.length > 1) normalization.compoundRecords++;
+    } catch {
+      candidates = [{ type: isTruncatedJsonlRecord(line) ? "truncated" : "malformed", severity: "warning",
         label: `Malformed/truncated JSONL record ${index}`,
-        preview: `Record exceeded the ${MAX_JSONL_RECORD_BYTES}-byte ingestion limit and was not parsed. ${line.slice(TRUNCATED_JSONL_RECORD_PREFIX.length, 420)}`,
-      });
-    } else {
-      try {
-        const obj = normalizeNativeEvent(JSON.parse(line), options.format);
-        const expanded = expandCompoundTranscriptRecord(obj, state);
-        const candidates = expanded ?? [toTranscriptTurn(obj, index, state)];
-        if (expanded && expanded.length > 1) normalization.compoundRecords++;
-        for (let ci = 0; ci < candidates.length; ci++) {
-          if (index === (options.startRecordIndex ?? 0) + 1 && ci < (options.skipCandidates ?? 0)) continue;
-          if (options.maxTurns != null && turns.length >= options.maxTurns) { pendingCandidates = ci; break; }
-          const turn = candidates[ci];
-          const turnBytes = Buffer.byteLength(JSON.stringify(turn));
-          if (options.maxTurns != null && turns.length > 0 && windowBytes + turnBytes > 8 * 1024 * 1024) { pendingCandidates = ci; break; }
-          windowBytes += turnBytes;
-          if (suppressCodexMirror(obj, turn, index, state)) {
-            normalization.suppressedMirrors++;
-            continue;
-          }
-          turns.push(turn);
-          if (turns.length >= (options.maxTurns ?? TRANSCRIPT_TURN_CAP)) { if (ci + 1 < candidates.length) pendingCandidates = ci + 1; break; }
-        }
-      } catch {
-        turns.push({
-          type: "malformed",
-          severity: "warning",
-          label: `Malformed line ${index}`,
-          preview: line.slice(0, 420),
-        });
+        preview: isTruncatedJsonlRecord(line) ? `Record exceeded the ${MAX_JSONL_RECORD_BYTES}-byte ingestion limit. ${line.slice(TRUNCATED_JSONL_RECORD_PREFIX.length, 420)}` : line.slice(0, 420) }];
+    }
+    const blocks=options.visit&&obj?compoundBlocks(obj):undefined;
+    for (let expansion = 0; expansion < candidates.length; expansion++) {
+      const turn = candidates[expansion];
+      if (suppressCodexMirror(obj, turn, index, state)) { normalization.suppressedMirrors++; continue; }
+      if (expansion < skip) continue;
+      // Keep projections compact during indexing and full-text inspection.
+      // A visitor has access to the original block regardless of the preview.
+      if (options.visit || (options.maxTurns ?? 0) > TRANSCRIPT_WINDOW_CAP) {
+        if (turn.preview && turn.preview.length > 420) turn.preview = compactPreview(turn.preview);
       }
+      if (options.maxTurns != null && options.maxTurns <= TRANSCRIPT_WINDOW_CAP) {
+        windowBytes += Buffer.byteLength(JSON.stringify(turn)) + 1;
+      }
+      if (turns.length >= (options.maxTurns ?? TRANSCRIPT_TURN_CAP) ||
+          (turns.length > 0 && windowBytes > 8 * 1024 * 1024)) {
+        // Re-read only the unfinished record. Never serialize its potentially large body into a cursor.
+        return { turns, normalization, state: before, recordIndex: index - 1,
+          resume: { byteOffset: options.location?.(), expandedOffset: expansion } };
+      }
+      turn.record = { index, expansion, ...(options.location ? { byteOffset: options.location() } : {}),
+        ...(typeof obj?.__replayRowId === "number" ? { rowId: obj.__replayRowId } : {}) };
+      turn.timing = turn.at == null ? "missing" : "recorded";
+      if (obj?.inherited === true || obj?.isInherited === true || (options.sessionId && state.contextSessionId && state.contextSessionId !== options.sessionId)) turn.inherited = true;
+      const model=obj?.message?.model??obj?.payload?.model??obj?.model;
+      if(typeof model==="string"&&/^[a-z0-9._:/-]{1,128}$/i.test(model))turn.recordedModel=model;
+      if(expansion===0&&typeof obj?.parentUuid==="string"&&obj.parentUuid)turn.parentKey=createHash("sha256").update(obj.parentUuid).digest("hex").slice(0,20);
+      options.visit?.(turn,obj,turns.length,blocks?.[expansion]);
+      turns.push(turn);
     }
-    if (pendingCandidates !== undefined && options.maxTurns != null) break;
-    if (turns.length >= (options.maxTurns ?? TRANSCRIPT_TURN_CAP)) {
-      if (options.maxTurns != null) break;
-      turns.push({
-        type: "truncated",
-        severity: "info",
-        label: `Transcript truncated at ${TRANSCRIPT_TURN_CAP} lines`,
-        preview: "This session is very large; earlier lines are shown.",
-      });
-      break;
-    }
+    skip = 0;
+    if (turns.length >= (options.maxTurns ?? TRANSCRIPT_TURN_CAP) || (options.maxTurns != null && normalization.rawRecords >= 1000)) break;
   }
-  return {
-    turns,
-    truncated: turns.some((turn) => turn.type === "truncated"),
-    normalization,
-    state,
-    recordIndex: index,
-    pendingCandidates,
-  };
+  return { turns, truncated: turns.some(t => t.type === "truncated"), normalization, state, recordIndex: index };
 }
 
 function serializeCursorState(parsed: ParseRecordsResult): TranscriptCursorState {
-  return {
-    calls: [...parsed.state.calls.entries()].slice(-512),
+  return { calls: [...parsed.state.calls.entries()].slice(-512), contextSessionId: parsed.state.contextSessionId,
     ...(parsed.state.lastCodexMessage ? { lastCodexMessage: parsed.state.lastCodexMessage } : {}),
-    recordIndex: parsed.recordIndex,
-    semanticTurns: parsed.turns.length,
-  };
+    ...(parsed.resume ? { expandedOffset: parsed.resume.expandedOffset, skipCandidates: parsed.resume.expandedOffset } : {}),
+    recordIndex: parsed.recordIndex, semanticTurns: parsed.turns.length };
 }
-
 function restoreCursorState(state: TranscriptCursorState | undefined): TranscriptParseState {
-  return {
-    calls: new Map(state?.calls ?? []),
-    ...(state?.lastCodexMessage ? { lastCodexMessage: state.lastCodexMessage } : {}),
-  };
+  return { calls: new Map(state?.calls ?? []), contextSessionId: state?.contextSessionId, ...(state?.lastCodexMessage ? { lastCodexMessage: state.lastCodexMessage } : {}) };
 }
 
 export interface TranscriptWindowOptions {
+  singleRecord?:boolean;
+  visit?:Visitor;
   byteOffset?: number;
+  completeOnly?: boolean;
+  fields?: FieldMapping;
   state?: TranscriptCursorState;
   /** Session id within a multi-session container (hermes-sqlite DBs). */
   sessionId?: string;
 }
 
 export interface TranscriptWindowResult extends TranscriptResult {
+  consumedBytes?:number;
   offset: number;
   nextByteOffset: number;
   nextState?: TranscriptCursorState;
@@ -173,15 +189,7 @@ function boundedFileFingerprint(filePath: string, stat: fs.Stats): string {
   } finally {
     fs.closeSync(fd);
   }
-  if (fs.existsSync(`${filePath}-wal`)) {
-    const wal = fs.statSync(`${filePath}-wal`);
-    hash.update(`${wal.size}:${wal.mtimeMs}:${boundedFileFingerprint(`${filePath}-wal`, wal)}`);
-  }
   return hash.digest("hex");
-}
-
-function* readFileLinesWithOffsets(filePath: string, startOffset: number): Generator<{ line: string; nextOffset: number }> {
-  yield* readFileLineRecords(filePath, startOffset);
 }
 
 /** Read one bounded semantic window without reparsing records before the cursor. */
@@ -191,21 +199,22 @@ export function readTranscriptWindow(filePath: string, format: LiveTraceFormat |
   if (!Number.isInteger(byteOffset) || byteOffset < 0 || byteOffset > stat.size) throw new Error("Invalid transcript cursor position");
   const cursor = options.state;
   const startRecordIndex = cursor?.recordIndex ?? 0;
+  const startTurn=cursor?.semanticTurns??0;
+  const visit:Visitor|undefined=options.visit?((t,obj,i,block)=>{if(i>=startTurn&&i<startTurn+TRANSCRIPT_WINDOW_CAP)options.visit!(t,obj,i,block);}):undefined;
   const revision = { size: stat.size, mtimeMs: stat.mtimeMs, fingerprint: boundedFileFingerprint(filePath, stat) };
-  const isHermesJson = format === "hermes-json" || path.extname(filePath).toLowerCase() === ".json";
-  if (format === "agent-sqlite" || format === "grok-markdown") {
-    const parsed = parseTranscriptRecords(format === "agent-sqlite" ? agentDbRecords(filePath, options.sessionId ?? "") : grokMarkdownRecords(filePath));
-    const offset = cursor?.semanticTurns ?? 0;
-    const turns = parsed.turns.slice(offset, offset + TRANSCRIPT_WINDOW_CAP);
-    const done = offset + turns.length >= parsed.turns.length;
-    return { turns, truncated: parsed.truncated, normalization: parsed.normalization, offset, done, nextByteOffset: stat.size, revision,
-      ...(!done ? { nextState: { calls: [], recordIndex: parsed.recordIndex, semanticTurns: offset + turns.length } } : {}) };
-  }
-  if (format === "hermes-sqlite" || (!isHermesJson && path.extname(filePath).toLowerCase() === ".db")) {
+  const isHermesJson = format==="grok-markdown" || format === "hermes-json" || path.extname(filePath).toLowerCase() === ".json";
+  if (format==="agent-sqlite" || format==="opencode-sqlite" || format === "hermes-sqlite" || (!isHermesJson && path.extname(filePath).toLowerCase() === ".db")) {
     // One DB file expands to many sessions; `options.sessionId` selects one.
     // The whole message projection is bounded, so a "window" is simply the
     // next slice of the parsed turn list — same shape as the hermes-json path.
-    const parsed = parseHermesDbSessionTranscript(filePath, options.sessionId ?? "");
+    const parsed = format==="opencode-sqlite" || format==="agent-sqlite"?parseSessionTranscript(filePath,format,options.sessionId,visit):parseHermesDbSessionTranscript(filePath, options.sessionId ?? "",visit ? (turn,obj,i,block)=>{
+      if(i>=startTurn && i<startTurn+TRANSCRIPT_WINDOW_CAP)
+        visitHermesText(filePath,options.sessionId??"",obj,block,(record,part)=>visit(turn,record,i,part));
+    }:undefined);
+    {
+      const wal=fs.statSync(filePath+"-wal",{throwIfNoEntry:false});
+      if(wal) revision.fingerprint=createHash("sha256").update([revision.fingerprint,wal.size,wal.mtimeMs,wal.ctimeMs].join("/")).digest("hex");
+    }
     const offset = cursor?.semanticTurns ?? 0;
     const turns = parsed.turns.slice(offset, offset + TRANSCRIPT_WINDOW_CAP);
     const done = Boolean(parsed.error) || offset + turns.length >= parsed.turns.length;
@@ -220,7 +229,7 @@ export function readTranscriptWindow(filePath: string, format: LiveTraceFormat |
     };
   }
   if (isHermesJson) {
-    const parsed = parseSessionTranscript(filePath, format);
+    const parsed = parseSessionTranscript(filePath, format,options.sessionId,visit);
     const offset = cursor?.semanticTurns ?? 0;
     const turns = parsed.turns.slice(offset, offset + TRANSCRIPT_WINDOW_CAP);
     const done = parsed.error ? true : offset + turns.length >= parsed.turns.length;
@@ -235,36 +244,39 @@ export function readTranscriptWindow(filePath: string, format: LiveTraceFormat |
     };
   }
   let nextByteOffset = byteOffset;
-  let lastRecordOffset = byteOffset;
-  let lastState = restoreCursorState(cursor);
-  const parseState = restoreCursorState(cursor);
+  let recordOffset = byteOffset;
+  let exhausted = false;
   const records = (function* () {
-    for (const record of readFileLinesWithOffsets(filePath, byteOffset)) {
-      lastRecordOffset = nextByteOffset;
-      lastState = { calls: new Map(parseState.calls), ...(parseState.lastCodexMessage ? { lastCodexMessage: { ...parseState.lastCodexMessage } } : {}) };
+    for (const record of readFileLineRecords(filePath, byteOffset, options.completeOnly)) {
+      recordOffset = nextByteOffset;
       nextByteOffset = record.nextOffset;
       yield record.line;
     }
+    exhausted = true;
   })();
   const parsed = parseTranscriptRecords(records, {
-    state: parseState,
+    state: restoreCursorState(cursor),
     startRecordIndex,
-    skipCandidates: cursor?.skipCandidates,
-    format,
-    maxTurns: TRANSCRIPT_WINDOW_CAP,
+    maxTurns: options.singleRecord ? 1 : TRANSCRIPT_WINDOW_CAP,
+    expandedOffset: cursor?.expandedOffset ?? cursor?.skipCandidates,
+    location: () => recordOffset,
+    visit:options.visit?((t,obj,i,block)=>options.visit!(t,obj,i+startTurn,block)):undefined,
+    fields: options.fields??(format==="kimi-wire"||format==="deepseek-jsonl"?eventFields(format):undefined),
+    sessionId: options.sessionId,
   });
-  if (parsed.pendingCandidates !== undefined) nextByteOffset = lastRecordOffset;
-  const done = parsed.pendingCandidates === undefined && nextByteOffset >= stat.size;
+  const consumedBytes=nextByteOffset;
+  if (parsed.resume?.byteOffset != null) nextByteOffset = parsed.resume.byteOffset;
+  const done = !parsed.resume && (nextByteOffset >= stat.size || (options.completeOnly === true && exhausted));
   const semanticTurns = (cursor?.semanticTurns ?? 0) + parsed.turns.length;
   return {
+    consumedBytes,
     turns: parsed.turns,
     truncated: parsed.truncated,
     normalization: parsed.normalization,
     offset: cursor?.semanticTurns ?? 0,
     nextByteOffset,
     done,
-    ...(done ? {} : { nextState: { ...serializeCursorState(parsed), semanticTurns,
-      ...(parsed.pendingCandidates !== undefined ? { calls: [...lastState.calls.entries()].slice(-512), lastCodexMessage: lastState.lastCodexMessage, recordIndex: parsed.recordIndex - 1, skipCandidates: parsed.pendingCandidates } : {}) } }),
+    nextState: { ...serializeCursorState(parsed), semanticTurns },
     revision,
   };
 }
@@ -276,23 +288,27 @@ export function readTranscriptWindow(filePath: string, format: LiveTraceFormat |
  * tool pairing behave exactly like every other format. An absent/blank
  * sessionId yields an explicit error, never another session's turns.
  */
-export function parseHermesDbSessionTranscript(filePath: string, sessionId: string): TranscriptResult {
+export function parseHermesDbSessionTranscript(filePath: string, sessionId: string,visit?:Visitor): TranscriptResult {
   if (!sessionId) return { turns: [], error: "A session id is required to open a Hermes database transcript." };
   try {
     const records = hermesDbMessagesToRecords(filePath, sessionId);
     if (records.length === 0) return { turns: [], error: "No conversation messages were found for this session in the Hermes ledger." };
-    return parseTranscriptRecords(records);
+    return parseTranscriptRecords(records,{visit});
   } catch (e) {
     return { turns: [], error: e instanceof Error ? e.message : String(e) };
   }
 }
 
-export function parseSessionTranscript(filePath: string, format?: LiveTraceFormat, sessionId?: string): TranscriptResult {
+export function parseSessionTranscript(filePath: string, format?: LiveTraceFormat, sessionId?: string,visit?:Visitor): TranscriptResult {
   try {
-    if (format === "agent-sqlite") return parseTranscriptRecords(agentDbRecords(filePath, sessionId ?? ""));
-    if (format === "grok-markdown") return parseTranscriptRecords(grokMarkdownRecords(filePath));
+    if(format==="grok-markdown")return parseTranscriptRecords(grokMarkdownRecords(filePath),{visit});
+    if(format==="opencode-sqlite" || format==="agent-sqlite"){
+      const records = format === "agent-sqlite" ? agentDbRecords : openCodeRecords;
+      const rows=sessionId?records(filePath,sessionId):[];
+      return rows.length?parseTranscriptRecords(rows,{visit}):{turns:[],error:"OpenCode session unavailable"};
+    }
     if (format === "hermes-sqlite" || path.extname(filePath).toLowerCase() === ".db") {
-      return parseHermesDbSessionTranscript(filePath, sessionId ?? "");
+      return parseHermesDbSessionTranscript(filePath, sessionId ?? "",visit);
     }
     const isHermes = format === "hermes-json" || path.extname(filePath).toLowerCase() === ".json";
     if (isHermes) {
@@ -304,11 +320,13 @@ export function parseSessionTranscript(filePath: string, format?: LiveTraceForma
       for (const line of readFileLines(filePath)) raw += line + "\n";
       const records = hermesJsonToRecords(raw);
       if (records.length === 0) return { turns: [], error: "Unsupported single-JSON transcript format" };
-      return parseTranscriptRecords(records);
+      return parseTranscriptRecords(records,{visit});
     }
     // Stream (don't readFileSync a giant string) and cap turns so a multi-hundred-MB
     // JSONL session can be opened without exhausting memory.
-    return parseTranscriptRecords(readFileLines(filePath), { format });
+    const native=format==="kimi-wire"||format==="deepseek-jsonl"?format:eventFile(filePath);
+    if(native)return parseTranscriptRecords(readFileLines(filePath),{fields:eventFields(native)});
+    return parseTranscriptRecords(readFileLines(filePath),conversationFile(filePath)?{fields:hemlockFields,sessionId:path.basename(filePath,".jsonl")}:{});
   } catch (e) {
     return { turns: [], error: e instanceof Error ? e.message : String(e) };
   }
@@ -489,7 +507,7 @@ function rawToolOutput(payload: any): string {
 }
 
 function messageFingerprint(text: string): string {
-  return `${text.length}:${createHash("sha1").update(text).digest("hex")}`;
+  return `${text.length}:${createHash("sha256").update(text).digest("hex")}`;
 }
 
 function codexConversationRecord(obj: any): {
@@ -551,7 +569,7 @@ function suppressCodexMirror(
 function toolCallTurn(payload: any, type: string, at: number | undefined, state: TranscriptParseState): LiveTranscriptTurn {
   const id = callId(payload);
   const name = toolName(payload);
-  if (id && (state.calls.size < 512 || state.calls.has(id))) state.calls.set(id, { name, at });
+  if (id && (state.calls.size < 512 || state.calls.has(id))) state.calls.set(id, { name, at: state.calls.has(id) ? undefined : at });
   return {
     type,
     subtype: payload.type,
@@ -574,10 +592,10 @@ function toolResultTurn(payload: any, type: string, at: number | undefined, stat
   const pending = id ? state.calls.get(id) : undefined;
   const name = pending?.name ?? (typeof payload?.name === "string" ? toolName(payload) : "Tool");
   const preview = toolOutputPreview(payload);
-  const errored = payload.is_error === true || payload.isError === true
-    || /error|fail|abort/i.test(String(payload.status ?? ""))
-    || codexToolOutputError(rawToolOutput(payload));
-  const durationMs = pending?.at != null && at != null ? Math.max(0, at - pending.at) : undefined;
+  const recordedError = payload.is_error === true || payload.isError === true || /error|fail|abort/i.test(String(payload.status ?? ""));
+  const inferredError = codexToolOutputError(rawToolOutput(payload));
+  const errored = recordedError || inferredError;
+  const durationMs = pending?.at != null && at != null && at >= pending.at ? at - pending.at : undefined;
   if (id) state.calls.delete(id);
   return {
     type,
@@ -591,6 +609,7 @@ function toolResultTurn(payload: any, type: string, at: number | undefined, stat
       ...(id ? { callId: id } : {}),
       name,
       phase: "result",
+      statusSource: payload.__statusSource === "inferred" ? "inferred" : recordedError ? "recorded" : inferredError ? "inferred" : payload.is_error != null || payload.isError != null || payload.status != null ? "recorded" : "inferred",
       ...(typeof payload.status === "string" ? { status: payload.status } : {}),
       ...(durationMs != null ? { durationMs } : {}),
     },
@@ -603,63 +622,68 @@ function toolResultTurn(payload: any, type: string, at: number | undefined, stat
  * each call/result keeps its own ID, name, status, duration, and searchable
  * bounded preview. Raw transcript files remain untouched.
  */
+function compoundBlocks(obj: any): any[] {
+  const type = obj?.type;
+  if ((type !== "assistant" && type !== "user") || !Array.isArray(obj.message?.content)) return [];
+  return obj.message.content.filter((block: any) => block && typeof block === "object" && (
+    (type === "assistant" && (isReasoningTag(block.type) || block.type === "tool_use"))
+    || ((block.type === "text" || block.type === "input_text") && typeof block.text === "string" && block.text)
+    || (type === "user" && block.type === "tool_result")
+  ));
+}
+
+/** Expand only the selected semantic block; sibling tool/assistant contents stay separate. */
+export function transcriptEventContent(line: string, expansion: number, fields?: FieldMapping): { text: string; label: string; truncated: boolean } | undefined {
+  let obj: any;
+  try { obj = mappedRecord(JSON.parse(line), fields); } catch { return undefined; }
+  const blocks = compoundBlocks(obj);
+  const payload = blocks.length ? blocks[expansion] : obj.payload ?? obj.item ?? obj;
+  if (!payload || (blocks.length === 0 && expansion !== 0)) return undefined;
+  if (/redacted|encrypted/.test(String(payload.type ?? "")) || payload.encrypted_content != null || payload.redacted_content != null) return undefined;
+  let value: unknown, label = "Recorded content";
+  if (CODEX_TOOL_CALL_TYPES.has(payload.type) || payload.type === "tool_use") {
+    value = payload.arguments ?? payload.input; label = "Recorded input";
+  } else if (CODEX_TOOL_OUTPUT_TYPES.has(payload.type)) {
+    value = payload.output ?? payload.result ?? payload.content ?? payload.tools; label = "Recorded output";
+  } else if (isReasoningTag(payload.type)) {
+    value = payload.summary ?? payload.thinking ?? payload.reasoning ?? payload.content ?? payload.text;
+    label = "Recorded reasoning";
+  } else if (payload.type === "message" && obj.type === "response_item") value = typeof payload.content === "string" ? payload.content : codexMessageProjection(payload).text;
+  else value = payload.text ?? payload.message?.content ?? (typeof payload.message === "string" ? payload.message : undefined) ?? payload.content;
+  if (value == null) return undefined;
+  if (Array.isArray(value)) {
+    const texts = value.map(block => typeof block === "string" ? block : typeof block?.text === "string" ? block.text : typeof block?.content === "string" ? block.content : undefined);
+    if (texts.every(text => text !== undefined)) value = texts.join("\n");
+  }
+  // Pretty-print structured inputs without treating executable text as code.
+  if (label === "Recorded input" && typeof value === "string") { try { value = JSON.parse(value); } catch { /* verbatim input */ } }
+  const text = typeof value === "string" ? value : JSON.stringify(value, null, 2);
+  if (text == null) return undefined;
+  const bytes = Buffer.from(text);
+  return { text: new TextDecoder().decode(bytes.subarray(0, 64 * 1024), { stream: bytes.length > 64 * 1024 }), label, truncated: bytes.length > 64 * 1024 };
+}
+
 function expandCompoundTranscriptRecord(obj: any, state: TranscriptParseState): LiveTranscriptTurn[] | null {
   const type = String(obj?.type ?? "");
   const content = obj?.message?.content;
   if ((type !== "assistant" && type !== "user") || !Array.isArray(content)) return null;
   const at = parseTimestamp(obj?.timestamp) ?? undefined;
-  const blocks = content.filter((block: unknown): block is Record<string, any> => Boolean(block && typeof block === "object"));
   const turns: LiveTranscriptTurn[] = [];
-
-  if (type === "assistant") {
-    const thinkingBlocks = blocks.filter((block) => isReasoningTag(block.type));
-    if (thinkingBlocks.length > 0) {
-      const thinking = thinkingBlocks.map((block) => reasoningTurn(type, "thinking", at, block, "claude", "thinking"));
-      turns.push(...thinking);
-    }
-
-    const prose = blocks
-      .filter((block) => block.type === "text")
-      .map((block) => typeof block.text === "string" ? block.text : "")
-      .filter(Boolean)
-      .join("\n");
-    if (prose) {
-      turns.push({
-        type,
-        subtype: "text",
-        severity: "info",
-        at,
-        role: "assistant",
-        label: "Assistant",
-        preview: jsonPreview(prose),
-      });
-    }
-
-    for (const block of blocks.filter((candidate) => candidate.type === "tool_use")) {
+  // Preserve block order, including prose between tool calls. Grouping all
+  // reasoning/prose/tools by kind changes what the source actually recorded.
+  for (const block of compoundBlocks(obj)) {
+    if (!block || typeof block !== "object") continue;
+    if (type === "assistant" && isReasoningTag(block.type)) {
+      turns.push(reasoningTurn(type, "thinking", at, block, "claude", "thinking"));
+    } else if ((block.type === "text" || block.type === "input_text") && typeof block.text === "string" && block.text) {
+      turns.push({ type, subtype: "text", severity: "info", at, role: type,
+        label: type === "assistant" ? "Assistant" : "You", preview: jsonPreview(block.text) });
+    } else if (type === "assistant" && block.type === "tool_use") {
       turns.push(toolCallTurn(block, type, at, state));
-    }
-  } else {
-    const prose = blocks
-      .filter((block) => block.type === "text" || block.type === "input_text")
-      .map((block) => typeof block.text === "string" ? block.text : "")
-      .filter(Boolean)
-      .join("\n");
-    if (prose) {
-      turns.push({
-        type,
-        subtype: "text",
-        severity: "info",
-        at,
-        role: "user",
-        label: "You",
-        preview: jsonPreview(prose),
-      });
-    }
-    for (const block of blocks.filter((candidate) => candidate.type === "tool_result")) {
+    } else if (type === "user" && block.type === "tool_result") {
       turns.push(toolResultTurn(block, type, at, state));
     }
   }
-
   return turns.length > 0 ? turns : null;
 }
 
@@ -805,9 +829,6 @@ function toTranscriptTurn(obj: any, index: number, state: TranscriptParseState):
     return { type, subtype: payload.type, severity: "info", at, role: "meta", label: `Response: ${payload.type ?? "item"}`, preview: jsonPreview(payload) };
   }
 
-  if (type === "system" && (obj.source_event !== undefined || obj.text !== undefined)) {
-    return { type, subtype, severity: "info", at, role: "meta", label: subtype ?? "Source metadata", preview: jsonPreview(obj.source_event ?? obj.text) };
-  }
   if (type === "system") {
     const warnings = Number(obj.hookErrors ?? 0) || 0;
     return {

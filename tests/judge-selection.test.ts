@@ -28,6 +28,12 @@ test("case-level judge_harness aliases are normalized before readiness validatio
   assert.equal(selection.resolution, "case");
 });
 
+test("OpenRouter judge readiness rejects a manually entered batch model", async () => {
+  const selection = await checkJudgeSelection(makeJudgeSelection({ source: "openrouter", model: "openai/gpt-6.2-sol:batch", resolution: "job" }));
+  assert.equal(selection.readiness, "unavailable");
+  assert.match(selection.readinessDetail ?? "", /require the Batch API/);
+});
+
 test("deterministic stub produces a valid rubric receipt without provider access", async () => {
   const selection = await checkJudgeSelection(makeJudgeSelection({ source: "stub", model: "deterministic-v1", resolution: "job" }));
   assert.equal(selection.readiness, "ready");

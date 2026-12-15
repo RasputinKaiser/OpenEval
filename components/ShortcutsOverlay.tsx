@@ -13,6 +13,7 @@ const SHORTCUTS = [
   { keys: ["Enter"], label: "Open selected command", group: "Command Palette" },
   { keys: ["g", "d"], label: "Go to Dashboard", group: "Navigation" },
   { keys: ["g", "r"], label: "Go to Runs", group: "Navigation" },
+  { keys: ["g", "t"], label: "Go to Telemetry", group: "Navigation" },
   { keys: ["g", "l"], label: "Go to Live", group: "Navigation" },
   { keys: ["g", "c"], label: "Go to Cases", group: "Navigation" },
   { keys: ["g", "n"], label: "Go to New Run", group: "Navigation" },

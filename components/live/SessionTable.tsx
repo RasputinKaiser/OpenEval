@@ -24,9 +24,11 @@ import {
 } from "./live-shared";
 import { IncidentBadges, QualityBadge, SourceChip, StatusPill } from "./LivePrimitives";
 
-const ROW_GRID = "md:grid-cols-[minmax(220px,1.7fr)_90px_100px_100px_90px_100px]";
+const ROW_GRID = "session-columns";
 
-export const SessionRow = React.memo(function SessionRow({ session, stale, redact, users, onSelect }: { session: LiveSessionListItem; stale: boolean; redact: boolean; users: ReadonlySet<string>; onSelect: (s: LiveSessionListItem) => void }) {
+type SelectSession = (session: LiveSessionListItem, opener: HTMLButtonElement) => void;
+
+export const SessionRow = React.memo(function SessionRow({ session, stale, redact, users, onSelect }: { session: LiveSessionListItem; stale: boolean; redact: boolean; users: ReadonlySet<string>; onSelect: SelectSession }) {
   const attention = needsAttention(session);
   const edgeColor = session.isError ? "bg-err" : session.toolErrors > 0 || session.hookErrors > 0 ? "bg-warn" : attention ? "bg-warn/50" : stale ? "bg-fg-dim" : "bg-ok/40";
   const transcriptHref = collectionTranscriptHref(session);
@@ -44,7 +46,7 @@ export const SessionRow = React.memo(function SessionRow({ session, stale, redac
       <div className={clsx("absolute left-0 top-2 bottom-2 w-0.5 rounded-full transition-all duration-150 group-hover:top-1 group-hover:bottom-1", edgeColor)} />
       <button
         type="button"
-        onClick={() => onSelect(session)}
+        onClick={(event) => onSelect(session, event.currentTarget)}
         className="min-h-10 w-full min-w-0 rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         aria-label={`Open session ${shortId(session.sessionId)} details`}
       >
@@ -111,7 +113,7 @@ export const SessionRow = React.memo(function SessionRow({ session, stale, redac
           <AlertTriangle className="size-3" />{session.toolErrors}
         </span>
       </div>
-      <div className="live-session-field flex items-center gap-1.5 md:justify-end" data-mobile-label="Status">
+      <div className="live-session-field flex flex-wrap items-center gap-1.5 md:justify-end" data-mobile-label="Status">
         <StatusPill session={session} stale={stale} />
         <IncidentBadges session={session} />
         {transcriptHref && (
@@ -143,7 +145,7 @@ export function SessionTable({
   totalCount: number;
   redact: boolean;
   users: ReadonlySet<string>;
-  onSelect: (s: LiveSessionListItem) => void;
+  onSelect: SelectSession;
   controls: ReactNode;
   /** Changes only when filter/sort/search changes, not when polling replaces rows. */
   viewKey: string;
@@ -158,8 +160,8 @@ export function SessionTable({
   const hasMore = renderedSessions.length < sessions.length;
 
   return (
-    <section className="card min-w-0 overflow-hidden">
-      <div className="flex flex-col gap-3 border-b border-bd-subtle px-4 py-3 md:flex-row md:items-center md:justify-between">
+    <section className="card min-w-0 overflow-hidden session-panel">
+      <div className="flex flex-col gap-3 border-b border-bd-subtle px-4 py-3 md:flex-row md:flex-wrap md:items-center md:justify-between">
         <div>
           <div className="flex items-center gap-2 text-sm font-medium">
             <FolderGit2 className="size-4 text-fg-muted" /> Recent sessions
@@ -171,7 +173,7 @@ export function SessionTable({
         {controls}
       </div>
 
-      <div className={clsx("hidden gap-3 border-b border-bd-subtle bg-bg-subtle px-4 py-2 text-[10px] uppercase tracking-[0.12em] text-fg-muted md:grid", ROW_GRID)}>
+      <div className={clsx("hidden gap-3 border-b border-bd-subtle bg-bg-subtle px-4 py-2 text-[10px] uppercase tracking-[0.12em] text-fg-muted session-head", ROW_GRID)}>
         <div>Session / project</div>
         <div>Freshness</div>
         <div>Quality</div>

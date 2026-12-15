@@ -183,3 +183,24 @@ test('a stale lock is preserved rather than unsafely reclaiming another launch l
   assert.throws(() => setup.acquireSetupLock(cwd), /already.*prepar/i);
   assert.equal(fs.readFileSync(path.join(cwd, '.openeval-setup.lock'), 'utf8'), '2147483647');
 });
+
+test('worker source changes or incomplete compiled history output invalidate a build', t => {
+  const cwd=checkout(t);
+  fs.mkdirSync(path.join(cwd,'scripts'),{recursive:true});
+  fs.writeFileSync(path.join(cwd,'scripts/build-telemetry-worker.mjs'),'// build workers');
+  fs.mkdirSync(path.join(cwd,'.next'));
+  for(const name of ['BUILD_ID','build-manifest.json','required-server-files.json','atlas-query.cjs','atlas-sync.cjs','openeval-worker.cjs','dashboard-worker.cjs','observation-worker.cjs','mining-worker.cjs'])
+    fs.writeFileSync(path.join(cwd,'.next',name),'{}');
+  setup.recordBuild(cwd,'.next');
+  assert.equal(setup.buildIsCurrent(cwd,'.next'),true);
+  const worker = path.join(cwd, '.next/observation-worker.cjs');
+  fs.writeFileSync(worker, 'changed');
+  assert.equal(setup.buildIsCurrent(cwd, '.next'), false);
+  fs.writeFileSync(worker, '{}');
+  assert.equal(setup.buildIsCurrent(cwd, '.next'), true);
+  fs.writeFileSync(path.join(cwd,'scripts/atlas-rank.c'),'// new scorer');
+  assert.equal(setup.buildIsCurrent(cwd,'.next'),false);
+  setup.recordBuild(cwd,'.next');
+  fs.renameSync(path.join(cwd,'.next/atlas-query.cjs'),path.join(cwd,'.next/atlas-query.old'));
+  assert.equal(setup.buildIsCurrent(cwd,'.next'),false);
+});

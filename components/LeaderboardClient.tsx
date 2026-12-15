@@ -234,7 +234,20 @@ function WorkloadDetails({ row }: { row: HarnessAggregate }) {
   );
 }
 
+import SharedStandings from "./SharedStandings";
 export default function LeaderboardClient() {
+  const [shared,setShared]=useState(false);
+  return <div className="p-4 md:p-8 max-w-7xl mx-auto">
+    <PageHeader icon={Trophy} title="Leaderboard" subtitle={shared?"Compare models and harnesses across verified shared tasks.":"Explore observed rates across runs with different cases, samples and models."}/>
+    <EvaluateNav />
+    <div className="flex gap-2 mb-4">
+      <button className="analysis-control" aria-pressed={!shared} onClick={()=>setShared(false)}>Workload overview</button>
+      <button className="analysis-control" aria-pressed={shared} onClick={()=>setShared(true)}>Shared tasks</button>
+    </div>
+    {shared?<SharedStandings/>:<WorkloadOverview/>}
+  </div>;
+}
+function WorkloadOverview() {
   const [rows, setRows] = useState<HarnessAggregate[]>([]);
   const [scope, setScope] = useState<LeaderboardScope | null>(null);
   const [workloadQuery, setWorkloadQuery] = useState("");
@@ -287,7 +300,7 @@ export default function LeaderboardClient() {
       setSortDir(sortDir === "asc" ? "desc" : "asc");
     } else {
       setSortKey(key);
-      setSortDir(typeof sortedRows[0]?.[key] === "string" ? "asc" : "desc");
+      setSortDir(key === "model" || key === "harness" ? "asc" : "desc");
     }
   }
 
@@ -300,18 +313,12 @@ export default function LeaderboardClient() {
   }));
 
   return (
-    <div className="p-4 md:p-8 w-full">
-      <PageHeader
-        icon={Trophy}
-        title="Harness Leaderboard"
-        subtitle="Explore observed pass rates, cost, tokens, and speed. These aggregates can contain different cases, samples, and models."
-      />
-      <EvaluateNav />
+    <div>
       <section className="card p-4 mb-4" aria-label="Leaderboard workload controls"><div className="flex flex-wrap items-end gap-3">
-        <label className="text-xs">Category<select aria-label="Leaderboard category" className="analysis-input block mt-1" value={workloadParams.get("category") ?? ""} onChange={event => changeWorkload("category", event.target.value)}><option value="">All categories</option>{workloadOptions?.categories.map(item => <option key={item}>{item}</option>)}</select></label>
-        <label className="text-xs">Model<select aria-label="Leaderboard model" className="analysis-input block mt-1 max-w-64" value={workloadParams.get("model") ?? ""} onChange={event => changeWorkload("model", event.target.value)}><option value="">All models</option>{workloadOptions?.models.map(item => <option key={item}>{item}</option>)}</select></label>
+        <label className="text-xs min-w-0 max-w-full">Category<select aria-label="Leaderboard category" className="analysis-input block mt-1 w-full max-w-64" value={workloadParams.get("category") ?? ""} onChange={event => changeWorkload("category", event.target.value)}><option value="">All categories</option>{workloadOptions?.categories.map(item => <option key={item}>{item}</option>)}</select></label>
+        <label className="text-xs min-w-0 max-w-full">Model<select aria-label="Leaderboard model" className="analysis-input block mt-1 w-full max-w-64" value={workloadParams.get("model") ?? ""} onChange={event => changeWorkload("model", event.target.value)}><option value="">All models</option>{workloadOptions?.models.map(item => <option key={item}>{item}</option>)}</select></label>
         <label className="text-xs min-h-10 flex items-center gap-2"><input type="checkbox" checked={workloadParams.get("matched") === "1"} onChange={event => changeWorkload("matched", event.target.checked ? "1" : "")} />Shared case/sample pairs only</label>
-      </div>{overlap && <p className="text-xs text-fg-muted mt-3">Workload overlap: {overlap.sharedPairs}/{overlap.unionPairs} graded case/sample pairs shared across {overlap.harnesses} harnesses. Repeat-run counts and model mixes can still differ; matching pairs does not make these independent trials.</p>}</section>
+      </div>{overlap && <p className="text-xs text-fg-muted mt-3">Workload overlap: {overlap.sharedPairs}/{overlap.unionPairs} graded case/sample pairs shared across {overlap.harnesses} harnesses. Repeat counts and model mix can differ even for matched pairs.</p>}</section>
 
       {loadError && (
         <div className="mb-4 rounded-lg border border-err/40 bg-err/10 p-3 flex items-start gap-2.5" role="alert">

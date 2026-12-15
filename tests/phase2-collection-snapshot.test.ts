@@ -11,6 +11,21 @@ import type { DiscoveredSource } from "../lib/collection/discover";
 
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
 
+test("preview reads retain corpus age without triggering another discovery walk", async () => {
+  let now = 100;
+  let calls = 0;
+  const service = new SnapshotService<number>({ maxAgeMs: 10, now: () => now, load: () => ++calls });
+  assert.equal(service.peek(), null);
+  await service.get();
+  now = 120;
+  const preview = service.peek();
+  assert.equal(preview?.value, 1);
+  assert.equal(preview?.stale, true);
+  assert.equal(preview?.generatedAtMs, 100);
+  assert.equal(preview?.refreshing, false);
+  assert.equal(calls, 1);
+});
+
 const timelineCorpus = fs.mkdtempSync(path.join(process.cwd(), ".test-timeline-snapshot-"));
 const timelineSource: CollectionSourceDef = {
   id: "phase2-timeline-source",

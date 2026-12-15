@@ -95,7 +95,8 @@ test("Collection visualizations expose selection, provenance, and model explorat
   assert.match(charts, /aria-pressed=\{selected === i\}/, "weeks must expose the selected mark");
   assert.match(charts, /Selected hour/, "the heatmap must expose a readable active-cell summary");
   assert.match(charts, /Less/, "the heatmap must include an intensity legend");
-  assert.match(collection, /Top projects · all-time API equivalent/, "project ranking must state its all-time scope");
+  assert.match(collection, /<ProjectRanking/);
+  assert.match(read("components/CollectionPanels.tsx"), /Top projects · all-time API equivalent/, "project ranking must state its all-time scope");
   assert.match(collection, /Find a model/, "models must be searchable");
   assert.match(collection, /Tool error rate/, "model error values must be labeled as rates");
   assert.match(collection, /allocatedCostSessions/, "allocated model costs must remain visibly estimated");
@@ -104,9 +105,11 @@ test("Collection visualizations expose selection, provenance, and model explorat
 
 test("Collection search debounces, reports counts, and preserves ?q= in the URL", () => {
   const src = read("components/CollectionClient.tsx");
-  assert.match(src, /SEARCH_DEBOUNCE_MS/, "search must be debounced");
-  assert.match(src, /searchParams\.set\("q"/, "the query must be mirrored into ?q=");
-  assert.match(src, /history\.replaceState/, "URL sync must not trigger a Next navigation");
+  assert.match(src, /useCollectionSearch\(/);
+  const search=read("components/useCollectionSearch.ts");
+  assert.match(search, /SEARCH_DEBOUNCE_MS/, "search must be debounced");
+  assert.match(search, /searchParams\.set\("q"/, "the query must be mirrored into ?q=");
+  assert.match(search, /history\.replaceState/, "URL sync must not trigger a Next navigation");
   assert.match(src, /First \$\{hits\.length\} results/, "capped result counts must be surfaced");
   assert.match(src, /\$\{hits\.length\} result\$\{hits\.length === 1 \? "" : "s"\}/, "exact result counts must be surfaced");
 });
@@ -141,7 +144,7 @@ test("mobile Observe surfaces avoid competing persistent rails and stacked cavea
   assert.match(nav, /relative -mx-4 mb-3/);
   assert.match(nav, /md:sticky md:top-0/);
   assert.match(css, /\.timeline-section-nav__context \{\n    display: none;/);
-  assert.match(collection, /mb-4 hidden min-w-0 max-w-full lg:sticky/);
+  assert.match(read("components/CollectionEvidenceRail.tsx"), /mb-4 hidden min-w-0 max-w-full lg:sticky/);
   assert.match(collection, /Some collection evidence is unavailable/);
   assert.match(live, /hasLiveCoverageNotes/);
   assert.match(newRun, /new-run-summary-panel order-first/);

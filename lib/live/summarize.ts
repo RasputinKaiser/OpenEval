@@ -1,5 +1,6 @@
-import { isNativeEventFormat, normalizeNativeEvent, nativeIdentity, grokMarkdownRecords, kimiSessionMetadata } from "./native-events";
-import type { LiveTraceFormat } from "./types";
+import {eventSummary,eventFormat} from "./event-formats";
+import {isHemlock,threadInfo,summarizeHemlock} from "./hemlock";
+import { parseGrowingFile, type ParseCheckpoint } from "./append-checkpoint";
 import fs from "node:fs";
 import type { FieldMapping } from "../adapters/generic";
 import { hermesJsonToRecords } from "../adapters/hermes";
@@ -10,6 +11,14 @@ import { parseCodexSession } from "./parse-codex";
 import { readFileLines } from "./util";
 
 export function summarizeLiveSessionFile(file: string, projectDir: string, mtime: number, opts: { fields?: FieldMapping; inferredModel?: string; decodeProject?: boolean; sourceFormat?: string; stat?: KnownFileStat; forceReparse?: boolean } = {}): LiveSession | null {
+  const format=eventFormat(opts.fields);
+  if(format)return summarizeWithCache(file,projectDir,mtime,JSON.stringify({fields:opts.fields,mtime}),
+    (f,lines,bytes,_pd,mt)=>eventSummary(f,lines,bytes,mt,format),opts.stat,opts.forceReparse);
+  if(isHemlock(opts.fields)){
+    const info=threadInfo(file);
+    return summarizeWithCache(file,projectDir,mtime,JSON.stringify({parser:"hemlock-2",info,mtime}),
+      (f,lines,bytes,_pd,mt)=>summarizeHemlock(f,lines,bytes,mt,info),opts.stat,opts.forceReparse);
+  }
   const decodeProject = opts.decodeProject !== false;
   const contextKey = makeContextKey({
     parser: "claude-stream-json",
@@ -20,32 +29,7 @@ export function summarizeLiveSessionFile(file: string, projectDir: string, mtime
     decodeProject,
     mtime,
   });
-  return summarizeWithCache(file, projectDir, mtime, contextKey, (f, lines, bytes, pd, mt) => (() => {
-    if (opts.sourceFormat === "grok-markdown") {
-      const session = parseLiveSession(f, grokMarkdownRecords(f), bytes, pd, mt, undefined, undefined, false);
-      if (session) { session.metricSources.tokens = "missing"; session.metricSources.cost = "missing"; session.metricSources.duration = "missing"; session.parseWarnings.push("Markdown export: timestamps, model, tool structure and usage are unavailable."); }
-      return session;
-    }
-    if (!isNativeEventFormat(opts.sourceFormat)) return parseLiveSession(f, lines, bytes, pd, mt, opts.fields, opts.inferredModel, decodeProject);
-    const identity = nativeIdentity(f, opts.sourceFormat!);
-    const providers = new Set<string>();
-    const projected = (function* () {
-      yield JSON.stringify({ type: "system", subtype: "init", sessionId: identity.sessionId });
-      for (const line of lines) { let obj; try { obj = JSON.parse(line); } catch { yield line; continue; } const normalized = normalizeNativeEvent(obj, opts.sourceFormat as LiveTraceFormat); if (typeof normalized.message?.provider === "string") providers.add(normalized.message.provider); yield JSON.stringify(normalized); }
-    })();
-    const session = parseLiveSession(f, projected, bytes, pd, mt, undefined, undefined, false);
-    if (session) {
-      session.observedProviders = [...providers];
-      if (opts.sourceFormat === "kimi-wire") {
-        Object.assign(session, identity);
-        const metadata = kimiSessionMetadata(f);
-        if (metadata.title) session.displayTitle = identity.isSubagent ? `${metadata.title} · ${identity.agentLabel}` : metadata.title;
-        if (metadata.warning) session.parseWarnings.push(metadata.warning);
-      }
-      session.parseWarnings.push("Native event projection; request mirrors excluded from metrics. Usage and model stay unavailable when not recorded in supported fields.");
-    }
-    return session;
-  })(), opts.stat, opts.forceReparse);
+  return summarizeWithCache(file, projectDir, mtime, contextKey, (f, lines, bytes, pd, mt, checkpoint) => parseLiveSession(f, lines, bytes, pd, mt, opts.fields, opts.inferredModel, decodeProject, checkpoint), opts.stat, opts.forceReparse);
 }
 
 const HERMES_MAX_BYTES = 32 * 1024 * 1024; // whole-file JSON parse; real sessions are ≤ a few MB
@@ -97,7 +81,7 @@ function summarizeWithCache(
   projectDir: string,
   mtime: number,
   contextKey: string,
-  parser: (file: string, lines: Iterable<string>, bytes: number, projectDir: string, mtime: number) => LiveSession | null,
+  parser: (file: string, lines: Iterable<string>, bytes: number, projectDir: string, mtime: number, checkpoint?: ParseCheckpoint) => LiveSession | null,
   knownStat?: KnownFileStat,
   forceReparse = false,
 ): LiveSession | null {
@@ -145,7 +129,10 @@ function summarizeWithCache(
     try {
       // The file can vanish or become unreadable between statSync and here (log
       // rotation, active session dirs). Skip one file rather than aborting the scan.
-      session = parser(file, readFileLines(file), st.size, projectDir, mtime);
+      if (st.size >= 1024 * 1024 && file.endsWith(".jsonl")) {
+        const { mtime: _mtime, ...context } = JSON.parse(contextKey);
+        session = parseGrowingFile(parser, file, projectDir, st.size, mtime, JSON.stringify(context), forceReparse);
+      } else session = parser(file, readFileLines(file), st.size, projectDir, mtime);
     } catch {
       return null;
     }

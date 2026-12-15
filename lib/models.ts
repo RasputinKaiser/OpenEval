@@ -8,8 +8,10 @@ export interface ModelInfo {
   id: string;
   label: string;
   family: string;
-  source: "config" | "alias" | "default";
+  source: "config" | "alias" | "default" | "catalog";
   contextWindow?: number;
+  reasoningEfforts?: string[];
+  minCliVersion?: string;
   capabilities: {
     /** null means this model's capability is not proven by local metadata. */
     visionInput: boolean | null;
@@ -26,10 +28,11 @@ export interface ResolvedModelDefault {
   source: ModelDefaultSource;
 }
 
-function familyFromId(id: string): string {
+export function familyFromId(id: string): string {
   const l = id.toLowerCase();
   if (l.includes("glm")) return "glm";
   if (l.includes("deepseek")) return "deepseek";
+  if (l.includes("fable")) return "fable";
   if (l.includes("opus")) return "opus";
   if (l.includes("sonnet")) return "sonnet";
   if (l.includes("haiku")) return "haiku";
@@ -108,7 +111,32 @@ function collectAtPath(obj: unknown, parts: string[]): unknown[] {
   return collectAtPath(getPath(obj, head), rest);
 }
 
-const cache = new Map<string, ModelInfo[]>();
+const cache = new Map<string, { models: ModelInfo[]; at: number }>();
+const MODEL_CACHE_TTL_MS = 60_000;
+
+export function invalidateModelCache(): void { cache.clear(); }
+
+/** Only visible, selectable entries from Codex's own cache. No model invocation. */
+export function parseCodexModelCatalog(data: unknown): ModelInfo[] {
+  if (!data || typeof data !== "object" || !Array.isArray((data as any).models)) return [];
+  return (data as any).models.flatMap((entry: any): ModelInfo[] => {
+    if (!entry || entry.visibility !== "list" || !isValidModelId(entry.slug)) return [];
+    return [modelInfo({
+      id: entry.slug, label: typeof entry.display_name === "string" ? entry.display_name : labelFromId(entry.slug),
+      family: familyFromId(entry.slug), source: "catalog",
+      contextWindow: typeof entry.context_window === "number" && entry.context_window > 0 ? entry.context_window : undefined,
+      reasoningEfforts: Array.isArray(entry.supported_reasoning_levels)
+        ? entry.supported_reasoning_levels.flatMap((level: any) => typeof level?.effort === "string" ? [level.effort] : []) : undefined,
+    }, true)];
+  });
+}
+
+function localCodexModels(): ModelInfo[] {
+  try { return parseCodexModelCatalog(JSON.parse(fs.readFileSync(expandHome("~/.codex/models_cache.json"), "utf8"))); }
+  catch { return []; }
+}
+
+export { modelReadinessProblem } from "./model-catalog";
 
 function configuredModelIds(harnessId: string): string[] {
   if (harnessId === "codex") {
@@ -152,7 +180,7 @@ export function configuredDefaultModel(harnessId: string): string | undefined {
 /**
  * Models offered for a harness come from its descriptor: a static alias list
  * plus optional discovery of previously-used model ids from a local config
- * file. Nothing here is harness-specific code — it's all descriptor data.
+ * file. Codex additionally exposes its host model catalog.
  */
 export function discoverModels(harnessId?: string): ModelInfo[] {
   // An explicit unknown harness must not silently receive another harness's
@@ -160,7 +188,7 @@ export function discoverModels(harnessId?: string): ModelInfo[] {
   if (harnessId && !hasAdapter(harnessId)) return [];
   const key = harnessId || "*";
   const hit = cache.get(key);
-  if (hit) return hit;
+  if (hit && Date.now() - hit.at < MODEL_CACHE_TTL_MS) return hit.models;
 
   const adapters = key === "*" ? listAdapters() : [getAdapter(key)];
   const found = new Map<string, ModelInfo>();
@@ -177,8 +205,18 @@ export function discoverModels(harnessId?: string): ModelInfo[] {
           family: a.family,
           source: "alias",
           isAlias: true,
+          contextWindow: a.contextWindow,
+          reasoningEfforts: a.reasoningEfforts,
+          minCliVersion: a.minCliVersion,
           capabilities: a.capabilities,
         }, harnessSupportsVision));
+      }
+    }
+
+    if (adapter.id === "codex") {
+      for (const model of localCodexModels()) {
+        const declared = found.get(model.id);
+        found.set(model.id, { ...declared, ...model, capabilities: declared?.capabilities ?? model.capabilities });
       }
     }
 
@@ -227,7 +265,7 @@ export function discoverModels(harnessId?: string): ModelInfo[] {
     }
   }
 
-  const order = ["opus", "sonnet", "haiku", "auto", "glm", "deepseek", "openai", "gemini", "llama", "qwen", "other"];
+  const order = ["fable", "opus", "sonnet", "haiku", "auto", "glm", "deepseek", "openai", "gemini", "llama", "qwen", "other"];
   const result = Array.from(found.values()).sort((a, b) => {
     const fa = order.indexOf(a.family);
     const fb = order.indexOf(b.family);
@@ -235,14 +273,14 @@ export function discoverModels(harnessId?: string): ModelInfo[] {
     if (a.isAlias !== b.isAlias) return a.isAlias ? -1 : 1;
     return a.label.localeCompare(b.label);
   });
-  cache.set(key, result);
+  cache.set(key, { models: result, at: Date.now() });
   return result;
 }
 
-export function isValidModelId(id: string | undefined | null): boolean {
+export function isValidModelId(id: unknown): id is string {
   if (typeof id !== "string") return false;
   const normalized = id.trim();
   // Custom provider ids are intentionally allowed, but never accept control
   // characters or an unbounded value that could poison command/API surfaces.
-  return normalized.length > 0 && normalized.length <= 200 && !/[\u0000-\u001f\u007f]/.test(normalized);
+  return normalized.length > 0 && id.length <= 200 && !/[\u0000-\u001f\u007f]/.test(id);
 }

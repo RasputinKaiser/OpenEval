@@ -1,0 +1,313 @@
+.research {
+  --rule: 1px solid var(--color-bd);
+  --ink: color-mix(in srgb, var(--color-fg-muted) 65%, var(--color-fg));
+  --wash: color-mix(in srgb, var(--color-accent) 12%, var(--color-bg));
+  padding: clamp(16px, 3vw, 48px);
+  max-width: 1540px;
+  margin: auto;
+  font-size:var(--type-body);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.research header {
+  margin: 14px 0 25px;
+}
+.research h1,
+.research h2,
+.research h3 {
+  font:600 var(--type-page)/1.15 var(--type-ui);
+  letter-spacing:-.035em;
+  margin: 10px 0 14px;
+  text-wrap: balance;
+}
+.research h2 {
+  font-size:var(--type-section);
+  margin-top: 26px;
+}
+.research h3 {
+  font-size: clamp(22px, 2vw, 32px);
+}
+.research p {
+  max-width: 74ch;
+  color: var(--ink);
+  margin: 14px 0;
+}
+.research small {
+  font:var(--type-meta)/1.5 var(--type-ui);font-variant-numeric:tabular-nums;
+  color: var(--ink);
+}
+.research header small {
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--color-accent-soft);
+}
+.research nav,
+.tools,
+.research nav a,
+.tools > span,
+.collect button,
+.collect {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.research nav {
+  border-block: var(--rule);
+  gap: 2px;
+  margin-bottom: 20px;
+}
+.research a,
+.collect a {
+  color: var(--color-accent-soft);
+}
+.research a:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.research nav a {
+  padding: 13px 12px;
+  font-size:var(--type-control);
+  color: var(--ink);
+  border-bottom: 2px solid transparent;
+}
+.research nav a[aria-current] {
+  border-color: var(--color-accent);
+  background: linear-gradient(transparent, var(--wash));
+  color: var(--color-fg);
+}
+.tools {
+  margin: 14px 0;
+  gap: 10px;
+}
+.tools i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+.tools span {
+  font-size:var(--type-dense);
+}
+.research :is(button, input, select, textarea),
+.collect :is(button, input, textarea) {
+  background: var(--color-bg-elev);
+  border: 1px solid var(--color-bd);
+  border-radius: 7px;
+  font-size:var(--type-control);
+  padding: 8px 12px;
+  min-height: 42px;
+  color: var(--color-fg);
+  min-width: 0;
+  max-width: 100%;
+}
+.research input[type="search"] {
+  flex: 1 1 180px;
+}
+.research button:hover,
+.collect button:hover,
+.research button[aria-pressed="true"] {
+  border-color: var(--color-accent);
+  background: var(--wash, var(--color-bg-subtle));
+}
+.research article {
+  padding: 20px 0;
+  border-top: var(--rule);
+  min-width: 0;
+}
+.cards,
+.split,
+.files {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
+  gap: 22px;
+  margin: 22px 0;
+}
+.split {
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+}
+.split > div,
+.files > section {
+  min-width: 0;
+}
+.research article.piece {
+  padding: 6px 14px;
+  border: 0;
+  border-left: 3px solid;
+  background: var(--color-bg-subtle);
+}
+.research blockquote {
+  white-space: pre-wrap;
+  line-height: 1.7;
+  max-width: 72ch;
+  margin: 12px 0;
+}
+.map svg {
+  width: 100%;
+  max-height: 680px;
+  overflow: visible;
+}
+.map g {
+  cursor: pointer;
+  outline: none;
+}
+.map g:hover circle,
+.map g:focus-visible circle {
+  stroke: var(--color-fg);
+  stroke-width: 4;
+}
+.research .trait {
+  display: grid;
+  width: 100%;
+  grid-template-columns: minmax(94px, 26%) minmax(0, 1fr) 64px;
+  gap: 14px;
+  align-items: center;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-bottom: var(--rule);
+  padding: 12px 6px;
+  border-radius: 0;
+}
+.trait span:last-child {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.trait small {
+  display: block;
+}
+.trait i {
+  display: block;
+  height: 10px;
+  border-radius: 0 3px 3px 0;
+  background: var(--color-accent);
+  margin: 4px 0;
+}
+.trait i + i {
+  background: #3fa785;
+}
+.research .trait[aria-pressed="true"] {
+  background: var(--wash);
+}
+.files {
+  grid-template-columns: minmax(200px, 32%) minmax(0, 1fr);
+}
+.files aside {
+  max-height: 66vh;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.files aside button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  border-bottom: var(--rule);
+  border-radius: 0;
+  background: none;
+  overflow-wrap: anywhere;
+}
+.files aside small {
+  display: block;
+}
+.files pre {
+  font:
+    13px/1.8 ui-monospace,
+    monospace;
+  overflow: auto;
+  white-space: pre;
+  padding: 16px 0;
+  border-block: var(--rule);
+  background: var(--color-bg-subtle);
+  tab-size: 2;
+}
+.files pre span {
+  display: inline-block;
+  color: var(--ink);
+  width: 52px;
+  padding-right: 15px;
+  text-align: right;
+  user-select: none;
+}
+.bars {
+  display: flex;
+  align-items: end;
+  overflow: auto;
+  margin: 25px 0;
+}
+.bars a {
+  display: flex;
+  flex: 1 0 54px;
+  align-items: center;
+  flex-direction: column;
+  gap: 6px;
+  font:var(--type-meta)/1.5 var(--type-ui);font-variant-numeric:tabular-nums;
+}
+.bars i {
+  background: var(--color-accent);
+  width: 75%;
+  border-radius: 4px 4px 0 0;
+}
+.collect {
+  margin: 6px 0;
+  font-size:var(--type-dense);
+  max-width: 100%;
+}
+.collect form {
+  flex-basis: 100%;
+  min-width: 0;
+  max-width: 540px;
+}
+.collect :is(input, textarea) {
+  display: block;
+  width: 100%;
+  margin: 6px 0 12px;
+}
+.collect button {
+  display: inline-flex;
+  gap: 6px;
+  margin-right: 6px;
+}
+@media (max-width: 940px) {
+  .split,
+  .files {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .files aside {
+    max-height: 250px;
+  }
+  .research nav a {
+    font-size:var(--type-dense);
+    padding: 10px 6px;
+  }
+  .map {
+    overflow: auto;
+  }
+  .map svg {
+    min-width: 545px;
+  }
+  .research .trait {
+    gap: 6px;
+    font-size:var(--type-dense);
+  }
+}
+@media print {
+  .research :is(nav, button, form, select),
+  .collect,
+  .research header a {
+    display: none;
+  }
+  .research .cards {
+    display: block;
+  }
+  .research article.piece {
+    break-inside: avoid;
+  }
+  .research {
+    padding: 0;
+  }
+  .bars {
+    overflow: visible;
+  }
+}

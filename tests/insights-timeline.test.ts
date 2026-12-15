@@ -6,10 +6,10 @@ import os from "node:os";
 import path from "node:path";
 import { scoreOutcome } from "../lib/insights/outcome";
 import { toPoints, detectMarkers, metricSeries, markerImpact } from "../lib/insights/timeline";
-import { JUDGE_PROMPT_VERSION } from "../lib/insights/judge";
 import { buildTimeline } from "../lib/insights/collect";
+import { JUDGE_PROMPT_VERSION } from "../lib/insights/judge";
 import type { LiveSession, OutcomeSignals } from "../lib/live";
-import { _setCacheDbForTest, saveJudgment, saveJudgeReceipt } from "../lib/live-cache";
+import { _setCacheDbForTest, saveJudgeReceipt, saveJudgment } from "../lib/live-cache";
 import { makeJudgeSelection } from "../lib/grader/selection";
 import type { StoredJudgment } from "../lib/live-cache";
 
@@ -146,8 +146,9 @@ test("markerImpact compares before/after and flags a model-switch confound", () 
 const POOL_MIX = /outcome medians mix/;
 
 function judgmentsFor(files: string[], score: number): Map<string, StoredJudgment> {
+  const selection = makeJudgeSelection({ source: "codex", model: "gpt-5.6-luna", reasoningEffort: "high", resolution: "job" });
   return new Map(files.map((file) => [file, {
-    file, sessionId: `s${path.basename(file, ".jsonl")}`, mtimeMs: 0, score, reasons: ["judge verdict"], judge: "test/judge", judgedAt: 0, promptVersion: 2,
+    file, sessionId: `s${path.basename(file, ".jsonl")}`, mtimeMs: 0, score, reasons: ["judge verdict"], judge: "test/judge", judgedAt: 0, promptVersion: JUDGE_PROMPT_VERSION, selection,
   }]));
 }
 
@@ -285,11 +286,13 @@ test("buildTimeline preserves mixed judge source/model/prompt receipts and denom
     assert.equal(report.judgeComparability?.denominator, 2);
     assert.equal(report.judgeComparability?.receiptDenominator, 4);
     assert.equal(report.judgeComparability?.staleReceiptCount, 2);
+    assert.equal(report.judgeComparability?.currentMethodCount, 2);
+    assert.equal(report.judgeComparability?.revisionMismatchCount, 0);
     assert.deepEqual(report.judgeSelectionDistribution?.map((group) => [group.source, group.model, group.promptVersion, group.count]), [
       ["claude-code", "sonnet", JUDGE_PROMPT_VERSION - 1, 2],
       ["codex", "gpt-5.6-luna", JUDGE_PROMPT_VERSION, 2],
     ]);
-    assert.match(report.judgeComparability?.warning ?? "", /mixes backend, model, or prompt-version/);
+    assert.match(report.judgeComparability?.warning ?? "", /mixes or omits backend, model, reasoning, or prompt-version/);
     assert.equal(saveJudgeReceipt({ receiptId: "new-history", file: sessions[3].path!, sourceId: null, sessionId: sessions[3].sessionId, revision: "fixture", evidenceDigest: "fixture", evidenceVersion: "evidence-packet.v1", promptVersion: JUDGE_PROMPT_VERSION, outcome: "insufficient_evidence", score: null, confidence: "low", reasons: ["insufficient"], evidenceIds: [], contradictionEvidenceIds: [], judge: "stub", createdAt: 5000 }), true);
     const withHistory = buildTimeline(sessions);
     assert.equal(withHistory.judgeComparability?.receiptDenominator, 5, "one new review must not erase four legacy receipts from counts");

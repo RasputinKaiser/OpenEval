@@ -1,8 +1,5 @@
 "use client";
 
-import { TimelineReviewQueue } from "./TimelineReviewQueue";
-import type { JudgeQueueFilters } from "@/lib/insights/judge-queue";
-import { SessionEvidenceExplorer } from "./SessionEvidenceExplorer";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import clsx from "clsx";
@@ -17,17 +14,14 @@ import { fmtDate, fmtInt, fmtPct as pct, fmtSigned as signed } from "@/lib/forma
 import { CostVsOutcome } from "./CostVsOutcome";
 import type { TimelineReport } from "@/lib/insights/collect";
 import type { MarkerKind, OutcomeSeriesEvidence } from "@/lib/insights/timeline";
-import type { JudgeJobStatus } from "@/lib/insights/judge";
+import type { JudgeJobStatus, JudgeReviewPlan } from "@/lib/insights/judge";
 import { shouldPollJudgeStatus, timelinePollError, timelineRefreshPhase } from "@/lib/timeline-poll-state";
 import { EvidenceComposition } from "./evidence/EvidenceComposition";
 import { EvidenceReview } from "./evidence/EvidenceReview";
 import JudgePicker from "./JudgePicker";
-import { useChartSelection } from "@/lib/use-chart-selection";
-import { selectionParams, chartSelectionHref } from "@/lib/chart-analysis";
-import { parseEvidenceNavigation } from "@/lib/collection/evidence-navigation";
-import { DateRangeControls, SelectionChips } from "./charts/SelectionControls";
-import { TimelineRangeComparison } from "./TimelineRangeComparison";
+import { DEFAULT_JUDGE_INPUT } from "@/lib/model-catalog";
 import type { JudgeSelectionInput } from "@/lib/grader/selection";
+import TimelineCoverage from "./TimelineCoverage";
 
 
 const MARKER_KINDS: MarkerKind[] = ["skill", "mcp", "subagent", "model"];
@@ -87,12 +81,6 @@ type TimelinePayload = TimelineReport & {
 
 export default function TimelineClient({ data: initialData, error }: { data: TimelinePayload; error?: string }) {
   const [data, setData] = useState(initialData);
-  const { selection, setSelection, ready: selectionReady, error: selectionError } = useChartSelection();
-  const selectionKey = selectionParams(selection).toString();
-  const selectionKeyRef = useRef(selectionKey);
-  selectionKeyRef.current = selectionKey;
-  const timelineAbort = useRef<AbortController | null>(null);
-  const requestVersion = useRef(0);
   const [judging, setJudging] = useState(false);
   const [judgeMsg, setJudgeMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | undefined>();
@@ -102,12 +90,43 @@ export default function TimelineClient({ data: initialData, error }: { data: Tim
   const [timelineStale, setTimelineStale] = useState(Boolean(error || initialData.stale || initialData.refreshing || initialData.refreshError));
   const [timelineError, setTimelineError] = useState<string | null>(error ?? initialData.refreshError ?? null);
   const [jobStatusError, setJobStatusError] = useState<string | null>(null);
-  const [judgeSelection, setJudgeSelection] = useState<JudgeSelectionInput>({ source: "codex", model: "gpt-5.6-luna", reasoningEffort: "high" });
+  const [judgeSelection, setJudgeSelection] = useState<JudgeSelectionInput>(DEFAULT_JUDGE_INPUT);
+  const [judgeMenuOpen, setJudgeMenuOpen] = useState(false);
+  const [reviewLimit, setReviewLimit] = useState(10);
+  const [retryBlocked, setRetryBlocked] = useState(false);
+  const [judgePlan, setJudgePlan] = useState<JudgeReviewPlan | null>(null);
+  const [planError, setPlanError] = useState<string | null>(null);
+  const [planLoading, setPlanLoading] = useState(false);
+  const [impactQuery, setImpactQuery] = useState("");
+  const [impactBasis, setImpactBasis] = useState("all");
+  const [impactSort, setImpactSort] = useState("outcome");
   const [judgeReadiness, setJudgeReadiness] = useState<{ readiness: string; detail: string }>({ readiness: "unknown", detail: "Checking judge readiness…" });
   const handleJudgeReadiness = useCallback((next: { readiness: string; detail: string }) => setJudgeReadiness(next), []);
   const [timelineUpdatedAt, setTimelineUpdatedAt] = useState<number | null>(initialData.generatedAtMs ?? null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const judgePopoverRef = useRef<HTMLDetailsElement | null>(null);
+  useEffect(() => {
+    if (!judgeMenuOpen) return;
+    const controller = new AbortController();
+    setPlanLoading(true);
+    setJudgePlan(null);
+    setPlanError(null);
+    const timer = window.setTimeout(async () => {
+      try {
+        const params = new URLSearchParams({ plan: "1", source: judgeSelection.source ?? "", model: judgeSelection.model ?? "", max: String(reviewLimit), retryBlocked: retryBlocked ? "1" : "0" });
+        if (judgeSelection.reasoningEffort) params.set("effort", judgeSelection.reasoningEffort);
+        const response = await fetch(`/api/collection/timeline/judge?${params}`, { signal: controller.signal, cache: "no-store" });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.detail ?? result.error ?? `HTTP ${response.status}`);
+        if (!controller.signal.aborted) setJudgePlan(result);
+      } catch (error) {
+        if (!controller.signal.aborted) setPlanError(timelinePollError(error));
+      } finally {
+        if (!controller.signal.aborted) setPlanLoading(false);
+      }
+    }, 150);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [judgeMenuOpen, judgeSelection.source, judgeSelection.model, judgeSelection.reasoningEffort, reviewLimit, retryBlocked, data]);
   // Click-away dismissal for the judge popover: plain <details> has no outside-click
   // semantics, so a stray click left it hanging over the content. Dismiss on any pointer
   // down outside the element (and its trigger, which lives inside it).
@@ -132,9 +151,8 @@ export default function TimelineClient({ data: initialData, error }: { data: Tim
   const [markerVisibleCount, setMarkerVisibleCount] = useState(TIMELINE_MARKER_WINDOW);
 
   useEffect(() => {
-    const restore = () => { const fromUrl = new URLSearchParams(window.location.search).get("kind"); setKindFilter(isMarkerKind(fromUrl) ? fromUrl : "all"); };
-    restore(); window.addEventListener("popstate", restore);
-    return () => window.removeEventListener("popstate", restore);
+    const fromUrl = new URLSearchParams(window.location.search).get("kind");
+    if (isMarkerKind(fromUrl)) setKindFilter(fromUrl);
   }, []);
 
   const applyKindFilter = useCallback((kind: KindFilter) => {
@@ -142,7 +160,7 @@ export default function TimelineClient({ data: initialData, error }: { data: Tim
     const url = new URL(window.location.href);
     if (kind === "all") url.searchParams.delete("kind");
     else url.searchParams.set("kind", kind);
-    window.history.pushState(null, "", url);
+    window.history.replaceState(null, "", url);
   }, []);
 
   const visibleMarkers = useMemo(
@@ -150,8 +168,13 @@ export default function TimelineClient({ data: initialData, error }: { data: Tim
     [data.markers, kindFilter],
   );
   const visibleImpacts = useMemo(
-    () => (kindFilter === "all" ? data.impacts : data.impacts.filter((im) => im.marker.kind === kindFilter)),
-    [data.impacts, kindFilter],
+    () => data.impacts.filter((im) => (kindFilter === "all" || im.marker.kind === kindFilter)
+      && im.marker.name.toLowerCase().includes(impactQuery.trim().toLowerCase())
+      && (impactBasis === "all" || (impactBasis === "comparable" ? im.outcomeComparable : !im.outcomeComparable)))
+      .sort((a, b) => impactSort === "recent" ? b.marker.firstSeenAt - a.marker.firstSeenAt
+        : impactSort === "coverage" ? Math.min(b.outcomeNBefore, b.outcomeNAfter) - Math.min(a.outcomeNBefore, a.outcomeNAfter)
+        : Number(b.outcomeComparable) - Number(a.outcomeComparable) || b.deltas.outcome - a.deltas.outcome),
+    [data.impacts, kindFilter, impactQuery, impactBasis, impactSort],
   );
   const renderedImpacts = useMemo(
     () => visibleImpacts.slice(0, impactVisibleCount),
@@ -180,22 +203,16 @@ export default function TimelineClient({ data: initialData, error }: { data: Tim
   useEffect(() => {
     setImpactVisibleCount(TIMELINE_IMPACT_WINDOW);
     setMarkerVisibleCount(TIMELINE_MARKER_WINDOW);
-  }, [kindFilter]);
+  }, [kindFilter, impactQuery, impactBasis, impactSort]);
 
   const sections = useMemo(() => [
     { id: "overview", label: "Start here", description: "Check the corpus, signal coverage, and provenance." },
     { id: "outcome", label: "Outcome trend", description: "Read the trend and its limits." },
-    { id: "evidence", label: "Session evidence", description: "Inspect task episodes, receipts, and review history." },
     { id: "impact", label: "Compare before/after", description: "Compare before/after windows around adoption." },
     ...((data.changePoints ?? []).length > 0 ? [{ id: "shifts", label: "Explain shifts", description: "See population shifts without claiming a cause." }] : []),
     { id: "adoptions", label: "Adoption history", description: "See when skills, plugins, models, and subagents first appeared." },
   ], [data.changePoints]);
   const { activeSection, selectSection, isVisible } = useProgressiveSection(sections, "all");
-  useEffect(() => {
-    const url = new URL(window.location.href);
-    const navigation = parseEvidenceNavigation(url.searchParams);
-    if (navigation.sourceId && navigation.sessionId && !url.searchParams.get("section") && !url.hash) selectSection("evidence");
-  }, [selectSection]);
 
   const trend = data.overall.trend;
   const firstHalfN = data.overall.firstHalfN ?? Math.floor(data.signalSessions / 2);
@@ -203,14 +220,15 @@ export default function TimelineClient({ data: initialData, error }: { data: Tim
   const trendComparable = data.overall.comparable ?? (firstHalfN > 0 && secondHalfN > 0);
   const TrendIcon = !trendComparable ? Activity : trend >= 0 ? TrendingUp : TrendingDown;
 
-  const refreshData = useCallback(async (forceRefresh = true): Promise<boolean> => {
+  const refreshController=useRef<AbortController | null>(null);
+  useEffect(()=>()=>{refreshController.current?.abort();refreshInFlightRef.current=null;},[]);
+  const refreshData = useCallback(async (forceRefresh=true): Promise<boolean> => {
     if (refreshInFlightRef.current) return refreshInFlightRef.current;
-    const version = ++requestVersion.current;
-    timelineAbort.current?.abort();
-    const controller = new AbortController();
-    timelineAbort.current = controller;
-    const key = selectionKeyRef.current;
 
+    const controller=new AbortController();
+    refreshController.current=controller;
+    const key=new URLSearchParams(window.location.search);
+    key.delete("fresh");
     const request = (async (): Promise<boolean> => {
       setTimelineLoading(true);
       setTimelineError(null);
@@ -218,10 +236,10 @@ export default function TimelineClient({ data: initialData, error }: { data: Tim
         // The route deliberately permits private browser caching for ordinary
         // navigation. An explicit refresh must bypass that cache or a stale
         // response can be replayed for 30 seconds and keep the UI amber.
-        const fresh = await fetch(`/api/collection/timeline?${forceRefresh ? "fresh=1&" : ""}${key}`, { cache: "no-store", signal: controller.signal });
+        const fresh = !forceRefresh ? await fetch("/api/history/observation?view=timeline",{cache:"no-store",signal:controller.signal}) : await fetch(`/api/collection/timeline?${forceRefresh ? "fresh=1&" : ""}${key}`, { cache: "no-store", signal: controller.signal });
         if (!fresh.ok) throw new Error(`HTTP ${fresh.status}`);
         const next = (await fresh.json()) as TimelinePayload;
-        if (version !== requestVersion.current || key !== selectionKeyRef.current) return false;
+        if(controller.signal.aborted)return false;
         setData(next);
         setTimelineLoaded(true);
         setTimelineStale(Boolean(next.stale || next.refreshing || next.refreshError));
@@ -229,12 +247,12 @@ export default function TimelineClient({ data: initialData, error }: { data: Tim
         setTimelineUpdatedAt(next.generatedAtMs ?? Date.now());
         return true;
       } catch (e) {
-        if (controller.signal.aborted || version !== requestVersion.current) return false;
+        if(controller.signal.aborted)return false;
         setTimelineError(timelinePollError(e));
         setTimelineStale(true);
         return false;
       } finally {
-        if (version === requestVersion.current) setTimelineLoading(false);
+        if(!controller.signal.aborted)setTimelineLoading(false);
       }
     })();
     refreshInFlightRef.current = request;
@@ -245,21 +263,13 @@ export default function TimelineClient({ data: initialData, error }: { data: Tim
     }
   }, []);
 
-  useEffect(() => {
-    if (!selectionReady || selectionError) return;
-    timelineAbort.current?.abort();
-    refreshInFlightRef.current = null;
-    void refreshData(false);
-    return () => { timelineAbort.current?.abort(); requestVersion.current += 1; };
-  }, [selectionKey, selectionReady, selectionError, refreshData]);
-
   // A stale-while-revalidate response deliberately returns the last-good
   // report before the collection refresh finishes. Follow it once the shared
   // background refresh has had time to settle so the UI does not remain
   // permanently amber until the user presses Retry a second time.
   useEffect(() => {
     if (!timelineStale || timelineLoading || timelineError) return;
-    const timer = window.setTimeout(() => { void refreshData(); }, 2_000);
+    const timer = window.setTimeout(() => { void refreshData(false); }, 350);
     return () => window.clearTimeout(timer);
   }, [timelineStale, timelineLoading, timelineError, refreshData]);
 
@@ -328,31 +338,49 @@ export default function TimelineClient({ data: initialData, error }: { data: Tim
     if (refreshed && !wasRunning) setJobStatusError(null);
   }, [job?.running, loadJobStatus, refreshData, startPolling]);
 
-  async function refineWithJudge(filters: JudgeQueueFilters) {
+  async function judgeAllWindows() {
     setJudging(true);
     setJudgeMsg(null);
     try {
       const res = await fetch("/api/collection/timeline/judge", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ all: true, max: filters.limit ?? 10, selection: judgeSelection, filters }),
+        body: JSON.stringify({ all: true, selection: judgeSelection, retryBlocked }),
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const r = await res.json();
-      if (r.mode === "all") {
-        setJob(r.status); setJobStatusError(null); setTimelineStale(Boolean(r.status.running));
-        if (r.started && shouldPollJudgeStatus(r.status)) startPolling();
-        setJudgeMsg(r.started ? `Queued ${r.status.total} sessions for serial background review. You can leave this page.` : "No eligible sessions remain in this review selection.");
-        if (!r.status.running) await refreshData();
-        return;
-      }
+      if (!res.ok) throw new Error(r.detail ?? r.error ?? `HTTP ${res.status}`);
+      setJob(r.status);
+      setJobStatusError(null);
+      setTimelineStale(Boolean(r.status.running));
+      if (r.started && shouldPollJudgeStatus(r.status)) startPolling();
+      else if (!r.status.running) setJudgeMsg("No eligible sessions in adoption windows for this method. Check the review preview for blocked or unavailable transcripts.");
+      if (judgePopoverRef.current) judgePopoverRef.current.open = false;
+      setErr(undefined);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setJudging(false);
+    }
+  }
+
+  async function refineWithJudge() {
+    setJudging(true);
+    setJudgeMsg(null);
+    try {
+      const res = await fetch("/api/collection/timeline/judge", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ max: reviewLimit, selection: judgeSelection, retryBlocked }),
+      });
+      const r = await res.json();
+      if (!res.ok) throw new Error(r.detail ?? r.error ?? `HTTP ${res.status}`);
       setJudgeMsg(
         r.judged > 0
-          ? `Reviewed ${r.judged}/${r.sampled} sessions via ${r.judge}${r.failed ? ` (${r.failed} failed)` : ""}.`
+          ? `Judged ${r.judged}/${r.sampled} sessions via ${r.judge}${r.failed ? ` (${r.failed} failed)` : ""}.`
           : r.sampled === 0
-            ? "No eligible sessions remain in this review selection."
+            ? "No eligible sessions for this method. Check the preview for blocked or unavailable transcripts."
             : r.lastError && /usage limit/i.test(r.lastError)
-              ? `Judge backend is out of plan budget — ${r.lastError.match(/try again at ([^)]+)\.?$/i)?.[1] ? `resets ${r.lastError.match(/try again at ([^)]+)\.?$/i)![1]}` : "try again later"}. Historical receipts remain available; stale results do not become current scores.`
+              ? `Judge backend is out of plan budget — ${r.lastError.match(/try again at ([^)]+)\.?$/i)?.[1] ? `resets ${r.lastError.match(/try again at ([^)]+)\.?$/i)![1]}` : "try again later"}. Older receipts remain stored and excluded from current scores.`
               : `No verdicts returned (${r.failed} failed via ${r.judge}).${r.lastError ? ` Last error: ${r.lastError}` : ""}`,
       );
       const refreshed = await refreshData();
@@ -400,29 +428,15 @@ export default function TimelineClient({ data: initialData, error }: { data: Tim
     ? data.judgeSelectionDistribution.reduce((total, group) => total + group.count, 0)
     : data.judgedSessions ?? 0;
   const reviewScoreCount = data.judgeComparability?.denominator ?? data.judgedSessions ?? 0;
-  const reviewMethodCopy = data.judgeComparability?.mixed
-    ? "Saved review records use more than one source or model. Receipts remain intact, but the comparable score uses only the shared denominator."
-    : "Saved review records share one source, model, and prompt version. Receipt count and comparable score count are intentionally different.";
+  const reviewMethodCopy = "Comparisons require the same source, model, effort, prompt contract and transcript revision. Current scores and saved receipts have separate denominators.";
 
   return (
-    <div className="min-w-0 p-4 md:p-6 w-full">
+    <div className="timeline-wrapper min-w-0 p-4 md:p-6 max-w-6xl mx-auto">
       <Link href="/collection" className="inline-flex items-center gap-1 text-xs text-fg-muted hover:text-fg mb-2"><ArrowLeft className="size-3.5" /> Collection</Link>
-      <section className="analysis-chart mb-4" aria-label="Timeline dataset selection">
-        <p className="text-xs text-fg-muted mb-3">Dates and evidence filters apply to every Timeline panel below. Adoption comparisons are recalculated within this selection. Chart zoom is inspection; use Explore visible sessions to apply its range.</p>
-        <DateRangeControls selection={selection} onChange={setSelection} />
-        <div className="flex flex-wrap gap-3 my-3">
-          <label className="text-xs text-fg-muted">Outcome evidence <select className="analysis-input" value={selection.outcome ?? ""} onChange={(e) => setSelection({ ...selection, outcome: (e.target.value || undefined) as "judged" | "heuristic" | undefined })}><option value="">All evidence</option><option value="judged">Judged</option><option value="heuristic">Heuristic</option></select></label>
-          <label className="text-xs text-fg-muted">Cost evidence <select className="analysis-input" value={selection.costSource ?? ""} onChange={(e) => setSelection({ ...selection, costSource: (e.target.value || undefined) as "measured" | "inferred" | undefined })}><option value="">All evidence</option><option value="measured">Measured</option><option value="inferred">Inferred</option></select></label>
-          {!selection.outcome && <Link className="analysis-control" href={chartSelectionHref("/collection", selection)}>Explore matching Collection sessions</Link>}
-        </div>
-        <SelectionChips selection={selection} onChange={setSelection} />
-        {selectionError && <p role="alert" className="text-xs text-err">{selectionError} <button className="analysis-control" onClick={() => setSelection({})}>Reset invalid selection</button></p>}
-        {timelineLoading && <p role="status" className="mt-2 text-xs text-fg-muted">Updating selected dataset; the previous report remains visible until the response arrives.</p>}
-      </section>
       <PageHeader
         icon={Activity}
         title={<>Timeline &amp; comparisons</>}
-        subtitle="Compare session outcomes before and after adoption. Changes describe the observed sessions; they do not establish cause."
+        subtitle="See what changed around adoption. These are descriptive windows, not causal proof."
         actions={
           <div className="flex flex-wrap items-center gap-2" aria-label="Timeline actions">
             <button
@@ -434,7 +448,7 @@ export default function TimelineClient({ data: initialData, error }: { data: Tim
             >
               <RefreshCw className={clsx("size-3.5", timelineLoading && "animate-spin")} /> {timelineLoading ? "Refreshing…" : "Refresh"}
             </button>
-            <details ref={judgePopoverRef} className="relative" onKeyDown={(e) => { if (e.key === "Escape") e.currentTarget.open = false; }}>
+            <details ref={judgePopoverRef} className="relative" onToggle={(e) => setJudgeMenuOpen(e.currentTarget.open)} onKeyDown={(e) => { if (e.key === "Escape") e.currentTarget.open = false; }}>
             <summary className="inline-flex min-h-10 cursor-pointer list-none items-center gap-1.5 rounded-md border border-bd px-2.5 py-2 text-sm text-fg-muted hover:bg-bg-elev hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent [&::-webkit-details-marker]:hidden">
                 <Gavel className="size-3.5" /> Add outcome evidence <ChevronDown className="size-3.5" />
               </summary>
@@ -442,16 +456,74 @@ export default function TimelineClient({ data: initialData, error }: { data: Tim
                 <p className="px-1 py-1 text-[11px] leading-snug text-fg-dim">Add model-reviewed outcome labels around adoption. They show association, not cause.</p>
                 <div className="my-3 rounded-lg border border-bd-subtle bg-bg/40 px-3 py-3">
                   <div className="mb-3 text-[10px] font-medium uppercase tracking-[0.12em] text-fg-muted">Review method</div>
+                  <p className="mb-3 text-xs text-fg-muted"><strong>Comparable scores</strong> · Comparisons require the same source, model, effort, prompt contract and transcript revision. Current scores and saved receipts have separate denominators.</p>
                   <JudgePicker value={judgeSelection} onChange={(next) => { setJudgeSelection(next); setJudgeReadiness({ readiness: "unknown", detail: "Checking judge readiness…" }); }} onReadinessChange={handleJudgeReadiness} idPrefix="timeline-judge" />
                 </div>
-                <TimelineReviewQueue selection={selection} method={judgeSelection} disabled={judging || !!job?.running || judgeReadiness.readiness !== "ready"} running={judging} onRun={refineWithJudge} />
+                <div className="timeline-review-preview" aria-live="polite" aria-busy={planLoading}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-sm font-semibold text-fg">Review preview</h3>
+                    <label className="flex items-center gap-2 text-xs text-fg-muted">Sample size
+                      <select aria-label="Review sample size" value={reviewLimit} onChange={(e) => setReviewLimit(Number(e.target.value))} className="min-h-10 rounded-md border border-bd bg-bg px-2 text-sm text-fg">
+                        {[5, 10, 25, 50].map((n) => <option key={n} value={n}>{n}</option>)}
+                      </select>
+                    </label>
+                  </div>
+                  {planLoading && <p className="mt-2 text-xs text-fg-muted">Checking eligible transcripts…</p>}
+                  {planError && <p className="mt-2 text-xs text-warn">Preview unavailable: {planError}. Reopen this menu to retry.</p>}
+                  {judgePlan && <>
+                    {!!judgePlan.sample?.length&&<details className="mb-3 text-sm">
+                      <summary className="analysis-control cursor-pointer">Preview {judgePlan.sample.length} proposed reviews</summary>
+                      <p className="my-2 text-xs text-fg-muted">Sample preview only. A new scan or review can change eligibility before launch.</p>
+                      <ol className="divide-y divide-bd max-h-72 overflow-auto">{judgePlan.sample.map((row,i)=>
+                        <li key={i} className="flex items-center flex-wrap gap-2 py-2">
+                          <span className="text-fg-muted">{fmtDate(row.at)} · {row.source} · {row.model||"Unknown model"}</span>
+                          <span>{row.reason}</span>
+                          {row.href&&<Link prefetch={false} className="text-accent-soft ml-auto" href={row.href}>Read session ↗</Link>}
+                        </li>)}</ol>
+                    </details>}
+                    <dl className="mt-3 grid grid-cols-3 gap-3 text-xs">
+                      <div><dt className="text-fg-muted">Current for method</dt><dd className="mt-1 mono text-base text-fg">{fmtInt(judgePlan.current)}</dd></div>
+                      <div><dt className="text-fg-muted">Eligible to review</dt><dd className="mt-1 mono text-base text-fg">{fmtInt(judgePlan.pending)}</dd></div>
+                      <div><dt className="text-fg-muted">Blocked / unavailable</dt><dd className="mt-1 mono text-base text-warn">{fmtInt(judgePlan.blocked + judgePlan.permanent)}</dd></div>
+                    </dl>
+                    <p className="mt-3 text-xs leading-relaxed text-fg-muted">Prompt v{judgePlan.promptVersion} · {judgePlan.stalePrompt} older receipts · {judgePlan.changedTranscript} changed transcripts · {judgePlan.otherMethod} from another method. Each review invokes the selected judge.</p>
+                    {(judgePlan.insufficient ?? 0) > 0 && <p className="mt-2 text-xs text-fg-muted">{judgePlan.insufficient} reviewed with insufficient outcome evidence. These reviews have no numeric score and will become eligible again if their transcripts change.</p>}
+                    {judgePlan.corpusGeneratedAt && <p className="mt-2 text-xs text-fg-muted">Corpus scanned {new Date(judgePlan.corpusGeneratedAt).toLocaleTimeString()}{judgePlan.corpusStale ? " · refresh the report to include new sessions" : ""}. Eligibility checks use current receipts and transcript revisions.</p>}
+                    {judgePlan.failureReasons.length > 0 && <p className="mt-2 text-xs text-fg-muted">Recorded issues: {judgePlan.failureReasons.map((group) => `${group.reason} (${group.count})`).join(" · ")}</p>}
+                  </>}
+                  <label className="mt-2 flex min-h-11 cursor-pointer items-center gap-2 text-xs text-fg-muted">
+                    <input type="checkbox" checked={retryBlocked} onChange={(e) => setRetryBlocked(e.target.checked)} className="accent-[var(--color-accent)]" /> Retry blocked attempts with this method
+                  </label>
+                  <p className="text-xs leading-relaxed text-fg-muted">Unavailable transcripts remain excluded. Older receipts are replaced only after a successful review.</p>
+                  {judgePlan?.resume && <p className="mt-2 text-xs text-warn">Resume keeps the interrupted job’s method: {judgePlan.resume.method}. A sample uses your selected method.</p>}
+                </div>
+                <button
+                  type="button"
+                  onClick={refineWithJudge}
+                  disabled={judging || !!job?.running || judgeReadiness.readiness !== "ready" || planLoading || !judgePlan?.sampleSize}
+                  title="Review eligible sessions around adoption, then a spread across history."
+                  className="mt-1 flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm text-fg-muted hover:bg-bg-elev hover:text-fg transition-colors disabled:opacity-50"
+                >
+                  <Gavel className={clsx("size-3.5", judging && "animate-pulse")} />
+                  <span><span className="block">{judging ? "Reviewing…" : "Review a sample"}</span><span className="block text-xs text-fg-muted">{judgePlan?.sampleSize ?? reviewLimit} eligible sessions · adoption windows, then history</span></span>
+                </button>
+                <button
+                  type="button"
+                  onClick={judgeAllWindows}
+                  disabled={judging || !!job?.running || judgeReadiness.readiness !== "ready" || planLoading || !(judgePlan?.resume?.queue ?? judgePlan?.windowQueue)}
+                  title="Judge every unjudged session in the adoption windows."
+                  className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm text-fg-muted hover:bg-bg-elev hover:text-fg transition-colors disabled:opacity-50"
+                >
+                  <Scale className={clsx("size-3.5", job?.running && "animate-pulse")} />
+                  <span><span className="block">{job?.running ? "Reviewing windows…" : judgePlan?.resume ? "Resume interrupted review" : "Review adoption windows"}</span><span className="block text-xs text-fg-muted">Up to {judgePlan?.resume?.queue ?? judgePlan?.windowQueue ?? 500} sessions · background job{judgePlan && (judgePlan.resume?.remaining ?? Math.max(0, judgePlan.windowEligible - judgePlan.cap)) > 0 ? ` · ${judgePlan.resume?.remaining ?? judgePlan.windowEligible - judgePlan.cap} remain for a later pass` : ""}</span></span>
+                </button>
               </div>
             </details>
           </div>
         }
       />
 
-      <div className="lg:hidden">
+      <div className="timeline-narrow lg:hidden">
         <ProgressiveSectionNav
           sections={sections}
           activeSection={activeSection}
@@ -460,7 +532,7 @@ export default function TimelineClient({ data: initialData, error }: { data: Tim
         />
       </div>
 
-      <div className="lg:grid lg:grid-cols-[minmax(11rem,13rem)_minmax(0,1fr)] lg:items-start lg:gap-6">
+      <div className="timeline-wide lg:grid lg:grid-cols-[minmax(11rem,13rem)_minmax(0,1fr)] lg:items-start lg:gap-6">
         <aside className="hidden lg:sticky lg:top-4 lg:block lg:self-start" aria-label="Timeline evidence rail">
           <nav className="rounded-lg border border-bd bg-bg-subtle p-2" aria-label="Timeline evidence navigation">
             <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-fg-muted">Evidence room</div>
@@ -504,7 +576,7 @@ export default function TimelineClient({ data: initialData, error }: { data: Tim
             <div className="mt-3 border-t border-bd-subtle px-2 pt-3" aria-label="Score and receipt counts">
               <div className="text-[9px] font-medium uppercase tracking-[0.12em] text-fg-muted">Outcome source</div>
               <div className="mt-1 mono text-sm font-semibold tabular-nums text-fg">{fmtInt(seriesN)}/{fmtInt(seriesDenominator)}</div>
-              <div className="text-[10px] leading-snug text-fg-dim">top-level sessions with signal</div>
+              <div className="text-[10px] leading-snug text-fg-dim">top-level sessions in plotted pool</div>
               <div className="mt-2 text-[9px] font-medium uppercase tracking-[0.12em] text-fg-muted">Judge receipts</div>
               <div className="mt-1 mono text-sm font-semibold tabular-nums text-fg">{fmtInt(retainedJudgeReceiptCount)}</div>
               <div className="text-[10px] leading-snug text-fg-dim">saved review records</div>
@@ -531,7 +603,8 @@ export default function TimelineClient({ data: initialData, error }: { data: Tim
         {timelinePhase === "loading" && <Loader2 className="size-4 shrink-0 animate-spin" />}
         {(timelinePhase === "stale" || timelinePhase === "error") && <AlertTriangle className="size-4 shrink-0" />}
         <span className="min-w-0 flex-1">
-          {timelinePhase === "fresh" && <>Updated {timelineUpdatedAt ? new Date(timelineUpdatedAt).toLocaleTimeString() : "from the server"}</>}
+          {timelinePhase !== "fresh" && timelineUpdatedAt && <time className="mr-2 tabular-nums" dateTime={new Date(timelineUpdatedAt).toISOString()}>Saved {new Date(timelineUpdatedAt).toISOString().slice(0,16).replace("T"," ")} UTC</time>}
+          {timelinePhase === "fresh" && <>Updated {timelineUpdatedAt ? new Date(timelineUpdatedAt).toISOString().slice(11,19)+" UTC" : "from the server"}</>}
           {timelinePhase === "loading" && <>Refreshing timeline… The current report stays visible.</>}
           {timelinePhase === "stale" && <>Timeline evidence may be stale while judge-window results finish. The current report remains visible.</>}
           {timelinePhase === "error" && <><span className="font-medium">{timelineError ? "Timeline evidence refresh failed." : "Judge-window status unavailable."}</span> <span className="text-fg-muted">{timelineStatusError ?? "The current report may be stale."}</span></>}
@@ -551,8 +624,7 @@ export default function TimelineClient({ data: initialData, error }: { data: Tim
       {isVisible("overview") && <section id="overview" aria-label="Timeline evidence overview" className={clsx("scroll-mt-16 mb-6", sectionVisibilityClass(true))}>
         <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
           <div>
-            <div className="text-[10px] uppercase tracking-[0.16em] text-accent-soft">Decision snapshot</div>
-            <h2 className="mt-1 text-base font-semibold tracking-tight">Evidence at a glance</h2>
+            <h2 className="text-base font-semibold tracking-tight">Evidence at a glance</h2>
             <p className="mt-1 max-w-2xl text-xs leading-relaxed text-fg-muted">Adoption, outcome, and judge evidence stay separate so a promising change is not mistaken for a causal result.</p>
           </div>
           <div className="text-right text-[10px] text-fg-dim">
@@ -574,7 +646,10 @@ export default function TimelineClient({ data: initialData, error }: { data: Tim
               It is a trailing median from {seriesBasisCopy}, using {seriesN}/{seriesDenominator} top-level sessions ({pct(seriesCoverage)}). The two halves are {trendComparable ? "comparable" : "not comparable"}. {retainedJudgeReceiptCount} judge receipts are retained separately, and missing-signal sessions are not counted as zero. {data.outcomeSeries.length} points are plotted after downsampling.
             </div>
           </details>
-          <OutcomeChart onExploreRange={(fromMs, toMs) => setSelection({ ...selection, fromMs, toMs })} series={data.outcomeSeries} markers={visibleMarkers} changePoints={data.changePoints ?? []} evidence={seriesEvidence} />
+          <OutcomeChart series={data.outcomeSeries} markers={visibleMarkers} changePoints={data.changePoints ?? []} evidence={seriesEvidence} />
+          {seriesEvidence.method && <p className="mt-3 text-xs text-fg-muted">Plotted review method: <span className="text-fg">{seriesEvidence.method.source} / {seriesEvidence.method.model}</span>{seriesEvidence.method.reasoningEffort ? ` · ${seriesEvidence.method.reasoningEffort}` : ""} · prompt v{seriesEvidence.method.promptVersion}. {seriesEvidence.excludedMixedJudgeCount ?? 0} reviews from other or unidentified methods excluded from this series.</p>}
+          <p className="mt-2 text-xs leading-relaxed text-fg-muted">{seriesEvidence.provenance === "judged" ? "Review scale: 0 = unresolved at the end, 0.5 = demonstrably partial, 1 = evidenced completion. Insufficient evidence receives no numeric verdict." : seriesEvidence.provenance === "heuristic" ? "Rule-based scale: higher values indicate more favorable transcript signals, such as approval and recovery. These proxy scores do not measure a probability of success." : seriesEvidence.provenance === "mixed" ? "This view includes different scoring methods. Read the evidence sources separately; a pooled outcome change is withheld." : "No usable outcome evidence is available for this series."}</p>
+          <TimelineCoverage months={data.coverageByMonth ?? []} />
         </div>
 
         {/* Metric rail: four slim segments, one strip — numbers support the chart, not compete. */}
@@ -740,16 +815,18 @@ export default function TimelineClient({ data: initialData, error }: { data: Tim
             <div className="timeline-review-status__stats" aria-label="Review evidence counts">
               <span className="timeline-review-stat"><span>Saved receipts</span><strong>{retainedJudgeReceiptCount}</strong></span>
               <span className="timeline-review-stat"><span>Comparable scores</span><strong>{reviewScoreCount}</strong></span>
+              {(data.judgeComparability?.revisionMismatchCount ?? 0) > 0 && <span className="timeline-review-stat" title="The saved revision cannot be matched to current evidence: the transcript may have changed, be unavailable, or lack saved revision metadata."><span>Revision not current</span><strong className="text-warn">{data.judgeComparability?.revisionMismatchCount}</strong></span>}
+              {(data.judgeComparability?.insufficientEvidenceCount ?? 0) > 0 && <span className="timeline-review-stat"><span>Reviewed · insufficient evidence</span><strong>{data.judgeComparability?.insufficientEvidenceCount}</strong></span>}
               {(data.judgeComparability?.staleReceiptCount ?? 0) > 0 && (
-                <span className="timeline-review-stat" title="Receipts whose prompt, packet version, or source revision is stale. They stay in history; use the changed-evidence review queue to inspect eligible sessions.">
-                  <span>Stale / historical</span>
+                <span className="timeline-review-stat" title="Receipts saved under an older prompt version. They stay on disk but cannot be compared with current scores; the next review pass re-judges them.">
+                  <span>Needs re-review</span>
                   <strong className="text-warn">{data.judgeComparability!.staleReceiptCount}</strong>
                 </span>
               )}
             </div>
             {(data.judgeComparability?.staleReceiptCount ?? 0) > 0 && (
               <p className="timeline-review-status__copy mt-1 text-[11px] text-fg-dim">
-                {data.judgeComparability!.staleReceiptCount} receipt{(data.judgeComparability!.staleReceiptCount) === 1 ? " has" : "s have"} an older review contract or changed source revision — retained in history and excluded from current comparable scores.
+                {data.judgeComparability!.staleReceiptCount} receipt{(data.judgeComparability!.staleReceiptCount) === 1 ? " was" : "s were"} saved under an older prompt contract — excluded from judged provenance and comparable scores until re-reviewed.
               </p>
             )}
           </div>
@@ -760,7 +837,7 @@ export default function TimelineClient({ data: initialData, error }: { data: Tim
                 const sourceLabel = group.source === "unknown" ? "Source unavailable" : group.source;
                 const modelLabel = group.model === "unknown" ? "Model unavailable" : group.model;
                 return (
-                  <span key={`${group.source}-${group.model}-${group.promptVersion}`} className="timeline-review-method">
+                  <span key={`${group.source}-${group.model}-${group.reasoningEffort}-${group.promptVersion}`} className="timeline-review-method">
                     <span className="timeline-review-method__identity">{sourceLabel} · {modelLabel}</span>
                     <span className="timeline-review-method__meta">{group.reasoningEffort ? `${group.reasoningEffort} · ` : ""}prompt v{group.promptVersion ?? "?"} · {group.count} receipt{group.count === 1 ? "" : "s"}</span>
                   </span>
@@ -780,8 +857,8 @@ export default function TimelineClient({ data: initialData, error }: { data: Tim
               <div className="timeline-job-receipt__eyebrow">{job.running ? "Background review in progress" : job.state === "interrupted" ? "Background review interrupted" : "Background review finished"}</div>
               <div className="timeline-job-receipt__message">
                 {job.running
-                  ? <>Judging marker windows: <span className="mono tabular-nums text-fg">{job.done}/{job.total}</span>{job.failed > 0 && <span className="text-warn"> ({job.failed} failed)</span>} via {job.selection?.judgeName ?? job.judge} — safe to leave this page.</>
-                  : <>{job.state === "interrupted" ? <>Background judging interrupted: {job.judged}/{job.total} judged so far</> : <>Background judging finished: {job.judged}/{job.total} judged</>}{job.failed > 0 && <span className="text-warn"> ({job.failed} failed{job.lastError ? ` — ${job.lastError}` : ""})</span>} via {job.selection?.judgeName ?? job.judge}.</>}
+                  ? <>Reviewing sessions: <span className="mono tabular-nums text-fg">{job.done}/{job.total} processed</span>{job.failed > 0 && <span className="text-warn"> ({job.failed} unavailable or blocked)</span>} via {job.selection?.judgeName ?? job.judge} — safe to leave this page.</>
+                  : <>Background review {job.state === "interrupted" ? "interrupted" : "finished"}: {job.done}/{job.total} processed · {job.judged} reviewed{job.failed > 0 && <span className="text-warn"> · {job.failed} unavailable or blocked{job.lastError ? ` — ${job.lastError}` : ""}</span>} via {job.selection?.judgeName ?? job.judge}.</>}
               </div>
             </div>
             <span className={clsx("timeline-job-receipt__state", job.running && "timeline-job-receipt__state--live", !job.running && job.state === "interrupted" && "timeline-job-receipt__state--warn")}>{job.running ? "running" : job.state}</span>
@@ -790,7 +867,7 @@ export default function TimelineClient({ data: initialData, error }: { data: Tim
             <summary className="flex cursor-pointer select-none items-center gap-2 [&::-webkit-details-marker]:hidden">
               <div className="timeline-job-receipt__details-heading">
                 <div className="timeline-job-receipt__details-title">Durable job receipt</div>
-                <div className="timeline-job-receipt__details-caption">Persisted run metadata — {job.running ? "open while running" : "collapsed"}</div>
+                <div className="timeline-job-receipt__details-caption">Persisted judge selection, timing, and counts</div>
               </div>
               <ChevronDown className="ml-auto size-3.5 shrink-0 text-fg-dim transition-transform duration-200 group-open:rotate-180" aria-hidden />
             </summary>
@@ -802,7 +879,7 @@ export default function TimelineClient({ data: initialData, error }: { data: Tim
               <div><dt className="text-fg-dim">Started</dt><dd className="mono text-fg-muted">{new Date(job.startedAt).toLocaleString()}</dd></div>
               <div><dt className="text-fg-dim">Finished</dt><dd className="mono text-fg-muted">{job.finishedAt ? new Date(job.finishedAt).toLocaleString() : "in progress"}</dd></div>
               <div><dt className="text-fg-dim">Lease</dt><dd className="mono text-fg-muted">{job.running ? (job.leaseExpiresAt ? `until ${new Date(job.leaseExpiresAt).toLocaleTimeString()}` : "active") : "released"}</dd></div>
-              <div><dt className="text-fg-dim">Counts</dt><dd className="mono tabular-nums text-fg-muted">{job.judged} judged · {job.failed} failed</dd></div>
+              <div><dt className="text-fg-dim">Counts</dt><dd className="mono tabular-nums text-fg-muted">{job.judged} reviewed · {job.failed} unavailable or blocked</dd></div>
             </dl>
             {job.lastError && (
               <div className="timeline-job-receipt__recovery text-warn">
@@ -812,7 +889,7 @@ export default function TimelineClient({ data: initialData, error }: { data: Tim
             )}
           </details>
           {job.running && job.total > 0 && (
-            <div className="mt-2 h-[5px] rounded-full bg-bg-elev overflow-hidden" role="progressbar" aria-label="Judge-window progress" aria-valuemin={0} aria-valuemax={job.total} aria-valuenow={job.done} aria-valuetext={`${job.done} of ${job.total} sessions judged`}>
+            <div className="mt-2 h-[5px] rounded-full bg-bg-elev overflow-hidden" role="progressbar" aria-label="Judge-window progress" aria-valuemin={0} aria-valuemax={job.total} aria-valuenow={job.done} aria-valuetext={`${job.done} of ${job.total} attempts completed; ${job.judged} verdicts, ${job.failed} without a verdict`}>
               <div
                 className="h-full rounded-full transition-[width] duration-500"
                 style={{ width: `${Math.min(100, (job.done / job.total) * 100)}%`, background: "var(--color-accent)" }}
@@ -829,10 +906,19 @@ export default function TimelineClient({ data: initialData, error }: { data: Tim
           desc="Before/after windows around first use. Correlation only; caveats stay visible."
           right={`${renderedImpacts.length}/${visibleImpacts.length} rows${kindFilter === "all" ? "" : ` · ${data.impacts.length} total`}`}
         />
+        <div className="mb-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto]" aria-label="Comparison controls">
+          <input type="search" aria-label="Search adoption comparisons" placeholder="Find a skill or plugin…" value={impactQuery} onChange={(e) => setImpactQuery(e.target.value)} className="min-h-11 min-w-0 rounded-md border border-bd bg-bg-subtle px-3 text-sm text-fg placeholder:text-fg-muted focus-visible:ring-2 focus-visible:ring-accent" />
+          <select aria-label="Comparison evidence filter" value={impactBasis} onChange={(e) => setImpactBasis(e.target.value)} className="min-h-11 rounded-md border border-bd bg-bg-subtle px-3 text-sm text-fg">
+            <option value="all">All evidence</option><option value="comparable">Comparable outcomes</option><option value="needs">Needs outcome evidence</option>
+          </select>
+          <select aria-label="Sort adoption comparisons" value={impactSort} onChange={(e) => setImpactSort(e.target.value)} className="min-h-11 rounded-md border border-bd bg-bg-subtle px-3 text-sm text-fg">
+            <option value="outcome">Outcome change</option><option value="recent">Newest adoption</option><option value="coverage">Most evidence</option>
+          </select>
+        </div>
         <div className="card mb-3 min-w-0 p-4">
           <div className="mb-3 flex items-baseline justify-between gap-3">
             <h3 className="text-xs font-semibold">Outcome delta per adoption</h3>
-            <span className="text-[10px] text-fg-dim">after-window median − before-window median · comparable rows</span>
+            <span className="text-xs text-fg-muted">after − before median · up to 12 largest absolute changes</span>
           </div>
           <DivergingDeltaChart
             items={visibleImpacts.map((im) => ({
@@ -876,7 +962,7 @@ export default function TimelineClient({ data: initialData, error }: { data: Tim
                 <tr><td colSpan={6} className="px-3 py-6 text-center text-fg-dim text-sm">Not enough history around any adoption yet.</td></tr>
               )}
               {data.impacts.length > 0 && visibleImpacts.length === 0 && (
-                <tr><td colSpan={6} className="px-3 py-6 text-center text-fg-dim text-sm">No measured {kindFilter === "all" ? "" : `${KIND_LABEL[kindFilter as MarkerKind]} `}adoptions match the current marker filter.</td></tr>
+                <tr><td colSpan={6} className="px-3 py-6 text-center text-fg-muted text-sm">No adoptions match these filters. <button type="button" className="min-h-10 px-2 text-accent-soft underline underline-offset-4" onClick={() => { setImpactQuery(""); setImpactBasis("all"); applyKindFilter("all"); }}>Clear filters</button></td></tr>
               )}
               {(() => {
                 const maxDelta = Math.max(
@@ -980,8 +1066,6 @@ export default function TimelineClient({ data: initialData, error }: { data: Tim
       </section>
       }
 
-      {isVisible("evidence") && <section id="evidence" className="scroll-mt-16 observe-section"><SessionEvidenceExplorer selection={selection} /></section>}
-
       {/* Does spend buy success? Cost (log) vs deterministic outcome, per session.
           Judged cloud on top so model-reviewed sessions stay visible. */}
       {isVisible("impact") && (
@@ -989,10 +1073,9 @@ export default function TimelineClient({ data: initialData, error }: { data: Tim
         <SectionHeader
           icon={ScatterChart}
           title="Cost vs. outcome"
-          desc="Marks group nearby plotted sessions: positive cost on a log scale against outcome. Open a mark to inspect every underlying session."
+          desc="Each dot is one session: cost on a log scale against its outcome score. Judged sessions render on top of heuristic ones."
         />
         <div className="card p-4">
-          <TimelineRangeComparison selection={selection} dateStart={data.dateStart} dateEnd={data.dateEnd} />
           <CostVsOutcome points={data.outcomeScatter} evidence={data.outcomeScatterEvidence} />
         </div>
       </section>

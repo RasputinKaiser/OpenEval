@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
 import { createAndStartRun } from "@/lib/run";
-import { listRuns } from "@/lib/db";
-import { hasAdapter, listAdapters } from "@/lib/adapters/registry";
+import { getDb } from "@/lib/db";
+import { getDefaultHarness, hasAdapter, listAdapters } from "@/lib/adapters/registry";
 import { probeHarness } from "@/lib/adapters/discover";
+import { discoverModels, isValidModelId, modelReadinessProblem } from "@/lib/models";
+import { parseRunCount } from "@/lib/run-defaults";
 import type { RunnerKind } from "@/lib/types";
 import { badRequest, internalError } from "@/lib/api-http";
 import { makeJudgeSelection, requireReadyJudgeSelection, type JudgeSelectionInput } from "@/lib/grader/selection";
@@ -11,10 +13,11 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
-    const runs = listRuns(10);
-    const lite = runs.map((r) => ({ id: r.id, name: r.name, status: r.status }));
+    const db = getDb();
+    const lite = db.prepare("SELECT id, name, status FROM runs ORDER BY created_at DESC, id LIMIT 10").all();
+    const runningCount = db.prepare("SELECT count(*) FROM runs WHERE status='running'").pluck().get();
     return NextResponse.json(
-      { runs: lite },
+      { runs: lite, runningCount },
       { headers: { "Cache-Control": "private, max-age=10, stale-while-revalidate=30" } }
     );
   } catch (error) {
@@ -60,6 +63,10 @@ export async function POST(req: Request) {
       return badRequest("caseIds must include at least one case id (omit the field entirely to run the filtered set)", { field: "caseIds" });
     }
     const harness = typeof body.harness === "string" && body.harness.trim() ? body.harness.trim() : undefined;
+    if (body.model != null && body.model !== "" && !isValidModelId(body.model)) {
+      return badRequest("Enter a valid model ID up to 200 characters, or leave it blank for the harness default.", { field: "model" });
+    }
+    const model = typeof body.model === "string" && body.model.trim() ? body.model.trim() : undefined;
     const judge = parseJudgeSelection(body);
     if (judge.error) return badRequest(judge.error.message, { field: judge.error.field });
     // An unknown harness would otherwise create a run whose every case errors
@@ -68,12 +75,16 @@ export async function POST(req: Request) {
       const registered = listAdapters().map((a) => a.id).join(", ");
       return badRequest(`Unknown harness "${harness}". Registered harnesses: ${registered}`, { field: "harness" });
     }
-    if (harness) {
-      const discovered = await probeHarness(harness);
+    const effectiveHarness = harness ?? getDefaultHarness();
+    const selectedModel = model ? discoverModels(effectiveHarness).find((entry) => entry.id === model) : undefined;
+    if (harness || selectedModel?.minCliVersion) {
+      const discovered = await probeHarness(effectiveHarness);
       if (!discovered || discovered.status !== "available") {
         const detail = discovered?.detail ? ` ${discovered.detail}` : " Refresh harness discovery and fix the local CLI before launching.";
-        return badRequest(`Harness "${harness}" is unavailable.${detail}`, { field: "harness" });
+        return badRequest(`Harness "${effectiveHarness}" is unavailable.${detail}`, { field: "harness" });
       }
+      const problem = modelReadinessProblem(selectedModel, null, discovered.version);
+      if (problem) return badRequest(problem, { field: "model" });
     }
     if (judge.value) {
       try { await requireReadyJudgeSelection(makeJudgeSelection({ ...judge.value, resolution: "job" })); }
@@ -88,7 +99,7 @@ export async function POST(req: Request) {
       harness,
       parallel: parallel.value,
       samples: samples.value,
-      model: typeof body.model === "string" && body.model.trim() ? body.model.trim() : undefined,
+      model,
       judge: judge.value,
       filter: normalizedFilter,
     });
@@ -142,10 +153,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function parseBoundedInt(value: unknown, field: "parallel" | "samples"): { value: number; error: null } | { value: null; error: string } {
   if (value === undefined) return { value: 1, error: null };
-  const raw = typeof value === "string" ? value.trim() : value;
-  const valid = (typeof raw === "number" && Number.isInteger(raw)) || (typeof raw === "string" && /^\d+$/.test(raw));
-  const parsed = valid ? Number(raw) : Number.NaN;
-  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 8) {
+  const parsed = parseRunCount(value);
+  if (parsed === null) {
     return { value: null, error: `${field} must be an integer between 1 and 8` };
   }
   return { value: parsed, error: null };

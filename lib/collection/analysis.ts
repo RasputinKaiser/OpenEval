@@ -140,10 +140,11 @@ function metricValue(session: CollectedSession, metric: "tokens" | "duration"): 
   const source = session.metricSources[metric];
   if (source === "missing" || source === "malformed") return null;
   if (metric === "tokens") {
-    return finiteNonNegative(session.totalTokens)
-      ?? (finiteNonNegative(session.inputTokens) !== null && finiteNonNegative(session.outputTokens) !== null
-        ? (session.inputTokens + session.outputTokens)
-        : null);
+    // totalTokens includes cache traffic on full rows and is absent on
+    // compact rows. Keep charts, bins and evidence on the same I/O basis.
+    return finiteNonNegative(session.inputTokens) !== null && finiteNonNegative(session.outputTokens) !== null
+      ? finiteNonNegative(session.inputTokens + session.outputTokens)
+      : null;
   }
   return finiteNonNegative(session.durationMs);
 }

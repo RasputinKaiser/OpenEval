@@ -142,21 +142,28 @@ export function summarizeToolDurations(
   durationMs: Map<string, number[]>,
   toolErrorsByName: Map<string, number>,
   limit = 10,
+  totals?: Map<string, { count: number; maxMs: number }>,
 ): LiveSessionToolDuration[] {
-  return [...durationMs.entries()]
-    .map(([name, durations]) => {
-      const sorted = durations.slice().sort((a, b) => a - b);
-      return {
-        name,
-        count: sorted.length,
-        p50Ms: percentile(sorted, 50),
-        p95Ms: percentile(sorted, 95),
-        maxMs: sorted[sorted.length - 1] ?? 0,
-        errors: toolErrorsByName.get(name) ?? 0,
-      };
-    })
-    .sort((a, b) => b.count - a.count)
-    .slice(0, limit);
+  const rows = [...durationMs.entries()].map(([name, durations]) => {
+    const sorted = durations.slice().sort((a, b) => a - b);
+    const all = totals?.get(name);
+    return {
+      name,
+      count: all?.count ?? sorted.length,
+      ...(all && all.count > sorted.length ? { percentileSamples: sorted.length } : {}),
+      p50Ms: percentile(sorted, 50),
+      p95Ms: percentile(sorted, 95),
+      maxMs: all?.maxMs ?? sorted[sorted.length - 1] ?? 0,
+      errors: toolErrorsByName.get(name) ?? 0,
+    };
+  }).sort((a, b) => b.count - a.count);
+  if (rows.length <= limit) return rows;
+  if (limit < 1) return [];
+  // Keep the longest recorded span even when it came from a rarely used tool.
+  const longest = rows.reduce((a, b) => a.maxMs >= b.maxMs ? a : b);
+  const retained = rows.slice(0, limit);
+  if (!retained.includes(longest)) retained[limit - 1] = longest;
+  return retained;
 }
 
 export function metricMissing(source: MetricSource): boolean {
@@ -373,7 +380,7 @@ function appendRecordBytes(record: Buffer<ArrayBufferLike>, piece: Buffer<ArrayB
  * record over MAX_JSONL_RECORD_BYTES becomes a bounded sentinel; downstream
  * parsers can turn that sentinel into an explicit warning turn.
  */
-export function* readFileLineRecords(file: string, startOffset = 0): Generator<FileLineRecord> {
+export function* readFileLineRecords(file: string, startOffset = 0, completeOnly = false, onChunk?: (bytes: Buffer) => void, endOffset = Infinity): Generator<FileLineRecord> {
   if (!Number.isInteger(startOffset) || startOffset < 0) throw new Error("Invalid file line cursor position");
   const CHUNK = 1 << 20; // 1 MiB
   const fd = fs.openSync(file, "r");
@@ -400,13 +407,21 @@ export function* readFileLineRecords(file: string, startOffset = 0): Generator<F
   try {
     const buf = Buffer.allocUnsafe(CHUNK);
     let n: number;
-    while ((n = fs.readSync(fd, buf, 0, CHUNK, startOffset === 0 ? null : readOffset)) > 0) {
+    while (readOffset < endOffset && (n = fs.readSync(fd, buf, 0, Math.min(CHUNK,endOffset-readOffset), startOffset === 0 ? null : readOffset)) > 0) {
       const chunkStart = readOffset;
       readOffset += n;
       const chunk = buf.subarray(0, n);
+      onChunk?.(chunk);
       let start = 0;
       let newline: number;
       while ((newline = chunk.indexOf(0x0a, start)) >= 0) {
+        // Most lines fit entirely inside this read. Decode before reusing
+        // the buffer, without allocating two intermediate Buffers per line.
+        if (recordBytes === 0 && newline - start <= MAX_JSONL_RECORD_BYTES) {
+          yield { line: chunk.toString("utf8", start, newline), nextOffset: chunkStart + newline + 1 };
+          start = newline + 1;
+          continue;
+        }
         const appended = appendRecordBytes(record, chunk.subarray(start, newline), recordBytes);
         record = appended.record;
         recordBytes = appended.bytes;
@@ -419,7 +434,7 @@ export function* readFileLineRecords(file: string, startOffset = 0): Generator<F
       recordBytes = appended.bytes;
       truncated = truncated || appended.truncated;
     }
-    if (recordBytes > 0) yield emit(readOffset);
+    if (recordBytes > 0 && !completeOnly) yield emit(readOffset);
   } finally {
     fs.closeSync(fd);
   }

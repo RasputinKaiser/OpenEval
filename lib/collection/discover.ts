@@ -154,11 +154,6 @@ export function countDetectedFiles(
   return { count, lastActivityMs, sample, truncationReasons: [...truncationReasons] };
 }
 
-/** Backward-compatible suffix-only wrapper for callers that used the old helper shape. */
-export function countFilesByExt(root: string, exts: string[], maxDepth = 4, cap = 5000): DetectedFileCount {
-  return countDetectedFiles(root, { exts, maxDepth, cap });
-}
-
 export function discoverKnownSources(
   sourceDefs: CollectionSourceDef[] = allCollectionSources(),
   options: { maxDepth?: number; cap?: number } = {},

@@ -9,7 +9,14 @@ const iso = (value: unknown) => typeof value === "number" && Number.isFinite(val
 const message = (role: string, content: unknown, timestamp?: string, extra: Value = {}) => ({ type: role, timestamp, message: { content: typeof content === "string" ? [{ type: "text", text: content }] : content, ...extra } });
 
 /** Projection of documented wire envelopes. Request mirrors remain metadata. */
+function blocks(value:unknown):Value[]{
+  if(value==null)return [];
+  if(!Array.isArray(value)||value.some(x=>!x||typeof x!=="object"||typeof x.type!=="string"))
+    throw Error("Unrecognized DeepSeek content blocks.");
+  return value;
+}
 export function normalizeNativeEvent(obj: Value, format?: LiveTraceFormat): Value {
+  if(!obj||typeof obj!=="object"||Array.isArray(obj))throw Error("Unrecognized event record.");
   if (format === "kimi-wire") {
     if (obj.type === "metadata") return { type: "system", subtype: "wire_metadata", protocol_version: obj.protocol_version };
     const event = obj.message;
@@ -23,7 +30,7 @@ export function normalizeNativeEvent(obj: Value, format?: LiveTraceFormat): Valu
       case "ToolResult": return message("user", [{ type: "tool_result", tool_use_id: p.tool_call_id, content: p.return_value?.output ?? "", is_error: p.return_value?.is_error === true }], at);
       // StatusUpdate usage is a step snapshot, not an additive event. It is
       // preserved for inspection until per-step accounting is proven.
-      default: return { type: "system", subtype: `kimi:${event.type}`, timestamp: at, source_event: p };
+      default: return { type: "system", subtype: `kimi:${event.type}`, timestamp: at };
     }
   }
   if (format === "deepseek-jsonl") {
@@ -35,15 +42,15 @@ export function normalizeNativeEvent(obj: Value, format?: LiveTraceFormat): Valu
     if (!d || typeof obj.seq !== "number") throw new Error("Unrecognized DeepSeek event envelope.");
     if (obj.type === "user/message") return message("user", d.content, at);
     if (obj.type === "assistant/message") {
-      const content = (d.message?.content ?? []).filter((block: Value) => block.type !== "tool-call").map((block: Value) => block.type === "reasoning" ? { type: "thinking", thinking: block.text } : block);
+      const content = blocks(d.message?.content).filter((block: Value) => block.type !== "tool-call").map((block: Value) => block.type === "reasoning" ? { type: "thinking", thinking: block.text } : block);
       const u = d.usage;
       return message("assistant", content, at, { id: d.message?.id, model: d.message?.source?.model, provider: d.message?.source?.provider, ...(u ? { usage: { input_tokens: u.inputTokens, output_tokens: u.outputTokens, cache_read_input_tokens: u.cacheReadTokens, cache_creation_input_tokens: u.cacheWriteTokens } } : {}) });
     }
     if (obj.type === "tool/call") return message("assistant", [{ type: "tool_use", id: d.callId, name: d.name, input: d.arguments }], at);
-    if (obj.type === "tool/result") return message("user", (d.message?.content ?? []).filter((block: Value) => block.type === "tool-result").map((block: Value) => ({ type: "tool_result", tool_use_id: block.toolCallId, content: block.content, is_error: block.isError === true })), at);
+    if (obj.type === "tool/result") return message("user", blocks(d.message?.content).filter((block: Value) => block.type === "tool-result").map((block: Value) => ({ type: "tool_result", tool_use_id: block.toolCallId, content: block.content, is_error: block.isError === true })), at);
     const known = ["turn/start", "turn/end", "step/start", "step/end", "system/message", "assistant/attempt", "request/header", "request/context", "session/end-seed", "compaction/start", "compaction/summary", "compaction/end"];
     if (!known.includes(obj.type) && obj.ignorable !== true) throw new Error(`Unsupported required DeepSeek event: ${obj.type}`);
-    return { type: "system", subtype: `deepseek:${obj.type}`, timestamp: at, source_event: d };
+    return { type: "system", subtype: `deepseek:${obj.type}`, timestamp: at };
   }
   return obj;
 }

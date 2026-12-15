@@ -49,12 +49,12 @@ export default function CaseDetailClient({ caseId, runId, initial }: Props) {
   const shouldPoll = !isTerminalCaseStatus(rc?.status);
 
   useVisibilityPoll(
-    async () => {
+    async (signal) => {
       try {
-        const res = await fetch(`/api/runs/${runId}/case/${caseId}`);
+        const res = await fetch(`/api/runs/${runId}/case/${caseId}`, { signal });
         if (!res.ok) return;
         const data = await res.json();
-        if (data.case) {
+        if (!signal.aborted && data.case) {
           setRc(data.case);
           if (data.case.ended_at) lastEnd.current = data.case.ended_at;
         }
@@ -92,7 +92,7 @@ export default function CaseDetailClient({ caseId, runId, initial }: Props) {
   }
 
   const runner = rc.runner_result;
-  const grader = rc.grader_result;
+  const grader = rc.evaluation ?? rc.grader_result;
 
   return (
     <div className="space-y-4">
@@ -101,7 +101,7 @@ export default function CaseDetailClient({ caseId, runId, initial }: Props) {
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <h1 className="text-xl font-semibold mt-1">{show(rc.case_name)}</h1>
-            <div className="text-xs text-fg-dim mono mt-1">{rc.case_id} · {rc.category}</div>
+            <div className="text-xs text-fg-dim mono mt-1">{rc.case_id} · {rc.category} · sample {rc.sample ?? 0} · {rc.status}</div>
           </div>
           <RedactToggle compact redact={redact} onToggle={() => setRedact((value) => !value)} />
         </div>

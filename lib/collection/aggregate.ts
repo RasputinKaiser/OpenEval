@@ -1,3 +1,5 @@
+import {persistCheckpoint,restoreCheckpoint} from "../live/checkpoint-store";
+import {openRouterSnapshotFetchedAt} from "../pricing-catalog";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import { collectSourceSessions, scanSourceSessions, type CollectedSourceFiles, type LiveAggregate, type LiveSession } from "../live";
@@ -345,14 +347,23 @@ function planBudgetedParse(
   return plan;
 }
 
+const activeCollections = new WeakMap<CollectedSourceSummary[],AllSourcesResult>();
+export function currentCollection(data:AllSourcesResult) {
+  const current=activeCollections.get(data.sources);
+  return current ? {...current,generatedAtMs:data.generatedAtMs,sessions:current.sessions.slice(0,data.sessions.length)} : data;
+}
+
 function computeAllSources(
   discovered: DiscoveredSource[],
   byId: Map<string, DiscoveredSource>,
   reparseFiles?: ReadonlySet<string>,
   plan?: Map<string, SourceParsePlan>,
+  history?: CollectedSession[],
+  dashboardScan?: typeof scanSourceSessions,
 ): AllSourcesResult {
   const summaries: CollectedSourceSummary[] = [];
   const allSessions: CollectionSessionItem[] = [];
+  const listSources:string[]=[];
   const modelLists: ModelRollup[][] = [];
   const toolLists: ToolRollup[][] = [];
 
@@ -412,8 +423,17 @@ function computeAllSources(
       // memoized cross-source list can satisfy large ?limit= requests.
       // A budgeted pass substitutes its (possibly truncated) newest-first list.
       const planned = plan?.get(def.id);
-      const scan = hooks.scan ?? scanSourceSessions;
-      const agg: LiveAggregate = scan(defToSpec(def), FULL_HISTORY, { includeArchived: true, preCollected: planned?.collected ?? disc?.collected, sessionRetention: SESSION_ITEM_CAP, reparseFiles });
+      const scan = dashboardScan ?? hooks.scan ?? scanSourceSessions;
+      const spec = defToSpec(def);
+      const opts = { includeArchived: true, preCollected: planned?.collected ?? disc?.collected, sessionRetention: SESSION_ITEM_CAP, reparseFiles };
+      let captured = false;
+      const collect = (rows: readonly LiveSession[]) => {
+        captured = true;
+        if (history) for (const row of rows) history.push({ ...row, sourceId: def.id, sourceLabel: def.label });
+      };
+      const agg: LiveAggregate = scan(spec, FULL_HISTORY, { ...opts, onSessions: hooks.scan ? undefined : collect });
+      // Custom scanners may deliberately truncate their own output.
+      if (history && !captured) collect(collectSourceSessions(spec, FULL_HISTORY, opts));
       base.archivedSessions = agg.archivedSessions;
       base.parsedSessions = agg.totalSessions;
       base.totalCostUsd = agg.totalCostUsd;
@@ -438,6 +458,7 @@ function computeAllSources(
       base.listedRateSessions = agg.usageSummary.sessionsWithListedRate;
       base.familyRateSessions = agg.usageSummary.sessionsWithFamilyRate;
       base.fallbackRateSessions = agg.usageSummary.sessionsWithFallbackRate;
+      listSources.push(def.id);
       modelLists.push(agg.byModel.map((m) => ({
         model: m.model, sessions: m.sessions, inputTokens: m.inputTokens, outputTokens: m.outputTokens,
         cacheReadTokens: m.cacheReadTokens, costUsd: m.costUsd, toolCalls: m.toolCalls, toolErrors: m.errors,
@@ -485,7 +506,7 @@ function computeAllSources(
   const knownRoots = discovered.flatMap((d) => d.roots);
   const unknown = discoverUnknownWithCache(knownRoots);
 
-  return {
+  const summarize=(summaries:CollectedSourceSummary[],sessions:CollectionSessionItem[],modelLists:ModelRollup[][],toolLists:ToolRollup[][]):AllSourcesResult=>({
       generatedAtMs: Date.now(),
       sources: summaries.sort((a, b) => b.filesFound - a.filesFound || a.label.localeCompare(b.label)),
       unknown,
@@ -530,7 +551,12 @@ function computeAllSources(
       byTool: mergeToolRollups(toolLists),
       partial: summaries.some((s) => s.scanTruncated),
       partialSources: summaries.filter((s) => s.scanTruncated).map((s) => s.id),
-  };
+  });
+  const result=summarize(summaries,sessions,modelLists,toolLists);
+  const active=(_:unknown,i:number)=>listSources[i]!=="ncode";
+  activeCollections.set(result.sources,summarize(summaries.filter(s=>s.id!=="ncode"),
+    allSessions.filter(s=>s.sourceId!=="ncode").slice(0,SESSION_ITEM_CAP),modelLists.filter(active),toolLists.filter(active)));
+  return result;
 }
 
 /** A parsed session tagged with the source it came from. */
@@ -595,7 +621,15 @@ function discoverUnknownWithCache(knownRoots: string[]): UnknownCandidate[] {
   const ttlMs = hooks.unknownTtlMs ?? UNKNOWN_DISCOVERY_TTL_MS;
   const rootsKey = [...knownRoots].sort().join("\0");
   if (unknownCache && rootsKey === unknownRootsKey && now - unknownValidatedAt < ttlMs) return unknownCache;
+  // Disposable dashboard workers cannot share the in-process discovery TTL.
+  // This inventory only suggests unconfigured sources, never feeds totals.
+  const key="unknown-roots-v1/"+JSON.stringify([process.env.HOME,rootsKey]);
+  if(hooks===DEFAULT_HOOKS){
+    const saved=restoreCheckpoint(key,"view") as {at:number;rows:UnknownCandidate[]}|undefined;
+    if(saved && now>=saved.at && now-saved.at<ttlMs) return saved.rows;
+  }
   unknownCache = hooks.unknown(knownRoots);
+  if(hooks===DEFAULT_HOOKS)persistCheckpoint(key,{at:now,rows:unknownCache},"view");
   unknownValidatedAt = now;
   unknownRootsKey = rootsKey;
   return unknownCache;
@@ -613,6 +647,10 @@ export function fingerprintDiscovery(discovered: DiscoveredSource[]): string {
     h.update(`${d.id} ${d.status} ${d.sessionCount} ${d.lastActivityMs ?? -1}`);
     if (d.collected) {
       const files = [...d.collected.files].sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
+      if(d.format==="opencode-sqlite")for(const f of files){
+        const wal=fs.statSync(f.file+"-wal",{throwIfNoEntry:false});
+        if(wal)h.update([wal.size,wal.mtimeMs,wal.ctimeMs].join("/"));
+      }
       for (const f of files) h.update(`${f.file} ${f.mtime} ${f.size}`);
     }
   }
@@ -714,7 +752,7 @@ function getSnapshot(opts: { fresh?: boolean; budgetMs?: number } = {}): Collect
   const ttlMs = hooks.fingerprintTtlMs ?? FINGERPRINT_TTL_MS;
   if (!opts.fresh && snapshot && now - lastValidatedAt < ttlMs) return snapshot;
   const discovered = hooks.discover();
-  const fingerprint = fingerprintDiscovery(discovered);
+  const fingerprint = fingerprintDiscovery(discovered)+":"+openRouterSnapshotFetchedAt();
   const prev = snapshot;
   const statChanged = !prev || prev.fingerprint !== fingerprint;
   // Sentinel pass: on `fresh` revalidation (and alongside any recompute, whose
@@ -760,30 +798,15 @@ function getSnapshot(opts: { fresh?: boolean; budgetMs?: number } = {}): Collect
 }
 
 function computeSnapshot(discovered: DiscoveredSource[], fingerprint: string, reparseFiles?: ReadonlySet<string>, deadlineMs?: number): CollectionSnapshot {
-  // Aggregate first: scanSourceSessions primes the per-file session cache, so
-  // the full-history collection below re-reads no transcript bytes. The
-  // collection deliberately covers every parseable def — not just "present"
-  // ones — because archived sessions of a since-deleted root still live in
-  // the parse cache and must keep feeding rollup/timeline (as they did when
-  // those callers collected for themselves).
+  // Collect the uncapped history from the same parse as the aggregate.
+  // This also avoids decoding archived SQLite rows twice on each refresh.
   const byId = new Map(discovered.map((d) => [d.id, d]));
   // Budgeted pass: parse newest-first in deadline-checked chunks and hand the
   // (possibly truncated) file lists to both consumers below, so aggregate and
   // session collection describe the same parsed subset.
   const plan = deadlineMs != null ? planBudgetedParse(byId, deadlineMs, reparseFiles) : undefined;
-  const result = computeAllSources(discovered, byId, reparseFiles, plan);
   const sessions: CollectedSession[] = [];
-  for (const def of hooks.sources()) {
-    if (!def.parseable) continue;
-    // Reuse discovery's walk here too — without it, every snapshot recompute
-    // walked each source tree a second time just to re-list the same files.
-    // reparseFiles is threaded here as well: the scan above normally overwrites
-    // the stale cache rows first, but this collection must not depend on that
-    // ordering to avoid re-serving a stale parse.
-    for (const s of collectSourceSessions(defToSpec(def), FULL_HISTORY, { includeArchived: true, preCollected: plan?.get(def.id)?.collected ?? byId.get(def.id)?.collected, reparseFiles })) {
-      sessions.push({ ...s, sourceId: def.id, sourceLabel: def.label });
-    }
-  }
+  const result = computeAllSources(discovered, byId, reparseFiles, plan, sessions);
   return { fingerprint, result, sessions };
 }
 
@@ -831,4 +854,12 @@ export function collectAllSessions(opts: { fresh?: boolean } = {}): CollectedSes
   // Copy the array (not the sessions): an in-place sort/splice by a caller
   // must never reorder the memoized snapshot served to other requests.
   return [...getSnapshot(opts).sessions];
+}
+
+// Isolate bounded dashboard history from the full snapshot memo.
+export function dashboardHistory(scan:typeof scanSourceSessions){
+  const discovered=hooks.discover();
+  const sessions:CollectedSession[]=[];
+  const aggregate=computeAllSources(discovered,new Map(discovered.map(d=>[d.id,d])),undefined,undefined,sessions,scan);
+  return {aggregate,sessions};
 }

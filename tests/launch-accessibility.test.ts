@@ -15,11 +15,17 @@ test("New Run keeps phone-width controls usable and visibly focusable", () => {
   assert.match(client, /focus-visible:ring-2 focus-visible:ring-accent/);
 });
 
-test("Harness and model pickers dismiss with Escape and expose touch-sized options", () => {
+test("Harness and model pickers share keyboard navigation and expose touch-sized options", () => {
+  const navigation = read("components/useSearchablePicker.ts");
+  assert.match(navigation, /event\.key === "Escape"/);
+  assert.match(navigation, /triggerRef\.current\?\.focus\(\)/);
+  assert.match(navigation, /event\.key === "ArrowDown"/);
+  assert.match(navigation, /event\.key === "ArrowUp"/);
   for (const file of ["components/HarnessPicker.tsx", "components/ModelPicker.tsx"]) {
     const picker = read(file);
-    assert.match(picker, /if \(!open\) return;/, file);
-    assert.match(picker, /event\.key === "Escape"/, file);
+    assert.match(picker, /useSearchablePicker\(id(?:, 384)?\)/, file);
+    assert.match(picker, /aria-controls=\{open \? listId : undefined\}/, file);
+    assert.match(picker, /id=\{listId\} role="listbox"/, file);
     assert.match(picker, /aria-hidden="true" className="fixed inset-0 z-10"/, file);
     assert.match(picker, /min-h-10 w-full flex items-center/, file);
     assert.match(picker, /focus-visible:ring-2 focus-visible:ring-accent/, file);

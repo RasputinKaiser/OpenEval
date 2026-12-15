@@ -1,8 +1,8 @@
-import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { listAdapters } from "../adapters/registry";
 import type { CollectionSourceSpec, LiveTraceFormat } from "../live";
+import {eventFields} from "../live/event-formats";
+import {hemlockFields} from "../live/hemlock";
 import type { FieldMapping } from "../adapters/generic";
 
 /**
@@ -36,10 +36,37 @@ export interface CollectionSourceDef {
  * best-effort defaults; a root that doesn't exist is simply reported absent.
  */
 export const KNOWN_COLLECTION_SOURCES: CollectionSourceDef[] = [
-  { id: "zcode", label: "ZCode", roots: ["~/.zcode/cli/db"], format: "agent-sqlite", parseable: true, note: "ZCode 0.16.3/0.16.5 session/message/part database; read-only, separate from GLM in other tools." },
-  { id: "kimi-code", label: "Kimi Code", roots: [process.env.KIMI_CODE_HOME ? path.join(process.env.KIMI_CODE_HOME, "sessions") : "~/.kimi-code/sessions", "~/.kimi/sessions"], format: "kimi-wire", parseable: true, note: "Wire event projection with parent/agent identity; request snapshots do not count as conversation or usage." },
-  { id: "deepseek-harness", label: "DeepSeek Harness", roots: process.env.OPENEVAL_DEEPSEEK_ROOT ? [process.env.OPENEVAL_DEEPSEEK_ROOT] : [], format: "deepseek-jsonl", parseable: true, note: "Plaintext v3 event logs. Set OPENEVAL_DEEPSEEK_ROOT to the persistence root used by your harness; the upstream backend has no default root. Compressed or other versions are unsupported." },
-  { id: "grok-exports", label: "Grok Build exports", roots: ["~/.grok/exports"], format: "grok-markdown", parseable: true, note: "Markdown exports: conversation text and compact tool summaries only; no usage or billing evidence." },
+  {id:"kimi-code",label:"Kimi Code",roots:[process.env.KIMI_CODE_HOME?path.join(process.env.KIMI_CODE_HOME,"sessions"):"~/.kimi-code/sessions","~/.kimi/sessions"],format:"kimi-wire",fields:eventFields("kimi-wire"),parseable:true,note:"Conversation and tool events from wire.jsonl. Request mirrors excluded."},
+  {id:"deepseek-harness",label:"DeepSeek Harness",roots:process.env.OPENEVAL_DEEPSEEK_ROOT?[process.env.OPENEVAL_DEEPSEEK_ROOT]:[],format:"deepseek-jsonl",fields:eventFields("deepseek-jsonl"),parseable:true,note:"Plaintext v3 logs under OPENEVAL_DEEPSEEK_ROOT."},
+  {id:"grok-exports",label:"Grok exports",roots:["~/.grok/exports"],format:"grok-markdown",fields:eventFields("grok-markdown"),parseable:true,note:"Exported Markdown. No structured usage."},
+  {id:"zcode",label:"ZCode",roots:["~/.zcode/cli/db"],format:"opencode-sqlite",parseable:true,note:"Compatible session, message and part databases."},
+  {
+    id:"pi",label:"Pi",roots:["~/.pi/agent/sessions"],format:"jsonl-dir",fields:eventFields("pi"),parseable:true,
+    note:"Pi session entries in recorded order, including alternate branches.",
+  },
+  {
+    id:"omp",label:"Oh My Pi",roots:["~/.omp/agent/sessions"],format:"jsonl-dir",fields:eventFields("pi"),parseable:true,
+    note:"Oh My Pi JSONL sessions, including inline tool calls and results.",
+  },
+  {
+    id:"copilot-cli",label:"GitHub Copilot CLI",roots:["~/.copilot/session-state"],format:"jsonl-dir",fields:eventFields("copilot"),parseable:true,
+    note:"Session event logs. Final messages and tool events only. Deltas are excluded.",
+  },
+  {
+    id:"antigravity",label:"Google Antigravity",roots:["~/.gemini/antigravity/conversations","~/.gemini/antigravity-ide/conversations"],format:"jsonl-dir",parseable:false,detectExts:[".pb"],
+    note:"Conversation containers only. No protobuf messages or usage inferred.",
+  },
+  {
+    id:"openclaw",label:"OpenClaw",roots:["~/.openclaw/agents"],format:"jsonl-dir",parseable:false,detectNames:["openclaw-agent.sqlite","sessions.json"],
+    note:"Agent ledgers and historical indexes. Counts are files, not sessions.",
+  },
+  {
+    id: "hemlock",
+    label: "Hemlock",
+    roots: ["~/Library/Application Support/Hemlock/threads/conversations"],
+    format: "jsonl-dir", fields: hemlockFields, parseable: true,
+    note: "Hemlock conversation threads. Provider settings, task checkpoints and training examples are separate.",
+  },
   {
     id: "hermes",
     label: "Hermes Agent",
@@ -92,8 +119,8 @@ export const KNOWN_COLLECTION_SOURCES: CollectionSourceDef[] = [
     roots: ["~/.grok/sessions"],
     format: "jsonl-dir",
     parseable: false,
-    detectExts: [".sqlite", ".jsonl", ".json"],
-    note: "Grok CLI session store.",
+    detectNames: ["chat_history.jsonl"],
+    note: "Grok chat histories only. System and synthetic setup messages do not establish user activity.",
   },
   {
     id: "goose",
@@ -105,12 +132,11 @@ export const KNOWN_COLLECTION_SOURCES: CollectionSourceDef[] = [
   },
   {
     id: "opencode",
-    label: "opencode",
-    roots: [process.env.XDG_DATA_HOME ? path.join(process.env.XDG_DATA_HOME, "opencode") : "~/.local/share/opencode"],
-    format: "agent-sqlite",
+    label: "OpenCode",
+    roots: ["~/.local/share/opencode"],
+    format: "opencode-sqlite",
     parseable: true,
-    detectExts: [".json", ".jsonl"],
-    note: "OpenCode v1 SQLite message/part projection. New v2-only sessions report unsupported rather than invented metrics.",
+    note: "OpenCode SQLite sessions, including tool parts and reasoning. Legacy loose JSON is excluded.",
   },
   {
     id: "gemini-cli",
@@ -201,36 +227,6 @@ export function allCollectionSources(): CollectionSourceDef[] {
     (s) => !s.roots.some((r) => claimed.has(r.replace(/\/+$/, ""))),
   );
   return [...adapters, ...extras];
-}
-
-/**
- * Is this absolute path inside any known collection source's root? The
- * transcript viewer takes a file path from the URL — without this check it
- * would read arbitrary files.
- */
-export function isPathInAnyCollectionSource(filePath: string): boolean {
-  const home = os.homedir();
-  const expand = (r: string) => (r === "~" ? home : r.startsWith("~/") ? path.join(home, r.slice(2)) : r);
-  const resolved = path.resolve(filePath);
-  for (const def of allCollectionSources()) {
-    for (const root of def.roots) {
-      const base = path.resolve(expand(root));
-      const rel = path.relative(base, resolved);
-      const lexicalInside = rel && !rel.startsWith("..") && !path.isAbsolute(rel);
-      if (!lexicalInside) continue;
-      try {
-        const realBase = fs.realpathSync(base);
-        const realFile = fs.realpathSync(resolved);
-        const realRel = path.relative(realBase, realFile);
-        if (realRel && !realRel.startsWith("..") && !path.isAbsolute(realRel)) return true;
-      } catch {
-        // Preserve the pruned-file route: the caller will render the archive
-        // message after statting the path.
-        return true;
-      }
-    }
-  }
-  return false;
 }
 
 /** Convert a def into the spec that live.ts's scanner consumes (parseable only). */

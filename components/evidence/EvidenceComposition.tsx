@@ -88,7 +88,7 @@ export function EvidenceComposition({
                 "relative flex overflow-hidden rounded-full bg-bg-elev transition-[height] duration-150",
                 dominant ? "h-5" : "h-2.5",
               )}
-              role="img"
+              role="group"
               aria-label={aria}
               onMouseLeave={() => setHovered(null)}
             >
@@ -98,17 +98,17 @@ export function EvidenceComposition({
                 return segment.value > 0 ? (
                   <span
                     key={key}
-                    aria-hidden="true"
+                    role="img"
+                    aria-label={`${segment.label}: ${NUMBER.format(segment.value)} (${share(segment.value, visible.indexOf(segment))})`}
                     onMouseEnter={() => setHovered(key)}
                     onFocus={() => setHovered(key)}
                     onBlur={() => setHovered(null)}
                     tabIndex={0}
-                    className="h-full cursor-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+                    className="evidence-composition-segment h-full cursor-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
                     style={{
                       width: `${Math.max(2, (segment.value / denominator) * 100)}%`,
                       background: SEGMENT_BACKGROUND[segment.tone],
                       opacity: isDim ? 0.35 : 1,
-                      transition: "opacity 150ms",
                     }}
                     data-striped={segment.tone === "inferred" || segment.tone === "heuristic" || segment.tone === "missing" ? "" : undefined}
                     title={`${segment.label}: ${NUMBER.format(segment.value)} (${share(segment.value, visible.indexOf(segment))})`}
@@ -135,8 +135,13 @@ export function EvidenceComposition({
                   <span
                     key={key}
                     onMouseEnter={() => setHovered(key)}
+                    onFocus={() => setHovered(key)}
+                    onBlur={() => setHovered(null)}
+                    tabIndex={0}
+                    role="img"
+                    aria-label={`${segment.label}: ${NUMBER.format(segment.value)} (${share(segment.value, visible.indexOf(segment))})`}
                     className={clsx(
-                      "inline-flex cursor-default items-center gap-1 text-[10px] transition-opacity duration-150",
+                      "inline-flex cursor-default items-center gap-1 rounded-sm text-[10px] transition-opacity duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
                       LEGEND_TONE[segment.tone],
                     )}
                     style={{ opacity: isDim ? 0.4 : 1 }}

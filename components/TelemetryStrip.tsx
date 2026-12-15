@@ -8,17 +8,20 @@ import type { RunTelemetry } from "@/lib/types";
 import { useVisibilityPoll } from "@/lib/use-visibility-poll";
 
 export default function TelemetryStrip({ runId }: { runId: string }) {
-  const [t, setT] = useState<RunTelemetry | null>(null);
+  const [snapshot, setSnapshot] = useState<{ id: string; telemetry: RunTelemetry; settled: boolean }>();
+  const t = snapshot?.id === runId ? snapshot.telemetry : null;
+  const settled = snapshot?.id === runId && snapshot.settled;
 
   useVisibilityPoll(
-    async () => {
+    async (signal) => {
       try {
-        const r = await fetch(`/api/runs/${runId}/telemetry`).then((res) => res.json());
-        if (r.telemetry) setT(r.telemetry);
+        const r = await fetch(`/api/runs/${runId}/telemetry`, { signal }).then((res) => res.json());
+        if (!signal.aborted && r.telemetry) setSnapshot({ id: runId, telemetry: r.telemetry, settled: r.settled });
       } catch {}
     },
     2500,
     [runId],
+    !settled,
   );
 
   if (!t) return null;
@@ -28,14 +31,14 @@ export default function TelemetryStrip({ runId }: { runId: string }) {
       <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-[11px] uppercase tracking-[0.12em] text-fg-muted flex items-center gap-1.5">
-            <Gauge className="size-3" /> Live telemetry
+            <Gauge className="size-3" /> {settled ? "Run telemetry" : "Live telemetry"}
           </span>
           <span className={clsx(
             "inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px]",
             t.quality.warnings.length ? "border-warn/30 bg-warn/10 text-warn" : "border-ok/30 bg-ok/10 text-ok"
           )}>
             <Activity className="size-3" />
-            {t.quality.warnings.length ? "review telemetry" : "measured"}
+            {!t.quality.completedCases ? "no measurements" : t.quality.warnings.length ? "review telemetry" : "measured"}
           </span>
         </div>
         <Link href={`/runs/${runId}/bench`} className="text-[11px] text-accent-soft hover:underline flex items-center gap-1">
@@ -44,22 +47,22 @@ export default function TelemetryStrip({ runId }: { runId: string }) {
       </div>
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
         <MetricGroup label="Throughput">
-          <Cell label="avg tok/s" value={t.avgTokPerSec.toFixed(1)} icon={Gauge} />
-          <Cell label="max tok/s" value={t.maxTokPerSec.toFixed(1)} icon={Gauge} />
-          <Cell label="cache hit" value={`${(t.cacheHitRate * 100).toFixed(0)}%`} icon={Layers} />
+          <Cell label="avg tok/s" value={t.avgTokPerSec?.toFixed(1) ?? "—"} icon={Gauge} />
+          <Cell label="max tok/s" value={t.maxTokPerSec?.toFixed(1) ?? "—"} icon={Gauge} />
+          <Cell label="cache hit" value={t.quality.usageReportedCases ? `${(t.cacheHitRate * 100).toFixed(0)}%` : "—"} icon={Layers} />
         </MetricGroup>
         <MetricGroup label="Latency">
-          <Cell label="p50" value={fmtMs(t.p50DurationMs)} icon={Timer} />
-          <Cell label="p95" value={fmtMs(t.p95DurationMs)} icon={Timer} />
-          <Cell label="avg turns" value={t.avgTurns.toFixed(1)} icon={Hash} />
+          <Cell label="p50" value={t.quality.measuredDurationCases === 0 ? "—" : fmtMs(t.p50DurationMs)} icon={Timer} />
+          <Cell label="p95" value={t.quality.measuredDurationCases === 0 ? "—" : fmtMs(t.p95DurationMs)} icon={Timer} />
+          <Cell label="avg turns" value={t.quality.completedCases ? t.avgTurns.toFixed(1) : "—"} icon={Hash} />
         </MetricGroup>
         <MetricGroup label="Safety">
           <Cell label="fail rate" value={`${((t.failRate ?? 0) * 100).toFixed(0)}%`} icon={Bug} tone={(t.failRate ?? 0) > 0 ? "warn" : undefined} />
           <Cell label="infra err" value={`${(t.errorRate * 100).toFixed(0)}%`} icon={AlertTriangle} tone={t.errorRate > 0 ? "warn" : undefined} />
-          <Cell label="forbidden" value={`${(t.forbiddenViolationRate * 100).toFixed(0)}%`} icon={Bug} tone={t.forbiddenViolationRate > 0 ? "warn" : undefined} />
+          <Cell label="forbidden" value={t.forbiddenViolationRate == null ? "—" : `${(t.forbiddenViolationRate * 100).toFixed(0)}%`} icon={Bug} tone={(t.forbiddenViolationRate ?? 0) > 0 ? "warn" : undefined} />
         </MetricGroup>
         <MetricGroup label="Cost & mix">
-          <Cell label="cheapest pass" value={`$${t.cheapestPassUsd.toFixed(4)}`} icon={DollarSign} />
+          <Cell label="lowest priced pass" value={t.cheapestPassUsd == null ? "—" : `${t.cheapestPassSource === "inferred" ? "~" : ""}$${t.cheapestPassUsd.toFixed(4)}`} icon={DollarSign} />
           <Cell label="tool calls" value={String(t.totalToolCalls)} icon={Wrench} />
           <Cell label="top tool" value={t.topTools[0]?.name ?? "—"} icon={Wrench} small />
         </MetricGroup>

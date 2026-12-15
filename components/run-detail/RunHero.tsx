@@ -1,6 +1,7 @@
 "use client";
 
 import clsx from "clsx";
+import Link from "next/link";
 import HarnessBadge from "../HarnessBadge";
 import CopyButton from "./CopyButton";
 import { CircleDot, Loader2, XCircle } from "lucide-react";
@@ -69,6 +70,10 @@ export default function RunHero({
             </span>
             {model && <span className="mono text-fg">{model}</span>}
             {judge && <span className="inline-flex items-center rounded border border-ok/30 bg-ok/5 px-2 py-1 text-ok" title="Immutable judge selection for this run">Judge: {judge.judgeName}</span>}
+            <Link href={`/runs/compare?b=${encodeURIComponent(runId)}`} prefetch={false}
+              className="inline-flex min-h-11 items-center rounded border border-bd px-3 text-xs text-accent-soft hover:bg-bg-elev">
+              Compare this run
+            </Link>
             <a
               href={`/api/runs/${runId}/report?redact=1`}
               className="inline-flex items-center gap-1 rounded border border-bd-subtle bg-bg/60 px-2 py-1 text-fg-muted hover:text-fg"

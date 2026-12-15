@@ -22,8 +22,9 @@ export function DivergingDeltaChart({
     () =>
       items
         .filter((it) => it.delta != null && Number.isFinite(it.delta))
-        .sort((a, b) => (b.delta ?? 0) - (a.delta ?? 0))
-        .slice(0, max),
+        .sort((a, b) => Math.abs(b.delta ?? 0) - Math.abs(a.delta ?? 0))
+        .slice(0, max)
+        .sort((a, b) => (b.delta ?? 0) - (a.delta ?? 0)),
     [items, max],
   );
   const scale = Math.max(0.05, ...comparable.map((it) => Math.abs(it.delta ?? 0)));
@@ -37,7 +38,7 @@ export function DivergingDeltaChart({
   }
 
   return (
-    <div className="space-y-1.5" role="img" aria-label={`Outcome delta per adoption, scaled to ±${scale.toFixed(2)}`}>
+    <div className="space-y-1.5" role="img" aria-label={`${comparable.length} largest absolute outcome changes among ${items.filter((item) => item.delta != null && Number.isFinite(item.delta)).length} comparable adoptions, scaled to ±${scale.toFixed(2)}`}>
       {comparable.map((it) => {
         const d = it.delta ?? 0;
         const pct = (Math.abs(d) / scale) * 50; // half-width per side
@@ -56,9 +57,9 @@ export function DivergingDeltaChart({
               <span
                 className={clsx(
                   "absolute top-1/2 h-[7px] -translate-y-1/2 rounded-[2px] transition-[width] duration-500",
-                  positive ? "left-1/2 bg-ok/70" : "right-1/2 bg-err/70",
+                  positive ? "left-1/2" : "right-1/2",
                 )}
-                style={{ width: `${pct}%` }}
+                style={{ width: `${pct}%`, background: `color-mix(in srgb, var(--color-${positive ? "ok" : "err"}) 75%, transparent)` }}
                 aria-hidden
               />
             </div>
@@ -74,7 +75,7 @@ export function DivergingDeltaChart({
         );
       })}
       <div className="flex items-center justify-between pt-1 text-[9px] text-fg-dim">
-        {comparable.some((it) => (it.delta ?? 0) < 0) ? <span>← declined</span> : <span>all improved →</span>}
+        <span>← declined</span>
         <span>0</span>
         <span>improved →</span>
       </div>

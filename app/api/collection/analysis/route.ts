@@ -3,8 +3,8 @@ import { parseChartSelection } from "@/lib/chart-analysis";
 import {
   isUnsupportedCollectionSelection,
 } from "@/lib/collection/analysis";
-import { getCollectionSnapshot } from "@/lib/collection/snapshot-service";
-import { readAnalysisReport } from "@/lib/collection/analysis-cache";
+import { requestTelemetry } from "@/lib/collection/telemetry-worker";
+
 import { apiError } from "@/lib/api-http";
 
 export const dynamic = "force-dynamic";
@@ -44,24 +44,14 @@ export async function GET(request: Request) {
   }
 
   try {
-    const snapshot = await getCollectionSnapshot({ forceRefresh: searchParams.get("fresh") === "1" });
-    if (requestedGeneration !== undefined && requestedGeneration !== snapshot.generatedAtMs) {
-      return NextResponse.json(
-        { error: "collection snapshot changed; restart analysis pagination", generatedAtMs: snapshot.generatedAtMs },
-        { status: 409, headers: { "Cache-Control": "private, no-store" } },
-      );
-    }
-    const population = snapshot.value.sessions;
-    const report = readAnalysisReport(population, parsed.selection, {
-      generatedAtMs: snapshot.generatedAtMs,
-      stale: snapshot.stale,
-      refreshing: snapshot.refreshing,
-      partial: snapshot.partial || snapshot.value.aggregate.partial,
-      refreshError: snapshot.refreshError,
-    }, { offset, limit });
-    return NextResponse.json(report, {
-      headers: { "Cache-Control": "private, no-store" },
-    });
+    const result=await requestTelemetry({
+      kind:searchParams.get("view")==="landscape"?"landscape":"analysis",legacy:searchParams.get("legacy")==="1",selection:parsed.selection,
+      generation:requestedGeneration,refresh:searchParams.get("fresh")==="1",offset,limit,query:""
+    },request.signal);
+    const options={headers:{"Cache-Control":"private, no-store"}};
+    if("expired" in result)return NextResponse.json({error:"History changed. Refresh to restart pagination."},{...options,status:409});
+    if("incomplete" in result)return NextResponse.json({error:"History refresh incomplete. Retry shortly."},{...options,status:503});
+    return NextResponse.json(result.page,options);
   } catch (error) {
     return apiError(500, "Collection analysis unavailable", {
       detail: error instanceof Error ? error.message : String(error),

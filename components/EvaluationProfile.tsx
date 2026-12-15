@@ -1,47 +1,51 @@
 import clsx from "clsx";
-import { Activity, Eye, Gauge, Layers3 } from "lucide-react";
+import { fmtInt, fmtPct } from "@/lib/format";
+import { presentSummaryCost } from "@/lib/cost-display";
 import type { RunSummary } from "@/lib/types";
 
 interface Props {
   baseline: { name: string; summary: RunSummary };
   comparison: { name: string; summary: RunSummary };
-  visualContractCount: number;
-  comparableVisualCount: number;
+  visualA: number;
+  visualB: number;
 }
 /** A compact, denominator-honest profile of two runs before the case table. */
-export default function EvaluationProfile({ baseline, comparison, visualContractCount, comparableVisualCount }: Props) {
+export default function EvaluationProfile({ baseline, comparison, visualA, visualB }: Props) {
+  const metrics = (summary: RunSummary, visuals: number) => {
+    const pct = (value?: number) => summary.total > 0 && value != null ? fmtPct(value, 1) : "—";
+    const ci = summary.passAt1Ci95;
+    const interval = summary.total && ci ? ` (${fmtPct(ci.lo)}–${fmtPct(ci.hi)})` : "";
+    return [
+      pct(summary.passRate), pct(summary.passAt1) + interval, pct(summary.passAtK), pct(summary.passPowK),
+      presentSummaryCost(summary).value,
+      summary.totalDurationMs > 0 && Number.isFinite(summary.totalTokensOut)
+        ? (summary.totalTokensOut * 1000 / summary.totalDurationMs).toFixed(1) : "—",
+      fmtInt(summary.totalTokensIn), fmtInt(summary.errored), fmtInt(visuals),
+    ];
+  };
+  const a = metrics(baseline.summary, visualA), b = metrics(comparison.summary, visualB);
+  const labels = ["Pass rate", "pass@1 (95% CI)", "pass@k", "pass^k", "Cost (USD)", "Output tok/s", "Tokens in", "Errors", "Visual contracts"];
   return (
-    <section className="card mb-4 overflow-hidden" aria-labelledby="evaluation-profile-title" data-testid="evaluation-profile">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-bd-subtle bg-bg-subtle/50 px-4 py-3">
-        <div className="flex items-center gap-2">
-          <span className="grid size-7 place-items-center rounded-md text-accent-soft" style={{ background: "color-mix(in srgb, var(--color-accent) 12%, transparent)" }}><Activity aria-hidden="true" className="size-3.5" /></span>
-          <div>
-            <h2 id="evaluation-profile-title" className="text-sm font-medium">Evaluation profile</h2>
-            <p className="text-[11px] text-fg-dim">Outcome shape, throughput, and declared visual coverage. No visual verdict is inferred here.</p>
-          </div>
-        </div>
-        <span className="text-[10px] text-fg-dim mono">A → B</span>
-      </div>
-      <div className="grid gap-3 p-4 lg:grid-cols-[minmax(0,1.35fr)_minmax(250px,0.65fr)]">
-        <div className="rounded-lg border border-bd-subtle bg-bg/55 p-3">
-          <div className="mb-3 flex items-center justify-between gap-3 text-[10px] uppercase tracking-[0.14em] text-fg-muted"><span>Outcome distribution</span><span className="normal-case tracking-normal mono">cases</span></div>
-          <OutcomeBar label={baseline.name} summary={baseline.summary} tone="baseline" />
-          <OutcomeBar label={comparison.name} summary={comparison.summary} tone="comparison" />
-          <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-fg-dim">
-            <Legend color="var(--color-ok)" label="passed" />
-            <Legend color="var(--color-err)" label="failed" />
-            <Legend color="var(--color-warn)" label="error" />
-            <Legend color="var(--color-fg-dim)" label="other" />
-          </div>
-        </div>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-2">
-          <ProfileMetric icon={Gauge} label="Pass rate" a={`${Math.round(baseline.summary.passRate * 100)}%`} b={`${Math.round(comparison.summary.passRate * 100)}%`} delta={comparison.summary.passRate - baseline.summary.passRate} />
-          <ProfileMetric icon={Activity} label="Avg tok/s" a={tokPerSec(baseline.summary)} b={tokPerSec(comparison.summary)} delta={tokPerSecNumber(comparison.summary) - tokPerSecNumber(baseline.summary)} />
-          <ProfileMetric icon={Layers3} label="Visual contracts" a={String(visualContractCount)} b={String(visualContractCount)} note={`${comparableVisualCount} overlap`} />
-          <ProfileMetric icon={Eye} label="Errors" a={String(baseline.summary.errored)} b={String(comparison.summary.errored)} delta={comparison.summary.errored - baseline.summary.errored} lowerIsBetter />
+    <div className="border-t border-bd p-4 grid gap-4 lg:grid-cols-2" data-testid="evaluation-profile">
+      <div className="min-w-0">
+        <p className="mb-3 text-xs leading-5 text-fg-muted">Saved run summaries can cover different cases and sample budgets. The bars include errors and skipped attempts. Visual contracts describe expected artifacts.</p>
+        <OutcomeBar label={baseline.name} summary={baseline.summary} tone="baseline" />
+        <OutcomeBar label={comparison.name} summary={comparison.summary} tone="comparison" />
+        <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-xs text-fg-muted">
+          <Legend color="var(--color-ok)" label="passed" />
+          <Legend color="var(--color-err)" label="failed" />
+          <Legend color="var(--color-warn)" label="error" />
+          <Legend color="var(--color-fg-dim)" label="other" />
         </div>
       </div>
-    </section>
+      <table className="w-full text-xs table-fixed break-words">
+        <thead><tr><th className="text-left">Metric</th><th className="text-right">A · k={baseline.summary.samples ?? "?"}</th><th className="text-right">B · k={comparison.summary.samples ?? "?"}</th></tr></thead>
+        <tbody>{labels.map((label, i) => <tr key={label} className="border-t border-bd">
+          <th scope="row" className="py-2 font-normal text-left text-fg-muted">{label}</th>
+          <td className="text-right tabular-nums">{a[i]}</td><td className="text-right tabular-nums">{b[i]}</td>
+        </tr>)}</tbody>
+      </table>
+    </div>
   );
 }
 
@@ -64,27 +68,6 @@ function OutcomeBar({ label, summary, tone }: { label: string; summary: RunSumma
   );
 }
 
-function ProfileMetric({ icon: Icon, label, a, b, delta, note, lowerIsBetter }: { icon: typeof Gauge; label: string; a: string; b: string; delta?: number; note?: string; lowerIsBetter?: boolean }) {
-  const good = delta == null ? null : lowerIsBetter ? delta < 0 : delta > 0;
-  return (
-    <div className="rounded-lg border border-bd-subtle bg-bg/55 p-3">
-      <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-[0.12em] text-fg-muted"><Icon aria-hidden="true" className="size-3" />{label}</div>
-      <div className="mt-2 flex items-baseline gap-1.5 text-sm mono tabular-nums"><span className="text-fg-muted">{a}</span><span className="text-fg-dim">→</span><span className="font-semibold">{b}</span></div>
-      {delta != null ? <div className={clsx("mt-1 text-[10px] mono", good === true ? "text-ok" : good === false ? "text-err" : "text-fg-dim")}>{delta > 0 ? "+" : ""}{typeof delta === "number" && Math.abs(delta) < 1 ? `${(delta * 100).toFixed(0)}pp` : delta.toFixed(1)}</div> : null}
-      {note ? <div className="mt-1 text-[10px] text-fg-dim mono">{note}</div> : null}
-    </div>
-  );
-}
-
 function Legend({ color, label }: { color: string; label: string }) {
   return <span className="inline-flex items-center gap-1"><span className="size-1.5 rounded-sm" style={{ background: color }} />{label}</span>;
-}
-
-function tokPerSecNumber(summary: RunSummary) {
-  return summary.totalDurationMs > 0 ? summary.totalTokensOut / (summary.totalDurationMs / 1000) : 0;
-}
-
-function tokPerSec(summary: RunSummary) {
-  const value = tokPerSecNumber(summary);
-  return value ? value.toFixed(1) : "—";
 }

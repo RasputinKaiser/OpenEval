@@ -66,6 +66,7 @@ type StorageInventoryEntry = {
   retention: string;
 };
 type StorageInventory = {
+  capacity?: { availableBytes:number; volumeBytes:number; reserveBytes:number; low:boolean } | null;
   generatedAt: number;
   totalBytes: number;
   complete: boolean;
@@ -206,11 +207,15 @@ export default function SettingsClient() {
   }
 
   function update<K extends keyof Settings>(key: K, value: Settings[K]) {
-    setSettings((current) => ({ ...current, [key]: value }));
+    setSettings((current) => ({
+      ...current,
+      [key]: value,
+      ...(key === "defaultHarness" && value !== current.defaultHarness ? { defaultModel: "" } : {}),
+    }));
   }
 
   function updateJudge<K extends keyof JudgeSettings>(key: K, value: JudgeSettings[K]) {
-    setJudge((current) => ({ ...current, [key]: value }));
+    setJudge((current) => ({ ...current, [key]: value, ...(key === "judgeSource" && value !== current.judgeSource ? { judgeModel: "" } : {}) }));
   }
 
   function retryLoading() {
@@ -399,14 +404,14 @@ export default function SettingsClient() {
             <div className="mt-5 space-y-4">
               <Field id="judge-source" label="Saved judge source" hint="Unavailable sources remain visible for recovery but cannot successfully judge until installed/configured.">
                 <select id="judge-source" value={judge.judgeSource} disabled={!settingsReady} onChange={(event) => updateJudge("judgeSource", event.target.value)} className="min-h-11 w-full rounded-lg border border-bd bg-bg px-3 text-sm mono outline-none focus:border-accent focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50">
-                  <option value="">Automatic (environment, then OpenRouter/Codex)</option>
+                  <option value="">Automatic (environment, then Codex)</option>
                   <option value="openrouter">OpenRouter HTTP backend · {environmentOverrides.openrouterKey ? "key detected" : "no key detected"}</option>
                   {sourceOptions.map((h) => <option key={h.id} value={h.id}>{h.label} ({h.id}){h.status !== "available" ? ` · ${h.status}` : ""}</option>)}
                   {staleSource ? <option value={judge.judgeSource}>{judge.judgeSource} · saved custom source</option> : null}
                 </select>
               </Field>
               <Field id="judge-model" label="Saved judge model" hint="Leave automatic to use the selected backend’s safe default. Custom provider ids are supported.">
-                <ModelPicker id="judge-model" value={judge.judgeModel || undefined} onChange={(value) => updateJudge("judgeModel", value ?? "")} harness={judge.judgeSource && judge.judgeSource !== "openrouter" ? judge.judgeSource : undefined} label="Saved judge model" />
+                <ModelPicker id="judge-model" value={judge.judgeModel || undefined} onChange={(value) => updateJudge("judgeModel", value ?? "")} harness={judge.judgeSource || environmentOverrideValues.judgeHarness || "codex"} label="Saved judge model" defaultLabel="Source default" defaultDescription="Use the selected judge source’s default model" />
               </Field>
 
               {(selectedUnavailable || openRouterUnavailable) && (
@@ -471,8 +476,17 @@ export default function SettingsClient() {
                       {inventory.complete ? "measured" : "lower bound"}
                     </span>
                   </div>
+                  {inventory.capacity && <div className="mt-3 text-sm tabular-nums text-fg-muted">
+                    <strong className={inventory.capacity.availableBytes < inventory.capacity.volumeBytes * 0.05 ? "text-warn" : "text-fg"}>
+                      {formatBytes(inventory.capacity.availableBytes)} available
+                    </strong> on the {formatBytes(inventory.capacity.volumeBytes)} data volume
+                    <p className="mt-1 text-xs leading-5">{inventory.capacity.low
+                      ? "Low disk space. Background indexing and saving new telemetry views are paused."
+                      : "Background indexing and new telemetry snapshots pause below " + formatBytes(inventory.capacity.reserveBytes) + " free."}</p>
+                  </div>}
+                  <p className="mt-2 text-xs text-fg-muted">Logical sizes of tracked areas. Shared blocks and other files on the volume affect available space.</p>
                   <div className="mt-4 grid gap-2 sm:grid-cols-2">
-                    {inventory.entries.map((entry) => (
+                    {inventory.entries.slice().sort((a,b)=>b.bytes-a.bytes).map((entry) => (
                       <div key={entry.id} className="rounded-lg border border-bd-subtle p-3">
                         <div className="flex items-baseline justify-between gap-2">
                           <span className="text-xs font-medium">{entry.label}</span>

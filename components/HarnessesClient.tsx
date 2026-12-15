@@ -878,14 +878,14 @@ function CapabilityGroup({ title, icon: Icon, items }: { title: string; icon: ty
   return (
     <div className="rounded-xl border border-bd-subtle bg-bg/40 p-4">
       <div className="flex items-center gap-2 text-xs font-medium"><Icon aria-hidden="true" className="size-4 text-accent-soft" /> {title}</div>
-      <div className="mt-3 grid grid-cols-1 gap-2 min-[440px]:grid-cols-3">
+      <div className="mt-3 grid grid-cols-[repeat(auto-fit,minmax(min(100%,7rem),1fr))] gap-2">
         {items.map(([label, value]) => (
           <div key={label} className="rounded-lg border border-bd-subtle bg-bg px-2.5 py-2">
             <div className={clsx("flex items-center gap-1.5 text-xs font-medium", value === true ? "text-ok" : value === false ? "text-fg-muted" : "text-warn")}>
               {value === true ? <CheckCircle2 aria-hidden="true" className="size-3.5" /> : value === false ? <XCircle aria-hidden="true" className="size-3.5" /> : <AlertCircle aria-hidden="true" className="size-3.5" />}
               {value === true ? "Yes" : value === false ? "No" : "Unknown"}
             </div>
-            <div className="mt-1 text-[9px] leading-3 text-fg-dim">{label}</div>
+            <div className="mt-1 text-xs leading-4 text-fg-muted [overflow-wrap:anywhere]">{label}</div>
           </div>
         ))}
       </div>

@@ -1,15 +1,16 @@
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = path.join(root, '.pages-dist');
-const allowed = ['screenshots','demos','.nojekyll','404.html','icon.svg','index.html','robots.txt','site.js','sitemap.xml','social.svg','social.png','styles.css'];
+const allowed = ['OpenEval-One.jpg','OpenEval-One.mp4','screenshots','demos','.nojekyll','404.html','icon.svg','index.html','robots.txt','site.js','sitemap.xml','social.svg','social.png','styles.css'];
 assert.deepEqual(fs.readdirSync(out).sort(), allowed.sort(), 'Only public website assets may be deployed');
 const html = fs.readFileSync(path.join(out,'index.html'),'utf8');
 const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);
 assert.equal(new Set(ids).size, ids.length, 'IDs must be unique');
-for (const [,target] of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
+for (const [,target] of html.matchAll(/(?:href|src|poster)="([^"]+)"/g)) {
   if (target.startsWith('#')) { if(target.length>1) assert.ok(ids.includes(target.slice(1)), `Missing anchor ${target}`); continue; }
   if (/^https:\/\//.test(target)) {
     const url = new URL(target);
@@ -58,3 +59,19 @@ for (const name of fs.readdirSync(path.join(out, 'screenshots'))) {
   }
 }
 console.log('Screenshot metadata privacy checks passed.');
+
+const reviewed = {
+  'OpenEval-One.mp4': '7af4ddb6083f451b243acb711031c0fe3e54e441c1b88e191f71585181387e3b',
+  'OpenEval-One.jpg': '8a008078af44380ada044464dcffa2a0029ec508f3354ce7623886703d66831d',
+};
+for (const [file, expected] of Object.entries(reviewed)) {
+  const hash = createHash('sha256').update(fs.readFileSync(path.join(out, file))).digest('hex');
+  assert.equal(hash, expected, 'Only the reviewed film and poster can be published');
+}
+const film = html.match(/<video\b[^>]*>/)?.[0] || '';
+assert.match(film, /controls/);
+assert.match(film, /preload="none"/);
+assert.doesNotMatch(film, /autoplay/);
+assert.match(html, /<source src="OpenEval-One.mp4" type="video\/mp4">/);
+assert.ok(html.includes('id="film"') && html.includes('repeated cache reads'));
+console.log('Film, poster, playback settings and usage context verified.');

@@ -4,15 +4,18 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import clsx from "clsx";
-import { Activity, LayoutDashboard, MoreHorizontal, Radio, X } from "lucide-react";
-import { SECTIONS } from "./Sidebar";
+import { Boxes, BookMarked, Gauge, LayoutDashboard, MoreHorizontal, Search, X } from "lucide-react";
+import {workspaceActive as routeActive} from "./navigation";
+import { PRIMARY_SECTIONS as SECTIONS } from "./Sidebar";
 import SupportLinks from "./SupportLinks";
 import { useFocusTrap } from "@/lib/use-focus-trap";
 
 const PRIMARY_ITEMS = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
-  { href: "/live", label: "Live", icon: Radio },
-  { href: "/runs", label: "Runs", icon: Activity },
+  { href: "/collection", label: "Collection", icon: Boxes },
+  { href: "/passages", label: "Search", icon: Search },
+  { href: "/telemetry", label: "Telemetry", icon: Gauge },
+  { href: "/collection/reading", label: "Library", icon: BookMarked },
 ] as const;
 
 const MORE_ITEMS = SECTIONS.flatMap((section) => section.items).filter(
@@ -51,12 +54,7 @@ export default function MobileNav() {
     }
   }, [open]);
 
-  function isActive(href: string): boolean {
-    if (href === "/") return pathname === "/";
-    if (href === "/runs") return pathname === "/runs" || /^\/runs\/(?!new(?:\/|$)|compare(?:\/|$)|leaderboard(?:\/|$))[^/]+/.test(pathname);
-    if (href === "/collection") return pathname === "/collection";
-    return pathname === href || pathname.startsWith(`${href}/`);
-  }
+  const isActive = (href:string) => routeActive(pathname,href);
 
   const moreActive = MORE_ITEMS.some((item) => isActive(item.href));
 
@@ -71,14 +69,14 @@ export default function MobileNav() {
         className="mobile-nav-shell fixed inset-x-0 bottom-0 z-50 border-t backdrop-blur md:hidden"
         style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
       >
-        <div className="mobile-nav__grid grid h-16 grid-cols-4">
+        <div className="mobile-nav__grid grid h-16 grid-cols-6">
           {PRIMARY_ITEMS.map((item) => {
             const active = isActive(item.href);
             const Icon = item.icon;
             return (
               <Link
                 key={item.href}
-                href={item.href}
+                href={item.href==="/" ? "/?dashboard=1" : item.href}
                 aria-current={active ? "page" : undefined}
                 className={clsx(
                   "mobile-nav__item flex min-w-0 flex-col items-center justify-center gap-1 text-[10px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent",
@@ -86,7 +84,7 @@ export default function MobileNav() {
                 )}
               >
                 <Icon aria-hidden="true" className="size-5" />
-                <span>{item.label}</span>
+                <span>{item.href==="/"?"Home":item.label}</span>
               </Link>
             );
           })}
@@ -140,14 +138,15 @@ export default function MobileNav() {
                 if (items.length === 0) return null;
                 return (
                   <div key={section.label ?? si}>
-                    {section.label && <div className="mobile-more__section-title px-3 pb-1 pt-3 text-[10px] uppercase tracking-widest select-none">{section.label}</div>}
+                    {section.label && <div className="mobile-more__section-title px-3 pb-1 pt-3 text-xs font-medium uppercase tracking-wide select-none">{section.label}</div>}
                     {items.map((item) => {
                       const active = isActive(item.href);
                       const Icon = item.icon;
                       return (
                         <Link
                           key={item.href}
-                          href={item.href}
+                          href={item.href==="/" ? "/?dashboard=1" : item.href}
+                          prefetch={false}
                           onClick={closeMore}
                           aria-current={active ? "page" : undefined}
                           className={clsx(

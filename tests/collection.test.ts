@@ -542,6 +542,7 @@ test("collection model rollups sanitize local model paths and expose pricing evi
   assert.equal((agg.byModel[0] as any).familyRateSessions, 1);
   assert.equal((agg.byModel[0] as any).listedRateSessions, 0);
   assert.equal((agg.usageSummary as any).sessionsWithPricedUsage, 1);
+  assert.equal(agg.byModel[0].pricedSessions, 1);
 });
 
 test("displayModelId drops username-bearing home paths from local model ids", async () => {

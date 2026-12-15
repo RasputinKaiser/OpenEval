@@ -16,8 +16,14 @@ function validStoredText(value: unknown, max: number): string {
 }
 
 export function boundedRunInt(value: unknown): number {
-  const number = typeof value === "number" ? value : Number(value);
-  return Number.isInteger(number) && number >= 1 && number <= 8 ? number : 1;
+  return parseRunCount(value) ?? 1;
+}
+
+export function parseRunCount(value: unknown, min = 1, max = 8): number | null {
+  const raw = typeof value === "string" ? value.trim() : value;
+  if (typeof raw !== "number" && (typeof raw !== "string" || !/^\d+$/.test(raw))) return null;
+  const parsed = Number(raw);
+  return Number.isInteger(parsed) && parsed >= min && parsed <= max ? parsed : null;
 }
 
 /** Treat localStorage as untrusted input; old/corrupt values never reach run creation. */
@@ -26,18 +32,9 @@ export function sanitizeRunDefaults(value: unknown): RunSettings {
   return {
     defaultHarness: validStoredText(object.defaultHarness, 120),
     defaultModel: validStoredText(object.defaultModel, 200),
-    defaultParallel: strictStoredRunInt(object.defaultParallel),
-    defaultSamples: strictStoredRunInt(object.defaultSamples),
+    defaultParallel: boundedRunInt(object.defaultParallel),
+    defaultSamples: boundedRunInt(object.defaultSamples),
   };
-}
-
-function strictStoredRunInt(value: unknown): number {
-  if (typeof value === "number") return Number.isInteger(value) && value >= 1 && value <= 8 ? value : 1;
-  if (typeof value === "string" && /^\d+$/.test(value.trim())) {
-    const parsed = Number(value.trim());
-    return Number.isInteger(parsed) && parsed >= 1 && parsed <= 8 ? parsed : 1;
-  }
-  return 1;
 }
 
 export function readRunDefaults(): RunSettings {

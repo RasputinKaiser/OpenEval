@@ -14,7 +14,9 @@ for (const name of ['index.html', '404.html', 'styles.css', 'site.js', 'social.s
   if (/\{\{[A-Z_]+\}\}/.test(content)) throw new Error(`Unresolved template in ${name}`);
   fs.writeFileSync(path.join(out, name), content);
 }
-fs.copyFileSync(path.join(root, 'site/social.png'), path.join(out, 'social.png'));
+for (const name of ['social.png', 'OpenEval-One.jpg', 'OpenEval-One.mp4']) {
+  fs.copyFileSync(path.join(root, 'site', name), path.join(out, name));
+}
 fs.copyFileSync(path.join(root, 'public/icon.svg'), path.join(out, 'icon.svg'));
 fs.writeFileSync(path.join(out, '.nojekyll'), '');
 fs.writeFileSync(path.join(out, 'robots.txt'), 'User-agent: *\nAllow: /\nSitemap: https://rasputinkaiser.github.io/OpenEval/sitemap.xml\n');

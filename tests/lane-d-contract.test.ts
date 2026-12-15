@@ -29,7 +29,9 @@ test("loading states announce progress without exposing decorative skeletons", (
     assert.match(source, /role="status"/i, `${route} must expose a status region`);
     assert.match(source, /aria-live="polite"/i, `${route} must announce loading progress politely`);
     assert.match(source, /sr-only/, `${route} must contain a short screen-reader loading message`);
-    assert.match(source, /aria-hidden="true"/, `${route} skeleton bars must be decorative`);
+    assert.match(source, /import { Bar } from "@\/components\/shimmer"/);
+    assert.match(source, /<Bar /);
+    assert.match(read("components/shimmer.tsx"), /aria-hidden="true"/, `${route} skeleton bars must be decorative`);
   }
 });
 
