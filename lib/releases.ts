@@ -1,4 +1,7 @@
-export const RELEASES_URL = "https://github.com/RasputinKaiser/OpenEval/releases";
+export const REPOSITORY_URL = "https://github.com/RasputinKaiser/OpenEval";
+export const PROJECT_SITE_URL = "https://rasputinkaiser.github.io/OpenEval/";
+export const RELEASES_URL = `${REPOSITORY_URL}/releases`;
+export const installedReleaseUrl = (version: string) => `${RELEASES_URL}/tag/v${encodeURIComponent(version)}`;
 
 export function stableVersion(value: unknown): number[] | null {
   if (typeof value !== "string" || !/^v?\d+\.\d+\.\d+$/.test(value)) return null;

@@ -32,7 +32,7 @@ nvm use
 npm run open
 ```
 
-Open [http://localhost:3000](http://localhost:3000) (or the port printed by
+Open [http://127.0.0.1:3000](http://127.0.0.1:3000) (or the port printed by
 Next.js). Node 22 and npm 10 are the supported setup toolchain. The
 dashboard itself is local-first, but running an evaluation requires at least
 one supported agent CLI installed and authenticated on the same machine.

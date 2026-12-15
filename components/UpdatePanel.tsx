@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Download, ExternalLink, RefreshCw } from "lucide-react";
 import packageInfo from "@/package.json";
-import { RELEASES_URL } from "@/lib/releases";
+import { installedReleaseUrl, PROJECT_SITE_URL, REPOSITORY_URL } from "@/lib/releases";
 
 const { version } = packageInfo;
 
@@ -20,6 +20,7 @@ export default function UpdatePanel() {
     const controller = new AbortController();
     request.current = controller;
     setBusy(true); setError("");
+    setRelease(null);
     try {
       const response = await fetch("/api/updates", { signal: controller.signal });
       const result = await response.json();
@@ -41,15 +42,28 @@ export default function UpdatePanel() {
     </div>
     <p className="mt-3 text-sm text-muted">Checks GitHub only when you ask. Your sessions and settings are not sent.</p>
     <div aria-live="polite" aria-atomic="true" className="mt-3 text-sm">
-      {error ? <p className="text-err">{error}</p> : release ? <p>{release.available ? `${release.latest} is available.` : `No newer stable release is available. Latest release: ${release.latest}.`}</p> : null}
+      {error ? <p className="text-err">{error}</p> : release ? <p>{release.available ? `${release.latest} is available.` : `You’re up to date. The latest stable release is ${release.latest}.`}</p> : null}
     </div>
-    <a className="mt-2 inline-flex min-h-11 items-center gap-2 rounded-md text-sm text-accent underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent" href={release?.url ?? RELEASES_URL} target="_blank" rel="noopener noreferrer">{release?.available ? "Get update & release notes" : "View releases"}<ExternalLink aria-hidden="true" className="size-3.5" /></a>
+    <nav aria-label="OpenEval resources" className="mt-2 flex flex-wrap gap-x-5 text-sm">
+      {[
+        [release?.available ? "Read update notes" : "Installed release notes", release?.available ? release.url : installedReleaseUrl(version)],
+        ["Interactive tour", PROJECT_SITE_URL + "#explore"],
+        ["Setup guide", REPOSITORY_URL + "/blob/main/docs/getting-started.md"],
+      ].map(([label, href]) => (
+        <a key={label} className="inline-flex min-h-11 items-center gap-2 rounded-md text-accent underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent" href={href} target="_blank" rel="noopener noreferrer">
+          {label}<ExternalLink aria-hidden="true" className="size-3.5" />
+        </a>
+      ))}
+    </nav>
     <details className="mt-2 text-sm"><summary className="min-h-11 cursor-pointer py-3 font-medium">How to install an update</summary>
-      <div className="space-y-3 text-muted"><p>Stop OpenEval and any running evaluations first. Save local code changes before switching versions. In your OpenEval folder, fetch releases and check your checkout:</p>
+      <div className="space-y-3 text-muted">
+        <p>Check for updates first. Stop OpenEval and any evaluations, back up your data folder and save local edits. In a Git checkout, run</p>
         <pre className="overflow-x-auto rounded-lg border border-bd p-3 text-xs text-fg"><code>{"git status --short\ngit fetch origin --tags"}</code></pre>
-        <p>With a clean checkout, switch to the release tag shown above, then rebuild and restart:</p>
-        <pre className="overflow-x-auto rounded-lg border border-bd p-3 text-xs text-fg"><code>{`git switch --detach ${release?.available ? release.latest : `v${version}`}\nnpm run setup\nnpm run open`}</code></pre>
-        <p>Keep your existing data folder and environment settings. This panel checks releases; installation runs in your terminal so rebuilding cannot interrupt the server serving this page.</p>
+        {release?.available ? <>
+          <p>Once the checkout is clean, switch to {release.latest} and restart.</p>
+          <pre className="overflow-x-auto rounded-lg border border-bd p-3 text-xs text-fg"><code>{`git switch --detach ${release.latest}\nnpm run open`}</code></pre>
+        </> : <p>When a newer stable release is available, its exact install command will appear here.</p>}
+        <p>Keep your data root and environment settings. The launcher prepares changed dependencies and rebuilds the app automatically. For a source archive, follow the setup guide.</p>
       </div>
     </details>
   </section>;

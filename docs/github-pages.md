@@ -1,70 +1,38 @@
 # Public project website
 
-The OpenEval project site is published at https://rasputinkaiser.github.io/OpenEval/.
-It is a static introduction, interactive illustration, installation guide, and
-index of documentation/community links, plus an illustrative chart-to-transcript explorer
-and three playable reference solutions. The Node/SQLite dashboard runs locally;
-GitHub Pages does not host its server, APIs, or private transcript data.
+[Try Collection and the reader](https://rasputinkaiser.github.io/OpenEval/#explore) without installing OpenEval. The static site runs in the browser. The Node and SQLite application runs separately on your machine. The website has no connection to your local sessions.
+
+## What the tour shows
+
+- **Collection and the reader** share one selection. Each of the 12 weekly bars uses session counts from the fictional release archive. Each week opens one hand-written example. Search covers the conversation, agent, date, project, recorded note and tool result. It searches the 12 samples, not all 681 sessions in the release captures.
+- **Screenshots** come from the production app with the 681-session demo. The four JPEGs match the v0.3.0 release assets. Two older PNGs remain available at their original URLs. See [capture provenance](../media/screenshots/README.md).
+- **[One damn chat](https://rasputinkaiser.github.io/OpenEval/#film)** opens with aggregate personal usage figures, then follows the fictional Nightjar project. The 130.28B total includes repeated cache reads. Playback starts on request.
+- **Evaluations** uses illustrative results. Select a run and inspect the attempts to see how a failure leads to the relevant exchange. The three playable references come from the repository's visual coding cases.
 
 ## Edit and preview
 
-Edit `site/index.html`, `site/styles.css`, and `site/site.js`. The chart uses
-explicit example data; never present it as measured agent performance.
+Edit `site/index.html`, `site/styles.css` and `site/site.js`. Build the public folder and check the result with Node 22.
 
-```bash
+```sh
 node scripts/build-pages.mjs
 node scripts/check-pages.mjs
+node --check site/site.js
 python3 -m http.server 3180 --bind 127.0.0.1 --directory .pages-dist
 ```
 
-The dependency-free build inserts the package version and counts the checked-in
-case definitions. It copies only an explicit list of public website assets into
-`.pages-dist/`. The three `demos/` files come from an explicit reference-solution allowlist and
-receive a restrictive Content Security Policy. The website loads one demo at a
-time only after Play, in an iframe with `sandbox="allow-scripts"` and no same-origin
-permission. Stop removes the frame; switching demos stops playback. No runtime
-database, private transcript, environment file, or application bundle belongs in
-that artifact. The included PNG is the raster social-card
-counterpart of `site/social.svg`; update them together when branding changes.
+Open [the local preview](http://127.0.0.1:3180/). To test film chapter jumps, serve the same folder with a server that supports HTTP byte ranges. Some versions of Python's simple server only support full downloads.
+
+Check the following before publishing.
+
+1. Select a week with the mouse, arrow keys, Home and End. Search for `tide`, step through both results, try a query with no matches and clear it. Check that a hit in a note or tool result opens the right view.
+2. Switch themes, check a narrow phone layout, and try opening and dismissing the mobile menu from the keyboard. Check the layout with reduced motion.
+3. Open each full-size screenshot, play a film chapter and compare the installation command to the README.
+4. Select an evaluation, filter for failures, inspect an attempt, then close the dialog with Escape. Run a reference demo and stop it.
 
 ## Publish
 
-`.github/workflows/pages.yml` validates site changes in pull requests. On relevant
-pushes to `main`, or a manual workflow dispatch, it uploads the static artifact and
-deploys through the `github-pages` environment. Only the deploy job gets Pages
-write and OIDC permissions; pull requests cannot deploy. GitHub Pages uses the
-GitHub Actions publishing source. No third-party hosting token is needed.
+The build reads the package version and case count, then copies an explicit list of assets into `.pages-dist/`. Manrope and Fraunces are self-hosted Latin variable fonts from Fontsource. Their SIL Open Font Licenses travel with the fonts in `site/fonts/`. The build gives CSS and JavaScript a content revision.
 
-The default project URL requires no custom DNS. If a custom domain is added later,
-update the canonical/OG URLs, robots/sitemap, and the 404 home and stylesheet links.
-Configure DNS and verify domain ownership before pointing the repository at it.
+The checks compare the released film, poster and gallery images against reviewed SHA-256 hashes. Review new media before updating the hashes. Keep local databases, personal transcripts, environment files, production notes and raw captures outside the artifact. A playable reference loads in a sandboxed iframe only on request. Switching or stopping the demo removes its frame.
 
-Run browser checks in desktop light/dark themes and narrow layouts; exercise
-chart hover/focus, pin, metric selection, Escape, clipboard success/failure,
-anchor navigation, and native FAQ disclosures. Respect reduced motion. Validate
-the live page and assets after the deployment succeeds; a green build alone is
-not proof that the public page rendered correctly.
-
-## Initial verification
-
-The initial site passed the allowlisted-artifact and internal-link checks, JavaScript
-syntax validation, and the repository public-file audit. Computer Use verified the
-rendered homepage in dark/light themes, persistent theme selection, 320px and 400px
-CSS viewports without horizontal overflow, chart metric selection and keyboard
-pinning, Escape clearing all pins, installation-command copying, and reduced motion
-(the route animation computed to `none`). The illustration remains explicitly
-labelled as example data rather than measured benchmark performance.
-
-The extended tour was verified through Computer Use: switching the example run to
-Tool revision and filtering failures shows exactly six attempts, matching 34/40
-passes in the chart. Attempt 40 opens its matching transcript and expandable failed
-checks. Escape closes the native modal. The route reference advances from Start to
-Signal bridge by keyboard; the marble reference pauses and Stop removes its frame.
-
-## Real application captures
-
-The website and repository README share two reviewed screenshots from `media/screenshots/`. The build copies only the named images, and the check verifies exact output bytes and rejects embedded text/EXIF metadata. Capture provenance and privacy review are documented alongside the source images. Gallery images load lazily and link directly to the full-resolution file without requiring JavaScript. Their values are explicitly labelled as capture-time personal installation data, separate from illustrative tour data.
-
-## Release film
-
-The native player at [#film](https://rasputinkaiser.github.io/OpenEval/#film) uses the approved portrait MP4 and poster in `site/`. The build copies both files by name. The Pages check pins the SHA-256 of each reviewed file, checks for user-controlled playback and verifies the link targets. A new cut requires a fresh review and updated hashes. Keep capture folders, production notes and local transcripts out of the site.
+[GitHub Pages](../.github/workflows/pages.yml) builds the site for pull requests and deploys relevant changes on `main` through the `github-pages` environment. After deployment, check the public page and its assets under the `/OpenEval/` project path. Keep the canonical URL, social cards, sitemap, robots file and 404 links in sync if that path changes.

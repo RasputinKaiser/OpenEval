@@ -6,11 +6,27 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = path.join(root, '.pages-dist');
 const { version } = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Pages requires a stable package version');
-function countCases(dir) { return fs.readdirSync(dir, { withFileTypes: true }).reduce((n, entry) => n + (entry.isDirectory() ? countCases(path.join(dir, entry.name)) : entry.name.endsWith('.case.json') ? 1 : 0), 0); }
+function countCases(dir) {
+  return fs
+    .readdirSync(dir, { withFileTypes: true })
+    .reduce(
+      (n, entry) =>
+        n +
+        (entry.isDirectory()
+          ? countCases(path.join(dir, entry.name))
+          : entry.name.endsWith('.case.json')
+            ? 1
+            : 0),
+      0,
+    );
+}
 fs.mkdirSync(out, { recursive: true });
 // Only these public website files are published; never package the checkout or runtime data.
 for (const name of ['index.html', '404.html', 'styles.css', 'site.js', 'social.svg']) {
-  const content = fs.readFileSync(path.join(root, 'site', name), 'utf8').replaceAll('{{VERSION}}', version).replaceAll('{{CASE_COUNT}}', String(countCases(path.join(root, 'cases'))));
+  const content = fs
+    .readFileSync(path.join(root, 'site', name), 'utf8')
+    .replaceAll('{{VERSION}}', version)
+    .replaceAll('{{CASE_COUNT}}', String(countCases(path.join(root, 'cases'))));
   if (/\{\{[A-Z_]+\}\}/.test(content)) throw new Error(`Unresolved template in ${name}`);
   fs.writeFileSync(path.join(out, name), content);
 }
@@ -19,8 +35,14 @@ for (const name of ['social.png', 'OpenEval-One.jpg', 'OpenEval-One.mp4']) {
 }
 fs.copyFileSync(path.join(root, 'public/icon.svg'), path.join(out, 'icon.svg'));
 fs.writeFileSync(path.join(out, '.nojekyll'), '');
-fs.writeFileSync(path.join(out, 'robots.txt'), 'User-agent: *\nAllow: /\nSitemap: https://rasputinkaiser.github.io/OpenEval/sitemap.xml\n');
-fs.writeFileSync(path.join(out, 'sitemap.xml'), '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://rasputinkaiser.github.io/OpenEval/</loc></url></urlset>\n');
+fs.writeFileSync(
+  path.join(out, 'robots.txt'),
+  'User-agent: *\nAllow: /\nSitemap: https://rasputinkaiser.github.io/OpenEval/sitemap.xml\n',
+);
+fs.writeFileSync(
+  path.join(out, 'sitemap.xml'),
+  '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://rasputinkaiser.github.io/OpenEval/</loc></url></urlset>\n',
+);
 console.log(`Built OpenEval ${version} project site (${countCases(path.join(root, 'cases'))} cases).`);
 
 const demos = ['map-route-planner-v2.html', 'kinetic-marble-lab.html', 'firefly-garden.html'];
@@ -33,14 +55,33 @@ for (const name of demos) {
   fs.writeFileSync(path.join(out, 'demos', name), protectedDocument);
 }
 
-const assetRevision = createHash('sha256').update(fs.readFileSync(path.join(out, 'styles.css'))).update(fs.readFileSync(path.join(out, 'site.js'))).digest('hex').slice(0, 12);
+const assetRevision = createHash('sha256')
+  .update(fs.readFileSync(path.join(out, 'styles.css')))
+  .update(fs.readFileSync(path.join(out, 'site.js')))
+  .digest('hex')
+  .slice(0, 12);
 for (const name of ['index.html', '404.html']) {
   const page = path.join(out, name);
-  const html = fs.readFileSync(page, 'utf8').replace(/(href="(?:\/OpenEval\/)?styles\.css)"/g, `$1?v=${assetRevision}"`).replace('src="site.js"', `src="site.js?v=${assetRevision}"`);
+  const html = fs
+    .readFileSync(page, 'utf8')
+    .replace(/(href="(?:\/OpenEval\/)?styles\.css)"/g, `$1?v=${assetRevision}"`)
+    .replace('src="site.js"', `src="site.js?v=${assetRevision}"`);
   fs.writeFileSync(page, html);
 }
 
 fs.mkdirSync(path.join(out, 'screenshots'), { recursive: true });
-for (const name of ['collection-overview.png', 'model-analytics.png']) {
+for (const name of [
+  'collection-overview.png',
+  'model-analytics.png',
+  'Collection.jpg',
+  'Telemetry.jpg',
+  'Transcript.jpg',
+  'Replay.jpg',
+]) {
   fs.copyFileSync(path.join(root, 'media/screenshots', name), path.join(out, 'screenshots', name));
+}
+
+fs.mkdirSync(path.join(out, 'fonts'), { recursive: true });
+for (const name of ['manrope.woff2', 'fraunces.woff2', 'manrope-OFL.txt', 'fraunces-OFL.txt']) {
+  fs.copyFileSync(path.join(root, 'site/fonts', name), path.join(out, 'fonts', name));
 }

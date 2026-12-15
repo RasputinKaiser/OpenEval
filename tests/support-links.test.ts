@@ -3,22 +3,22 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 
+import { SUPPORT_LINKS } from "../components/SupportLinks";
+import { installedReleaseUrl } from "../lib/releases";
+
 const ROOT = path.join(__dirname, "..");
 const read = (file: string) => fs.readFileSync(path.join(ROOT, file), "utf8");
 
 test("support surface exposes the canonical outbound links with safe external navigation", () => {
   const source = read("components/SupportLinks.tsx");
-  const links = [
+  assert.deepEqual(SUPPORT_LINKS.map(({ label, href }) => [label, href]), [
+    ["GitHub repository", "https://github.com/RasputinKaiser/OpenEval"],
+    ["Project site", "https://rasputinkaiser.github.io/OpenEval/"],
     ["Support OpenEval", "https://ko-fi.com/rasputinkaiser"],
     ["Contact on X", "https://x.com/RasputinKaiser"],
-    ["Other projects", "https://ras.artificiallexicon.com/"],
-    ["Learning AI", "https://www.artificiallexicon.com/"],
-  ] as const;
-
-  for (const [label, href] of links) {
-    assert.match(source, new RegExp(`label: "${label}"`));
-    assert.match(source, new RegExp(href.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
-  }
+  ]);
+  const { version } = JSON.parse(read("package.json"));
+  assert.equal(installedReleaseUrl(version), "https://github.com/RasputinKaiser/OpenEval/releases/tag/v" + version);
   assert.match(source, /target="_blank"/);
   assert.match(source, /rel="noopener noreferrer"/);
   assert.match(source, /OpenEval is free and local-first/);
@@ -34,4 +34,14 @@ test("support links are reachable from both persistent desktop and mobile naviga
   assert.match(mobile, /<SupportLinks headingId="mobile-support-links-title" \/>/);
   assert.match(mobile, /useFocusTrap\(panelRef, open\)/);
   assert.match(readme, /\]\(https:\/\/ko-fi\.com\/rasputinkaiser\)/);
+});
+
+test("settings and the public quick start use the same automatic launcher", () => {
+  const panel = read("components/UpdatePanel.tsx");
+  assert.match(panel, /installedReleaseUrl\(version\)/);
+  assert.match(panel, /release\?\.available/);
+  assert.doesNotMatch(panel, /npm run setup/);
+  for (const file of ["components/UpdatePanel.tsx", "site/index.html", "README.md"]) {
+    assert.match(read(file), /npm run open/, file);
+  }
 });
