@@ -101,3 +101,14 @@ export function readerReturn(saved: unknown, current: string, now = Date.now()) 
   }
   return { href: from, label };
 }
+
+// The excerpt in a result URL identifies a specific indexed revision. Restore
+// that result only when it is still uniquely present in the same search.
+export function returnedResult(saved: unknown, current: string, links: string[], now = Date.now()) {
+  if (!saved || typeof saved !== "object" || !("to" in saved) || typeof saved.to !== "string") return;
+  const origin = readerReturn(saved, saved.to, now);
+  if (origin?.label !== "search results" || origin.href !== current) return;
+  const i = links.indexOf(saved.to);
+  if (i === -1 || links.lastIndexOf(saved.to) !== i) return;
+  return i;
+}

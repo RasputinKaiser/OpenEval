@@ -12,6 +12,9 @@ import {
   MAX_REASONING_PARAGRAPHS,
 } from "../components/live/AgentReasoningBlock";
 
+import { timelinePage } from "../components/live/live-shared";
+import type { LiveTranscriptTurn } from "../lib/live";
+
 const ROOT = path.join(__dirname, "..");
 const read = (relativePath: string) => fs.readFileSync(path.join(ROOT, relativePath), "utf8");
 
@@ -53,6 +56,40 @@ test("rendered reasoning uses disclosure, metadata, and safe unavailable copy", 
   assert.match(truncated, /Preview truncated/);
   assert.match(truncated, /truncated reasoning marker/);
   assert.doesNotMatch(truncated, /\(truncated reasoning\)/);
+});
+
+test("the Live drawer shows a readable first line only for an available recorded note", () => {
+  const render = (preview: string) => renderToStaticMarkup(React.createElement(AgentReasoningBlock, {
+    preview, showExcerpt: true, at: 1_720_000_000_000,
+  })).split("</summary>")[0];
+  const summary = render("The bridge opens before dawn.\nA separate paragraph.");
+  assert.match(summary, /The bridge opens before dawn/);
+  assert.doesNotMatch(summary, /A separate paragraph/);
+  assert.match(summary, /<time/);
+  assert.doesNotMatch(render("x".repeat(3000)), /x{200}/);
+  for (const marker of ["(encrypted reasoning)", "(1 thinking block)", "(truncated reasoning)"]) {
+    const hidden = render(marker);
+    assert.ok(!hidden.includes(marker));
+    assert.match(hidden, /Content unavailable|Preview truncated/);
+  }
+});
+
+test("Live timeline pages start at the newest evidence and keep chronological order", () => {
+  const turns = Array.from({ length: 53 }, (_, i): LiveTranscriptTurn => ({
+    type: "message", label: "Assistant", severity: i === 2 ? "error" : i === 50 ? "warning" : "info",
+    preview: `note ${i}`, ...(i % 2 ? { reasoning: { source: "generic", kind: "summary" } as const } : {}),
+  }));
+  const latest = timelinePage(turns, "all", 0);
+  assert.equal(latest.rows.length, 24);
+  assert.deepEqual(latest.counts, { all: 53, notes: 26, issues: 2 });
+  assert.deepEqual(latest.rows, turns.slice(-24));
+  const earlier = timelinePage(turns, "all", 1);
+  const oldest = timelinePage(turns, "all", 2);
+  assert.deepEqual([...oldest.rows, ...earlier.rows, ...latest.rows], turns);
+  assert.deepEqual(timelinePage(turns, "issues", 0).rows, [turns[2], turns[50]]);
+  assert.deepEqual(timelinePage(turns, "notes", 1).rows, [turns[1], turns[3]]);
+  assert.deepEqual(timelinePage(turns.slice(0, 3), "all", 2).rows, turns.slice(0, 3));
+  assert.deepEqual(timelinePage([], "all", 0).rows, []);
 });
 
 test("agent reasoning has an explicit bounded disclosure contract", () => {

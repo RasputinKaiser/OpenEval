@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { pickerPlacement } from "../components/useSearchablePicker";
 
 const ROOT = path.join(__dirname, "..");
 const read = (file: string) => fs.readFileSync(path.join(ROOT, file), "utf8");
@@ -20,6 +21,16 @@ test("New Run keeps phone-width controls usable and visibly focusable", () => {
   assert.match(client, /id="run-samples"[\s\S]*inputMode="numeric"[\s\S]*min-h-11/);
   assert.match(client, /data-testid="start-blockers"/);
   assert.match(client, /focus-visible:ring-2 focus-visible:ring-accent/);
+});
+
+test("short menus keep the options reachable when search and custom inputs grow", () => {
+  assert.deepEqual(pickerPlacement(248, 93, 384, 32), { above: true, maxHeight: 248, scrollTogether: true });
+  assert.deepEqual(pickerPlacement(100, 348, 384, 32), { above: false, maxHeight: 348, scrollTogether: true });
+  for (const preferred of [320, 384]) {
+    assert.deepEqual(pickerPlacement(600, 550, preferred, 16), { above: false, maxHeight: preferred, scrollTogether: false });
+    assert.equal(pickerPlacement(340, 300, preferred, 16).scrollTogether, false);
+    assert.equal(pickerPlacement(-4, -12, preferred, 16).maxHeight, 0);
+  }
 });
 
 test("Harness and model pickers share keyboard navigation and expose touch-sized options", () => {

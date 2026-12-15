@@ -17,11 +17,12 @@ import {
   X,
   Zap,
 } from "lucide-react";
+import { Sparkline } from "../Sparkline";
 import { compactDisplayPath } from "@/lib/redaction";
 import { fmtDateTime, fmtStableDateTime, fmtTime } from "@/lib/format";
 import { useFocusTrap } from "@/lib/use-focus-trap";
 import type { LiveSession, LiveSessionDetailResult, LiveSessionListItem, LiveTranscriptTurn, MetricSource, TranscriptResult } from "@/lib/live";
-import { collectionTranscriptHref, decimateUsageSegments, displayText, fmt, fmtBytes, fmtMs, fmtUsd } from "./live-shared";
+import { collectionTranscriptHref, decimateUsageSegments, displayText, fmt, fmtBytes, fmtMs, fmtUsd, timelinePage, type TimelineFilter } from "./live-shared";
 import { AgentReasoningBlock, isAgentReasoningTurn } from "./AgentReasoningBlock";
 import { IncidentBadges, ListStack, LoadingSkeletonRows, MetricGroup, QualityBadge, SourceChip, StatusPill, TinyMetric } from "./LivePrimitives";
 
@@ -41,14 +42,14 @@ const SOURCE_BORDER: Record<MetricSource, string> = {
   malformed: "border-err/15 bg-err/5",
 };
 
-function MetricCard({ label, value, source }: { label: string; value: string; source?: MetricSource }) {
+function SessionMetric({ label, value, source }: { label: string; value: string; source?: MetricSource }) {
   return (
-    <div className={clsx("rounded-lg border border-bd bg-bg/45 p-3", source && SOURCE_BORDER[source])}>
-      <div className="mb-1 flex items-center justify-between gap-2 text-[10px] uppercase tracking-[0.12em] text-fg-muted">
-        <span>{label}</span>
+    <div className="min-w-0">
+      <dt className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-fg-muted">
+        {label}
         {source && <SourceChip label={source} source={source} />}
-      </div>
-      <div className="mono truncate text-base font-medium tabular-nums text-fg">{value}</div>
+      </dt>
+      <dd className="text-sm font-medium tabular-nums text-fg [overflow-wrap:anywhere]">{value}</dd>
     </div>
   );
 }
@@ -56,7 +57,7 @@ function MetricCard({ label, value, source }: { label: string; value: string; so
 function SourceCell({ label, source }: { label: string; source: MetricSource }) {
   return (
     <div className={clsx("rounded border px-2 py-1.5", SOURCE_BORDER[source])}>
-      <div className="text-[9px] uppercase tracking-[0.12em] text-fg-dim">{label}</div>
+      <div className="mb-1 text-xs text-fg-muted">{label}</div>
       <SourceChip label={source} source={source} />
     </div>
   );
@@ -90,7 +91,7 @@ const TurnRow = React.memo(function TurnRow({ turn, redact, users, mounted, mode
       turn.severity === "error" ? "border-err/40 bg-err/10" : turn.severity === "warning" ? "border-warn/40 bg-warn/10" : "border-bd bg-bg/45"
     )}>
       {agentReasoning ? (
-        <AgentReasoningBlock preview={displayText(turn.preview, redact, users)} model={model} at={turn.at} mounted={mounted} className="-m-3 rounded-lg border-0 bg-transparent" />
+        <AgentReasoningBlock showExcerpt preview={displayText(turn.preview, redact, users)} model={turn.recordedModel ? displayText(turn.recordedModel, redact, users) : model} at={turn.at} mounted={mounted} className="-m-3 rounded-lg border-0 bg-transparent" />
       ) : (
         <>
           <div className="mb-1 flex flex-wrap items-center gap-2">
@@ -107,15 +108,75 @@ const TurnRow = React.memo(function TurnRow({ turn, redact, users, mounted, mode
   );
 });
 
+const TimelineTurns = React.memo(function TimelineTurns({ turns, redact, users, mounted, model }: {
+  turns: LiveTranscriptTurn[];
+  redact: boolean;
+  users: ReadonlySet<string>;
+  mounted: boolean;
+  model: string | null;
+}) {
+  const [filter, setFilter] = useState<TimelineFilter>("all");
+  const [page, setPage] = useState(0);
+  const { rows, counts, start, end, current, total } = timelinePage(turns, filter, page);
+  const filters = [["all", "All"], ["notes", "Notes"], ["issues", "Warnings & errors"]] as const;
+  return (
+    <>
+      <div className="mb-2 flex flex-wrap gap-1" role="group" aria-label="Timeline filter">
+        {filters.map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            aria-pressed={filter === key}
+            onClick={() => { setFilter(key); setPage(0); }}
+            disabled={!counts[key]}
+            className="min-h-10 rounded-md px-2 text-xs text-fg-muted hover:bg-bg-elev aria-pressed:bg-accent/15 aria-pressed:text-accent-soft disabled:opacity-50"
+          >
+            {label} <span className="tabular-nums">{counts[key]}</span>
+          </button>
+        ))}
+      </div>
+      {total > rows.length && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-x-2 text-xs">
+          <button type="button" className="min-h-10 px-1 text-accent-soft disabled:text-fg-dim" disabled={start === 0} onClick={() => setPage(current + 1)}>Earlier</button>
+          <span className="tabular-nums text-fg-muted" role="status">{start + 1}–{end} of {total}</span>
+          <button type="button" className="min-h-10 px-1 text-accent-soft disabled:text-fg-dim" disabled={end === total} onClick={() => setPage(current - 1)}>Later</button>
+        </div>
+      )}
+      <div className="space-y-2">
+        {rows.map((turn, i) => (
+          <TurnRow key={`${filter}-${start + i}`} turn={turn} redact={redact} users={users} mounted={mounted} model={model} />
+        ))}
+      </div>
+    </>
+  );
+});
+
 const UsageTimeline = React.memo(function UsageTimeline({ session, mounted }: { session: LiveSession; mounted: boolean }) {
+  const [expanded, setExpanded] = useState(false);
   const segments = decimateUsageSegments(session.usageSegments);
   const sampled = segments.length < session.usageSegments.length;
   const maxOutput = Math.max(...segments.map((segment) => segment.cumulativeOutput), 1);
   return (
     <div className="space-y-2">
+      <button
+        type="button"
+        aria-expanded={expanded}
+        onClick={() => setExpanded(open => !open)}
+        className="flex min-h-11 w-full flex-wrap items-center gap-x-4 gap-y-1 border-t border-bd-subtle pt-2 text-left text-xs text-fg-muted hover:text-fg"
+      >
+        <span className="flex items-center gap-1.5">
+          <ChevronDown className={clsx("size-3.5", expanded && "rotate-180")} />
+          Output over time
+        </span>
+        <span className="min-w-16 flex-1" aria-hidden="true">
+          <Sparkline responsive data={segments.map(segment => segment.cumulativeOutput)} width={180} height={24} color="var(--color-accent-soft)" />
+        </span>
+        <span className="tabular-nums">{session.usageSegments.length} {session.usageSegments.length === 1 ? "record" : "records"}</span>
+      </button>
+      {expanded && <>
       {sampled ? (
         <div className="rounded border border-accent/20 bg-accent/5 px-3 py-2 text-[10px] text-fg-muted" role="status">
-          Showing {segments.length} summarized points from {session.usageSegments.length}; adjacent usage records are merged and cumulative totals are preserved.
+          Showing {segments.length} points from {session.usageSegments.length} records. Adjacent points are combined and totals are preserved.
         </div>
       ) : null}
       {segments.map((segment, index) => {
@@ -142,6 +203,7 @@ const UsageTimeline = React.memo(function UsageTimeline({ session, mounted }: { 
           </div>
         );
       })}
+      </>}
     </div>
   );
 });
@@ -223,15 +285,17 @@ export function SessionDrawer({
   getSessionDetail?: (filePath: string, harness?: string, sessionId?: string) => Promise<LiveSessionDetailResult>;
   harness: string;
 }) {
-  const [turns, setTurns] = useState<LiveTranscriptTurn[] | null>(null);
-  const [transcriptTruncated, setTranscriptTruncated] = useState(false);
-  const [transcriptError, setTranscriptError] = useState<string | null>(null);
+  const [timelineRequest, setTimelineRequest] = useState(0);
+  const [timeline, setTimeline] = useState<{
+    key: string; request: number; revision: string; data?: TranscriptResult; error?: string;
+  } | null>(null);
   const [detailSession, setDetailSession] = useState<LiveSession | null>(null);
   const [detailStatus, setDetailStatus] = useState<"loading" | "ready" | "error" | "unavailable">("loading");
   const [detailError, setDetailError] = useState<string | null>(null);
   const [mounted, setMounted] = useState(false);
   const [closing, setClosing] = useState(false);
   const dialogRef = useRef<HTMLDivElement>(null);
+  const timelineRef = useRef<HTMLHeadingElement>(null);
   const detailRequestRef = useRef(0);
   useFocusTrap(dialogRef, true, openerRef);
   const detailsReady = detailSession?.path === listSession.path && detailSession?.sessionId === listSession.sessionId;
@@ -339,55 +403,43 @@ export function SessionDrawer({
     return () => window.removeEventListener("keydown", onKey);
   }, [closing, requestClose]);
 
-  // Tracks which transcript the current `turns` belong to, so a poll-driven
-  // refresh of the SAME session updates in place instead of flashing the
-  // loading skeleton every tick while the drawer is open.
-  const loadedPathRef = useRef<string | null>(null);
-
+  // Keep the last readable preview while retrying the same row. A metric poll
+  // can mark it out of date without rereading a multi-gigabyte file every tick.
+  const timelineKey = JSON.stringify([harness, listSession.path, listSession.sessionId]);
+  const current = timeline?.key === timelineKey ? timeline : null;
+  const turns = current?.data?.turns ?? null;
+  const transcriptTruncated = current?.data?.truncated ?? false;
+  const transcriptError = current?.error;
+  const timelineBusy = current?.request !== timelineRequest;
+  const timelineChanged = current?.revision && current.revision !== detailRefreshKey;
   useEffect(() => {
+    if (!getTranscript || !listSession.path) return;
     let cancelled = false;
-    // DB-backed rows (hermes-sqlite) share one file path across the whole
-    // ledger; the session id is what distinguishes rows, so the load keys and
-    // requests carry it alongside the path.
-    const loadKey = `${listSession.path ?? ""}\u0000${listSession.sessionId}`;
-    if (!getTranscript || !listSession.path) {
-      loadedPathRef.current = loadKey;
-      if (!cancelled) setTurns([]);
-      if (!cancelled) setTranscriptTruncated(false);
-      return;
+    const revision = detailRefreshKeyRef.current;
+    function fail(message: string) {
+      if (cancelled) return;
+      setTimeline(previous => ({
+        key: timelineKey, request: timelineRequest, revision, error: message,
+        data: previous?.key === timelineKey ? previous.data : undefined,
+      }));
     }
-    if (loadedPathRef.current !== loadKey) setTurns(null);
-    setTranscriptTruncated(false);
-    setTranscriptError(null);
     getTranscript(listSession.path, harness, listSession.sessionId)
-      .then((res) => {
+      .then(data => {
         if (cancelled) return;
-        loadedPathRef.current = loadKey;
-        if (res.error) {
-          setTranscriptError(`Failed to parse session transcript: ${res.error}`);
-          setTurns([]);
-        } else {
-          setTurns(res.turns);
-          setTranscriptTruncated(Boolean(res.truncated));
-        }
+        if (data.error) fail(data.error);
+        else setTimeline({ key: timelineKey, request: timelineRequest, revision, data });
       })
-      .catch((e) => {
-        if (!cancelled) {
-          loadedPathRef.current = loadKey;
-          setTranscriptError(`Failed to parse session transcript: ${e instanceof Error ? e.message : String(e)}`);
-          setTurns([]);
-          setTranscriptTruncated(false);
-        }
-      });
+      .catch(error => fail(error instanceof Error ? error.message : String(error)));
     return () => { cancelled = true; };
-  }, [listSession.path, listSession.sessionId, getTranscript, harness]);
+  }, [listSession.path, listSession.sessionId, getTranscript, harness, timelineKey, timelineRequest]);
 
   const visible = mounted && !closing;
   const durationByName = new Map(session.toolDurations.map((d) => [d.name, d] as const));
-  const transcriptHref = collectionTranscriptHref(session);
+  const transcriptHref = collectionTranscriptHref(session, harness);
+  const sessionLabel = displayText(listSession.sessionId, redact, users);
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end">
+    <div className="fixed inset-0 z-[80] flex justify-end">
       <div
         className="absolute inset-0 bg-black/50 transition-opacity duration-200 ease-out"
         onClick={requestClose}
@@ -405,16 +457,11 @@ export function SessionDrawer({
           transition: "transform 200ms cubic-bezier(0.2, 0, 0, 1), opacity 200ms cubic-bezier(0.2, 0, 0, 1)",
         }}
       >
-        <div className="border-b border-bd-subtle bg-bg-subtle px-5 py-4">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 id="session-drawer-title" className="text-lg font-semibold">Session details</h2>
-                <QualityBadge value={listSession.dataQuality} />
-                <StatusPill session={listSession} />
-                <IncidentBadges session={listSession} />
-              </div>
-              <p className="mono mt-1 break-all text-xs text-fg-muted">{displayText(listSession.sessionId, redact, users)}</p>
+        <div className="max-h-[45dvh] shrink-0 overflow-y-auto overscroll-contain border-b border-bd-subtle bg-bg-subtle px-4 py-3 sm:px-5">
+          <div className="flex items-center gap-2">
+            <div className="min-w-0 flex-1">
+              <h2 id="session-drawer-title" className="text-base font-semibold leading-tight sm:text-lg">Session details</h2>
+              <p className="mono mt-1 truncate text-xs text-fg-muted" title={sessionLabel}>{sessionLabel}</p>
             </div>
             {onNavigate && (
               <div className="flex shrink-0 items-center gap-1" title="Arrow keys also move between sessions">
@@ -438,29 +485,49 @@ export function SessionDrawer({
                 </button>
               </div>
             )}
-            {transcriptHref && <a href={transcriptHref.replace("/collection/session?", "/collection/replay?")} className="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-bd px-3 text-xs text-accent-soft hover:bg-bg-elev">Replay session</a>}
-            {transcriptHref && (
-              <a
-                href={transcriptHref}
-                className="order-3 inline-flex min-h-10 basis-full items-center gap-1.5 rounded-md border border-bd px-2.5 py-2 text-xs text-fg-muted hover:bg-bg-elev hover:text-fg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:order-none md:basis-auto"
-                title="Open the full transcript viewer for this session"
-              >
-                <FileText className="size-3.5" /> Full transcript
-              </a>
-            )}
             <button type="button" data-autofocus onClick={requestClose} aria-label="Close session details" className="rounded min-h-10 min-w-10 flex items-center justify-center hover:bg-bg-elev focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
               <X className="size-5 text-fg-muted" />
             </button>
           </div>
+          <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <QualityBadge value={listSession.dataQuality} />
+              <StatusPill session={listSession} />
+              <IncidentBadges session={listSession} />
+            </div>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs sm:ml-auto">
+              {detailsReady && getTranscript && listSession.path ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    timelineRef.current?.focus({ preventScroll: true });
+                    timelineRef.current?.scrollIntoView({ block: "start" });
+                  }}
+                  className="inline-flex min-h-10 items-center gap-1 text-fg-muted hover:text-fg"
+                >
+                  <ChevronDown className="size-3.5" /> Timeline
+                </button>
+              ) : null}
+              {transcriptHref && <>
+                <a href={transcriptHref.replace("/collection/session?", "/collection/replay?")} className="inline-flex min-h-10 items-center text-fg-muted hover:text-fg">Replay session</a>
+                <a
+                  href={transcriptHref}
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-md border border-accent/30 bg-accent/10 px-2.5 text-accent-soft hover:bg-accent/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                >
+                  <FileText className="size-3.5" /> Full transcript
+                </a>
+              </>}
+            </div>
+          </div>
         </div>
 
-        <div className="drawer-stagger flex-1 space-y-5 overflow-y-auto p-5">
-          <section className="grid grid-cols-2 gap-3 text-sm md:grid-cols-4">
-            <MetricCard label="Project" value={compactDisplayPath(listSession.project || "(unknown)", redact)} />
-            <MetricCard label="Model" value={displayText(listSession.model || "missing", redact, users)} source={listSession.metricSources.model} />
-            <MetricCard label="Duration" value={listSession.metricSources.duration === "missing" ? "missing" : fmtMs(listSession.durationMs)} source={listSession.metricSources.duration} />
-            <MetricCard label="Tokens" value={listSession.metricSources.tokens === "missing" ? "missing" : fmt(listSession.inputTokens + listSession.outputTokens)} source={listSession.metricSources.tokens} />
-          </section>
+        <div className="drawer-stagger min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain p-4 sm:p-5">
+          <dl className="grid gap-x-5 gap-y-3 border-b border-bd-subtle pb-4 sm:grid-cols-2">
+            <SessionMetric label="Project" value={compactDisplayPath(listSession.project || "(unknown)", redact)} />
+            <SessionMetric label="Model" value={displayText(listSession.model || "missing", redact, users)} source={listSession.metricSources.model} />
+            <SessionMetric label="Duration" value={listSession.metricSources.duration === "missing" ? "missing" : fmtMs(listSession.durationMs)} source={listSession.metricSources.duration} />
+            <SessionMetric label="Tokens" value={listSession.metricSources.tokens === "missing" ? "missing" : fmt(listSession.inputTokens + listSession.outputTokens)} source={listSession.metricSources.tokens} />
+          </dl>
 
           {detailRefreshing && (
             <div role="status" aria-live="polite" className="rounded border border-accent/20 bg-accent/5 px-3 py-2 text-xs text-fg-muted">
@@ -481,7 +548,7 @@ export function SessionDrawer({
 
           {detailsReady ? <>
           <DetailPanel title="Usage">
-            <div className="mb-3 grid grid-cols-2 gap-x-4 gap-y-2">
+            <div className="mb-3 grid grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))] gap-x-5 gap-y-2">
               <TinyMetric label="Input" value={session.metricSources.tokens === "measured" ? fmt(session.inputTokens) : "missing"} />
               <TinyMetric label="Output" value={session.metricSources.tokens === "measured" ? fmt(session.outputTokens) : "missing"} />
               <TinyMetric label="Cache read" value={session.metricSources.tokens === "measured" ? fmt(session.cacheReadTokens) : "missing"} />
@@ -496,7 +563,7 @@ export function SessionDrawer({
               />
             </div>
             {session.usageSegments.length > 0 ? (
-              <UsageTimeline session={session} mounted={mounted} />
+              <UsageTimeline key={session.sessionId} session={session} mounted={mounted} />
             ) : (
               <div className="rounded border border-warn/30 bg-warn/10 px-3 py-2 text-xs text-warn">
                 Usage timeline unavailable because this trace did not report token segment data.
@@ -577,7 +644,7 @@ export function SessionDrawer({
           </section>
 
           <DetailPanel title="Operator queue">
-            <div className="mb-3 grid grid-cols-4 gap-2">
+            <div className="mb-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
               <TinyMetric label="Enq" value={fmt(session.queueSummary.enqueue)} />
               <TinyMetric label="Deq" value={fmt(session.queueSummary.dequeue)} />
               <TinyMetric label="Rem" value={fmt(session.queueSummary.remove)} />
@@ -634,33 +701,49 @@ export function SessionDrawer({
             }))} redact={false} users={users} empty="No file paths inferred from tools or snapshots." />
           </DetailPanel>
 
-          <section>
-            <div className="mb-3 flex flex-wrap items-center gap-2 text-sm font-medium">
+          {getTranscript && listSession.path && <section>
+            <h3 ref={timelineRef} tabIndex={-1} className="mb-2 flex scroll-mt-4 flex-wrap items-center gap-2 text-sm font-medium">
               Timeline context · errors and agent reasoning
-              {turns === null && <Loader2 className="size-4 animate-spin text-fg-muted" />}
-            </div>
-            <p className="mb-3 text-[11px] leading-5 text-fg-dim">This is a bounded context window from the raw transcript. Open Full transcript for the complete conversation and all normalized events.</p>
-            {transcriptError ? (
-              <div className="rounded-lg border border-warn/30 bg-warn/10 p-4 text-sm text-warn">{displayText(transcriptError, redact, users)}</div>
-            ) : turns === null ? (
-              <LoadingSkeletonRows />
-            ) : turns.length === 0 ? (
-              <div className="rounded-lg border border-bd bg-bg/45 p-4 text-sm text-fg-muted">No warning, error, or agent reasoning context found.</div>
+              {timelineBusy && <Loader2 className="size-4 animate-spin text-fg-muted" />}
+            </h3>
+            <p className="mb-3 text-xs leading-5 text-fg-muted">Recorded notes and the turns around each warning or error.</p>
+            {transcriptError || timelineChanged ? (
+              <div role="status" className="mb-3 flex flex-wrap items-center justify-between gap-x-3 rounded border border-bd px-3 py-1.5 text-xs">
+                {transcriptError ? (
+                  <span className="text-warn">
+                    {turns ? "Refresh failed. Showing the previous preview." : "Timeline unavailable."} {displayText(transcriptError, redact, users)}
+                  </span>
+                ) : <span className="text-fg-muted">This session changed since the preview loaded.</span>}
+                <button type="button" disabled={timelineBusy} onClick={() => setTimelineRequest(value => value + 1)} className="min-h-10 font-medium text-accent-soft disabled:opacity-60">
+                  {timelineBusy ? "Refreshing…" : transcriptError ? "Retry timeline" : "Refresh timeline"}
+                </button>
+              </div>
+            ) : null}
+            {turns === null ? (
+              timelineBusy ? <LoadingSkeletonRows /> : null
+            ) : turns.length === 0 && !transcriptTruncated ? (
+              <div className="rounded-lg border border-bd bg-bg/45 p-4 text-sm text-fg-muted">No warnings, errors or recorded notes found.</div>
             ) : (
               <>
                 {transcriptTruncated ? (
-                  <div className="mb-2 rounded border border-accent/20 bg-accent/5 px-3 py-2 text-[10px] text-fg-muted" role="status">
-                    Warning/error/reasoning context was bounded to keep the drawer responsive; the source may contain additional turns.
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-x-3 rounded border border-accent/20 bg-accent/5 px-3 py-2 text-xs leading-5 text-fg-muted" role="status">
+                    <span>{turns.length ? "This preview reached its limit." : "No matching turns in the part scanned."}</span>
+                    {transcriptHref && <a href={transcriptHref} className="inline-flex min-h-10 items-center text-accent-soft underline underline-offset-4">Open full transcript</a>}
                   </div>
                 ) : null}
-                <div className="space-y-2">
-                  {turns.map((turn, i) => (
-                    <TurnRow key={`${turn.type}-${i}`} turn={turn} redact={redact} users={users} mounted={mounted} model={session.model ? displayText(session.model, redact, users) : null} />
-                  ))}
-                </div>
+                {turns.length > 0 && (
+                  <TimelineTurns
+                    key={timelineKey}
+                    turns={turns}
+                    redact={redact}
+                    users={users}
+                    mounted={mounted}
+                    model={session.model ? displayText(session.model, redact, users) : null}
+                  />
+                )}
               </>
             )}
-          </section>
+          </section>}
           </> : <DetailFetchState
             status={detailStatus === "unavailable" ? "unavailable" : detailStatus === "error" ? "error" : "loading"}
             error={detailError ? displayText(detailError, redact, users) : detailError}

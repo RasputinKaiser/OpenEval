@@ -1,4 +1,5 @@
 import type { LiveAggregate, LiveAggregateList, LiveSessionListItem, LiveTranscriptTurn } from "../../lib/live";
+import { evidenceSessionHref } from "../../lib/collection/evidence-navigation";
 import { classifyParseWarning } from "../../lib/live/warning-taxonomy";
 import { redactNamedUsers, redactSensitiveText } from "../../lib/redaction";
 import { fmtDuration, fmtNum, fmtRel, fmtUsd } from "@/lib/format";
@@ -23,11 +24,28 @@ export const DEFAULT_FILTER: FilterMode = "all";
 export const DEFAULT_SORT: SortMode = "recent";
 
 /** The parser keeps reasoning as an assistant-role turn; classify it by its semantic tag. */
-export function isAgentReasoningTurn(turn: Pick<LiveTranscriptTurn, "type" | "subtype" | "label">): boolean {
+export function isAgentReasoningTurn(turn: Pick<LiveTranscriptTurn, "type" | "subtype" | "label" | "reasoning">): boolean {
+  if (turn.reasoning) return true;
   return [turn.type, turn.subtype, turn.label].some((value) => {
     const tag = String(value ?? "").trim().toLowerCase().replace(/[-\s]+/g, "_");
     return tag === "reasoning" || tag === "agent_reasoning" || tag === "thinking" || tag === "agent_thinking" || tag.endsWith("_reasoning");
   });
+}
+
+export type TimelineFilter = "all" | "notes" | "issues";
+
+/** Page from the latest evidence, keeping source order within each page. */
+export function timelinePage(turns: readonly LiveTranscriptTurn[], filter: TimelineFilter, page: number) {
+  const notes = turns.filter(isAgentReasoningTurn);
+  const issues = turns.filter(turn => turn.severity !== "info");
+  const selected = { all: turns, notes, issues }[filter];
+  const total = selected.length;
+  const size = 24;
+  const current = Math.max(0, Math.min(page, Math.ceil(total / size) - 1));
+  const end = total - current * size;
+  const start = Math.max(0, end - size);
+  return { rows: selected.slice(start, end), start, end, total, current,
+    counts: { all: turns.length, notes: notes.length, issues: issues.length } };
 }
 
 export interface LiveViewState {
@@ -66,7 +84,10 @@ export function applyLiveViewState(params: URLSearchParams, state: LiveViewState
   else params.set("q", q);
 }
 
+const ledgerPath = /\.(db|sqlite)$/i;
+
 export function sessionKey(session: LiveSessionListItem): string {
+  if (session.path && ledgerPath.test(session.path)) return `${session.path}\u0000${session.sessionId}`;
   return session.path ?? `${session.sessionId}\u0000${session.project}`;
 }
 
@@ -261,10 +282,10 @@ export function fmtBytes(n: number): string {
 export const fmtMs = fmtDuration;
 
 /** Collection transcript-viewer link for a session, when its transcript file is known. DB-backed sessions identify the session, not just the container file. */
-export function collectionTranscriptHref(session: LiveSessionListItem): string | null {
+export function collectionTranscriptHref(session: LiveSessionListItem, sourceId?: string): string | null {
   if (!session.path) return null;
-  if (session.path.endsWith(".db") && session.sessionId) {
-    return `/collection/session?sourceId=hermes&sessionId=${encodeURIComponent(session.sessionId)}`;
-  }
+  if (sourceId && session.sessionId) return evidenceSessionHref("/collection/session", sourceId, session.sessionId);
+  // A database path alone cannot identify a session or its harness.
+  if (ledgerPath.test(session.path)) return null;
   return `/collection/session?file=${encodeURIComponent(session.path)}`;
 }

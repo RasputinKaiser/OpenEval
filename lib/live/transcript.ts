@@ -32,6 +32,7 @@ export const ERRORING_TURN_CAP = 240;
 const HERMES_TRANSCRIPT_MAX_BYTES = 32 * 1024 * 1024;
 
 export const TRANSCRIPT_WINDOW_CAP = 240;
+const TRANSCRIPT_WINDOW_BYTES = 8 * 1024 * 1024;
 
 interface TranscriptParseState {
   contextSessionId?: string;
@@ -47,6 +48,8 @@ interface TranscriptParseState {
 type Visitor=(turn:LiveTranscriptTurn,obj:unknown,index:number,block?:unknown)=>void;
 interface ParseRecordsOptions {
   visit?:Visitor;
+  /** A streaming consumer replaces the returned turn list, preserving the same cap and cursor. */
+  consume?: (turn: LiveTranscriptTurn) => void;
   sessionId?: string;
   state?: TranscriptParseState;
   startRecordIndex?: number;
@@ -89,6 +92,8 @@ export function parseTranscriptRecords(records: Iterable<string>, options: Parse
   let state: TranscriptParseState = options.state ?? { calls: new Map() };
   const normalization: TranscriptNormalization = { rawRecords: 0, suppressedMirrors: 0, compoundRecords: 0 };
   let index = options.startRecordIndex ?? 0;
+  let count = 0, truncated = false;
+  const limit = options.maxTurns ?? TRANSCRIPT_TURN_CAP;
   let windowBytes = 2;
   let skip = options.expandedOffset ?? 0;
   for (const line of records) {
@@ -122,10 +127,10 @@ export function parseTranscriptRecords(records: Iterable<string>, options: Parse
       if (options.maxTurns != null && options.maxTurns <= TRANSCRIPT_WINDOW_CAP) {
         windowBytes += Buffer.byteLength(JSON.stringify(turn)) + 1;
       }
-      if (turns.length >= (options.maxTurns ?? TRANSCRIPT_TURN_CAP) ||
-          (turns.length > 0 && windowBytes > 8 * 1024 * 1024)) {
+      if (count >= limit ||
+          (count > 0 && windowBytes > TRANSCRIPT_WINDOW_BYTES)) {
         // Re-read only the unfinished record. Never serialize its potentially large body into a cursor.
-        return { turns, normalization, state: before, recordIndex: index - 1,
+        return { turns, normalization, ...(options.consume ? { truncated: true } : {}), state: before, recordIndex: index - 1,
           resume: { byteOffset: options.location?.(), expandedOffset: expansion } };
       }
       turn.record = { index, expansion, ...(options.location ? { byteOffset: options.location() } : {}),
@@ -135,13 +140,17 @@ export function parseTranscriptRecords(records: Iterable<string>, options: Parse
       const model=obj?.message?.model??obj?.payload?.model??obj?.model;
       if(typeof model==="string"&&/^[a-z0-9._:/-]{1,128}$/i.test(model))turn.recordedModel=model;
       if(expansion===0&&typeof obj?.parentUuid==="string"&&obj.parentUuid)turn.parentKey=createHash("sha256").update(obj.parentUuid).digest("hex").slice(0,20);
-      options.visit?.(turn,obj,turns.length,blocks?.[expansion]);
-      turns.push(turn);
+      options.visit?.(turn, obj, count, blocks?.[expansion]);
+      truncated ||= turn.type === "truncated";
+      if (options.consume) options.consume(turn);
+      else turns.push(turn);
+      count++;
+      if (options.consume && count >= limit) truncated = true;
     }
     skip = 0;
-    if (turns.length >= (options.maxTurns ?? TRANSCRIPT_TURN_CAP) || (options.maxTurns != null && normalization.rawRecords >= 1000)) break;
+    if (count >= limit || (options.maxTurns != null && normalization.rawRecords >= 1000)) break;
   }
-  return { turns, truncated: turns.some(t => t.type === "truncated"), normalization, state, recordIndex: index };
+  return { turns, truncated, normalization, state, recordIndex: index };
 }
 
 function serializeCursorState(parsed: ParseRecordsResult): TranscriptCursorState {
@@ -288,27 +297,43 @@ export function readTranscriptWindow(filePath: string, format: LiveTraceFormat |
  * tool pairing behave exactly like every other format. An absent/blank
  * sessionId yields an explicit error, never another session's turns.
  */
-export function parseHermesDbSessionTranscript(filePath: string, sessionId: string,visit?:Visitor): TranscriptResult {
+export function parseHermesDbSessionTranscript(
+  filePath: string, sessionId: string, visit?: Visitor, consume?: ParseRecordsOptions["consume"],
+): TranscriptResult {
   if (!sessionId) return { turns: [], error: "A session id is required to open a Hermes database transcript." };
   try {
     const records = hermesDbMessagesToRecords(filePath, sessionId);
     if (records.length === 0) return { turns: [], error: "No conversation messages were found for this session in the Hermes ledger." };
-    return parseTranscriptRecords(records,{visit});
+    return parseTranscriptRecords(records, { visit, consume });
   } catch (e) {
     return { turns: [], error: e instanceof Error ? e.message : String(e) };
   }
 }
 
-export function parseSessionTranscript(filePath: string, format?: LiveTraceFormat, sessionId?: string,visit?:Visitor): TranscriptResult {
+export function parseSessionTranscript(filePath: string, format?: LiveTraceFormat, sessionId?: string, visit?: Visitor): TranscriptResult {
+  return projectTranscript(filePath, { visit }, format, sessionId);
+}
+
+/** Consume the ordinary full-text projection without accumulating a second copy of every turn. */
+export function scanSessionTurns(filePath: string, consume: (turn: LiveTranscriptTurn) => void): TranscriptResult {
+  return projectTranscript(filePath, { consume });
+}
+
+function projectTranscript(
+  filePath: string,
+  output: Pick<ParseRecordsOptions, "visit" | "consume">,
+  format?: LiveTraceFormat,
+  sessionId?: string,
+): TranscriptResult {
   try {
-    if(format==="grok-markdown")return parseTranscriptRecords(grokMarkdownRecords(filePath),{visit});
+    if(format==="grok-markdown")return parseTranscriptRecords(grokMarkdownRecords(filePath), output);
     if(format==="opencode-sqlite" || format==="agent-sqlite"){
       const records = format === "agent-sqlite" ? agentDbRecords : openCodeRecords;
       const rows=sessionId?records(filePath,sessionId):[];
-      return rows.length?parseTranscriptRecords(rows,{visit}):{turns:[],error:"OpenCode session unavailable"};
+      return rows.length?parseTranscriptRecords(rows, output):{turns:[],error:"OpenCode session unavailable"};
     }
     if (format === "hermes-sqlite" || path.extname(filePath).toLowerCase() === ".db") {
-      return parseHermesDbSessionTranscript(filePath, sessionId ?? "",visit);
+      return parseHermesDbSessionTranscript(filePath, sessionId ?? "", output.visit, output.consume);
     }
     const isHermes = format === "hermes-json" || path.extname(filePath).toLowerCase() === ".json";
     if (isHermes) {
@@ -320,38 +345,56 @@ export function parseSessionTranscript(filePath: string, format?: LiveTraceForma
       for (const line of readFileLines(filePath)) raw += line + "\n";
       const records = hermesJsonToRecords(raw);
       if (records.length === 0) return { turns: [], error: "Unsupported single-JSON transcript format" };
-      return parseTranscriptRecords(records,{visit});
+      return parseTranscriptRecords(records, output);
     }
     // Stream (don't readFileSync a giant string) and cap turns so a multi-hundred-MB
     // JSONL session can be opened without exhausting memory.
     const native=format==="kimi-wire"||format==="deepseek-jsonl"?format:eventFile(filePath);
-    if(native)return parseTranscriptRecords(readFileLines(filePath),{fields:eventFields(native)});
-    return parseTranscriptRecords(readFileLines(filePath),conversationFile(filePath)?{fields:hemlockFields,sessionId:path.basename(filePath,".jsonl")}:{});
+    const mapping = native ? { fields: eventFields(native) } : conversationFile(filePath)
+      ? { fields: hemlockFields, sessionId: path.basename(filePath, ".jsonl") }
+      : {};
+    return parseTranscriptRecords(readFileLines(filePath), { ...mapping, ...output });
   } catch (e) {
     return { turns: [], error: e instanceof Error ? e.message : String(e) };
   }
 }
 
-function isErroringTurn(turn: LiveTranscriptTurn): boolean {
-  return turn.severity === "error" || turn.severity === "warning";
-}
+/** Pick a bounded timeline while reading. Keep each neighbor only once,
+ * even when two warnings overlap or a note is also an incident neighbor. */
+export function getErroringTurns(
+  filePath: string,
+  format?: LiveTraceFormat,
+  sessionId?: string,
+  options: { include?: (turn: LiveTranscriptTurn) => boolean; limit?: number } = {},
+): TranscriptResult {
+  const limit = Math.min(ERRORING_TURN_CAP, Math.max(1, Math.floor(options.limit || ERRORING_TURN_CAP)));
+  const kept: { turn: LiveTranscriptTurn; bytes: number }[] = [];
+  let bytes = 1, omitted = false;
+  let previous: LiveTranscriptTurn | undefined;
+  let afterIncident = false;
 
-export function getErroringTurns(filePath: string, format?: LiveTraceFormat, sessionId?: string): TranscriptResult {
-  const parsed = parseSessionTranscript(filePath, format, sessionId);
-  if (parsed.error) return { turns: [], error: parsed.error };
-  const keep = new Set<number>();
-  parsed.turns.forEach((turn, index) => {
-    if (!isErroringTurn(turn)) return;
-    keep.add(Math.max(0, index - 1));
-    keep.add(index);
-    keep.add(Math.min(parsed.turns.length - 1, index + 1));
-  });
-  const indexes = [...keep].sort((a, b) => a - b);
-  const bounded = indexes.length > ERRORING_TURN_CAP ? indexes.slice(-ERRORING_TURN_CAP) : indexes;
-  return {
-    turns: bounded.map((index) => parsed.turns[index]),
-    truncated: Boolean(parsed.truncated || indexes.length > bounded.length),
-  };
+  function keep(turn: LiveTranscriptTurn) {
+    const size = Buffer.byteLength(JSON.stringify(turn)) + 1;
+    kept.push({ turn, bytes: size });
+    bytes += size;
+    while (kept.length > limit || (kept.length > 1 && bytes > TRANSCRIPT_WINDOW_BYTES)) {
+      bytes -= kept.shift()!.bytes;
+      omitted = true;
+    }
+  }
+
+  const result = projectTranscript(filePath, {
+    consume(turn) {
+      const incident = turn.severity !== "info";
+      if (incident && previous) keep(previous);
+      const show = incident || afterIncident || options.include?.(turn);
+      if (show) keep(turn);
+      previous = show ? undefined : turn;
+      afterIncident = incident;
+    },
+  }, format, sessionId);
+  if (result.error) return { turns: [], error: result.error };
+  return { turns: kept.map(entry => entry.turn), truncated: Boolean(result.truncated || omitted) };
 }
 
 /**

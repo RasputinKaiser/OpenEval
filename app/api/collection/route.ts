@@ -145,16 +145,19 @@ export async function GET(request: Request) {
     if (Number.isFinite(n) && n >= 0) budgetMs = Math.min(n, 600_000);
   }
 
-  if(budgetMs===undefined&&limit===80&&searchParams.get("quick")==="1"&&searchParams.has("rollup")){
-    const result=await quickDashboard(searchParams.get("legacy")!=="0",searchParams.get("refresh")==="1")
-    return NextResponse.json(result,{headers:{"Cache-Control":"private, no-store"}})
+  const forceRefresh = searchParams.get("refresh") === "1";
+  const waitForRefresh = searchParams.get("wait") === "1";
+  const legacy = searchParams.get("legacy") !== "0";
+  if (budgetMs === undefined && limit === 80 && searchParams.get("quick") === "1" && searchParams.has("rollup")) {
+    const result = await quickDashboard(legacy, forceRefresh, waitForRefresh);
+    return NextResponse.json(result, { headers: { "Cache-Control": "private, no-store" } });
   }
 
   // A caller-supplied budget is an explicit bounded refresh and is awaited so
   // its partial flag is visible. Ordinary stale refreshes are asynchronous:
   // the last-good snapshot is returned immediately with metadata below.
-  const snapshot = collectionScope(await getCollectionSnapshot({ budgetMs }),searchParams.get("legacy")!=="0");
-  if(searchParams.has("rollup")) saveDashboard(snapshot,searchParams.get("legacy")!=="0");
+  const snapshot = collectionScope(await getCollectionSnapshot({ budgetMs, forceRefresh, waitForRefresh }), legacy);
+  if (searchParams.has("rollup")) saveDashboard(snapshot, legacy);
   const full = snapshot.value.aggregate;
   const sessions = full.sessions.slice(0, limit);
   return NextResponse.json(

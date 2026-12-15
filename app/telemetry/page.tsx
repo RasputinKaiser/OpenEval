@@ -4,6 +4,7 @@ import { telemetryQuery } from "@/lib/collection/session-telemetry";
 
 export const dynamic = "force-dynamic";
 export default async function Page({ searchParams }: { searchParams: Promise<Record<string,string | string[] | undefined>> }) {
-  const query = telemetryQuery.safeParse(await searchParams);
-  return <TelemetryClient initial={query.success && !(await searchParams).generation ? startupReport(query.data) : null} />;
+  const params = await searchParams;
+  const query = telemetryQuery.safeParse(params);
+  return <TelemetryClient initial={query.success && !params.generation ? startupReport(query.data) : null} />;
 }

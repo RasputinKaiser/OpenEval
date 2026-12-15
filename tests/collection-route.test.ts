@@ -190,6 +190,31 @@ test("page size is clamped to 1..500 and defaults on junk", async () => {
   assert.equal(clampedHigh.nextCursor, null);
 });
 
+test("Rescan on expanded rows discovers new sessions and replaces the generation", async () => {
+  _setCollectionHooksForTest({ ...routeTestHooks(sourceDef), fingerprintTtlMs: 0 });
+  _clearSnapshotServicesForTest();
+  const pathToNewFile = path.join(corpusDir, "brand-new.jsonl");
+  try {
+    const original = await (await getCollection("?limit=240")).json();
+    writeSessionFile("brand-new", "2026-10-01T12:00:00.000Z");
+    const stillCurrent = await (await getCollection("?limit=240&wait=1")).json();
+    assert.equal(stillCurrent.generatedAtMs, original.generatedAtMs);
+    assert.equal(stillCurrent.sessions.length, original.sessions.length);
+    const response = await getCollection("?limit=240&wait=1&refresh=1");
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("cache-control") ?? "", /no-store/);
+    const fresh = await response.json();
+    assert.equal(fresh.sessions.length, original.sessions.length + 1);
+    assert.ok(fresh.sessions.some((s: CollectionSessionItem) => s.sessionId === "brand-new"));
+    assert.equal(fresh.refreshing, false);
+    assert.equal(fresh.stale, false);
+  } finally {
+    fs.rmSync(pathToNewFile, { force: true });
+    _clearSnapshotServicesForTest();
+    _setCollectionHooksForTest(routeTestHooks(sourceDef));
+  }
+});
+
 test("a vanished cursor resumes through equal-timestamp rows using source identity", async () => {
   const tie = "2026-06-25T12:00:00.000Z";
   writeSessionFile("same-b", tie);

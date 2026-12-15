@@ -4,6 +4,7 @@ import {identityColor,modelColor} from "@/lib/identity-color";
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { readHistory } from "./history-request";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Activity, Download, RefreshCw, Search, X } from "lucide-react";
 import clsx from "clsx";
@@ -56,7 +57,7 @@ export default function TelemetryClient({ initial }: { initial: TelemetryReport 
   const day = params.get("day");
   const query = params.toString();
   const durable=new URLSearchParams(query);
-  for(const key of ["generation","snapshot","refresh","quick","export","status","page"])durable.delete(key);
+  for(const key of ["generation","snapshot","refresh","wait","quick","export","status","page"])durable.delete(key);
   const workspaceUrl="/telemetry"+(durable.size?"?"+durable:"");
   const directLegacy = params.get("source")?.toLowerCase()==="ncode";
   const includeLegacy = directLegacy || params.get("legacy")==="1";
@@ -96,30 +97,31 @@ export default function TelemetryClient({ initial }: { initial: TelemetryReport 
     window.history.replaceState(null, "", url);
   };
 
+  const displayedQuery = useRef(result?.query);
   useEffect(() => {
     const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
-    async function load(force: boolean, retry: number) {
-      setError(""); setBusy(true);
-      const request = new URLSearchParams(query);
-      request.delete("status"); request.delete("export"); request.delete("refresh");
-      if(generation.current && !force)request.set("generation",String(generation.current));
-      request.set("quick","1");
-      if (force) request.set("refresh", "1");
-      try {
-        const response = await fetch("/api/telemetry?" + request, { signal: controller.signal });
-        const value = await response.json();
-        if (!response.ok) throw new Error(value.error || "Could not load telemetry.");
-        if (controller.signal.aborted) return;
-        if (value.legacyIncluded !== includeLegacy) throw new Error("The report covers a different history selection. Refresh the telemetry service.");
-        setResult({ query, value });
-        if (value.refreshing && retry < 90) timer = setTimeout(() => void load(false, retry + 1), 1200);
-      } catch (err) {
-        if (!controller.signal.aborted) setError(err instanceof Error ? err.message : "Could not load telemetry.");
-      } finally { if (!controller.signal.aborted) setBusy(false); }
-    }
-    void load(refresh.current, 0); refresh.current = false;
-    return () => { controller.abort(); clearTimeout(timer); };
+    const { signal } = controller;
+    const force = refresh.current;
+    refresh.current = false;
+    setError("");
+    setBusy(true);
+    const request = new URLSearchParams(query);
+    request.delete("status");
+    request.delete("export");
+    if (generation.current && !force) request.set("generation", String(generation.current));
+    request.set("quick", "1");
+    const mode = force ? "rescan" : displayedQuery.current === query ? "wait" : "saved";
+    void readHistory<TelemetryReport>("/api/telemetry", request, signal, mode, value => {
+      if (value.legacyIncluded !== includeLegacy)
+        throw Error("The report covers a different history selection. Refresh the telemetry service.");
+      displayedQuery.current = query;
+      setResult({ query, value });
+    }).catch(err => {
+      if (!signal.aborted) setError(err instanceof Error ? err.message : "Could not load telemetry.");
+    }).finally(() => {
+      if (!signal.aborted) setBusy(false);
+    });
+    return () => controller.abort();
   }, [query, nonce, includeLegacy]);
 
   useEffect(() => {
@@ -157,6 +159,7 @@ export default function TelemetryClient({ initial }: { initial: TelemetryReport 
   const download = new URLSearchParams(query);
   download.delete("status");
   download.delete("refresh");
+  download.delete("wait");
   download.set("export", "1");
   if(data && !data.stale && !busy)download.set("generation",String(data.generatedAtMs));
   return <div data-metric={metric} className={clsx("mx-auto max-w-7xl min-w-0 p-4 md:p-7", styles.page)}>

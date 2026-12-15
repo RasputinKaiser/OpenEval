@@ -2,7 +2,8 @@ import {threadInfo} from "../live/hemlock";
 import { storageCapacity } from "../storage-capacity";
 import fs from "node:fs";
 import crypto from "node:crypto";
-import { listSourceFiles, parseSessionTranscript } from "../live";
+import { listSourceFiles } from "../live";
+import { scanSessionTurns } from "../live/transcript";
 import { allCollectionSources, defToSpec } from "./sources";
 import { ftsIndexedFiles, ftsUpsert, ftsSearch, ledgerSessionId, readFtsExcerpt, type FtsHit } from "../live-cache";
 import { resolveCollectionSession, resolveLegacyCollectionFile } from "./resolver";
@@ -80,8 +81,9 @@ export function extractSearchText(file: string): SessionSearchText {
     for (const message of readConversationMessages(file)) {
       add(message.role === "user" ? "u" : "a", message.text);
     }
-    const transcript = parseSessionTranscript(file);
-    for (const turn of transcript.turns) {
+    // Commit tool and note text only if the scan completed without an I/O error.
+    const evidence = { ...assistant };
+    const scan = scanSessionTurns(file, (turn) => {
       if (turn.role === "tool") {
         const metadata = [
           turn.tool?.callId ? `call:${turn.tool.callId}` : "",
@@ -89,19 +91,18 @@ export function extractSearchText(file: string): SessionSearchText {
           turn.tool?.durationMs != null ? `duration:${turn.tool.durationMs}ms` : "",
         ].filter(Boolean).join(" ");
         appendBoundedText(
-          assistant,
+          evidence,
           `[${turn.label}]${metadata ? ` ${metadata}` : ""}${turn.preview ? ` ${turn.preview}` : ""}`,
         );
-        continue;
+        return;
       }
-      // Reasoning summaries and Claude thinking blocks are useful retrieval
-      // evidence when the user-facing prose is sparse. The transcript parser
-      // already exposes a bounded preview (or an encrypted placeholder), so
-      // index only the useful projection and never copy the raw block.
+      // Keep the beginning and end of recorded notes in the same bounded
+      // search field as tool output. Skip encrypted placeholders.
       if (turn.role === "assistant" && (turn.label === "Reasoning" || turn.label === "Thinking") && turn.preview !== "(encrypted reasoning)") {
-        appendBoundedText(assistant, `[${turn.label}] ${turn.preview}`);
+        appendBoundedText(evidence, `[${turn.label}] ${turn.preview}`);
       }
-    }
+    });
+    if (!scan.error) Object.assign(assistant, evidence);
   } catch {
     // Unreadable file → index whatever was collected (possibly nothing).
   }

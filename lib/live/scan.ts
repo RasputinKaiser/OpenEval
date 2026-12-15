@@ -1,3 +1,4 @@
+import { visibleLedgerSession } from "../collection/ledger-index";
 import {isCodexJudgeRollout} from "./parse-codex";
 import {openCodeSessions} from "./opencode";
 import {listDirectory} from "./directory-index";
@@ -133,14 +134,21 @@ export function projectLiveAggregate(data: LiveAggregate): LiveAggregateList {
   return { ...data, sessions: data.sessions.map(projectLiveSession) };
 }
 
-function projectDirForDetail(source: LiveTraceSource, file: string): string {
-  for (const root of source.roots) {
-    const rel = path.relative(path.resolve(root), file);
-    if (rel === "" || rel.startsWith("..") || path.isAbsolute(rel)) continue;
-    if (source.format === "claude-projects") return rel.split(path.sep)[0] || path.basename(path.dirname(file));
-    return path.dirname(rel) || path.basename(root);
-  }
-  return path.basename(path.dirname(file));
+// Keep file identity and cache keys identical between a list row and its drawer.
+function summarizeSourceFile(source: LiveTraceSource, f: SourceFile, forceReparse = false) {
+  const stat = { mtimeMs: f.mtime, size: f.size };
+  if (source.format === "codex-sessions")
+    return summarizeCodexSessionFile(f.file, f.project, f.mtime, stat, forceReparse);
+  if (source.format === "hermes-json")
+    return summarizeHermesSessionFile(f.file, f.project, f.mtime, stat, forceReparse);
+  return summarizeLiveSessionFile(f.file, f.project, f.mtime, {
+    fields: source.fields,
+    inferredModel: source.inferredModel,
+    decodeProject: source.format !== "jsonl-dir",
+    sourceFormat: source.format,
+    stat,
+    forceReparse,
+  });
 }
 
 export interface ResolvedLiveSessionFile {
@@ -149,6 +157,7 @@ export interface ResolvedLiveSessionFile {
   mtime: number;
   size: number;
   source: LiveTraceSource;
+  summary?: LiveSession;
 }
 
 /**
@@ -158,9 +167,8 @@ export interface ResolvedLiveSessionFile {
  * descriptor-root walk. This also rejects symlinks because the collector
  * admits regular directory entries only.
  *
- * DB-backed formats (hermes-sqlite) expand one file to many sessions, so the
- * drawer passes `sessionId` to select within the expanded set; the file path
- * alone cannot identify a session there.
+ * The drawer sends a session ID with every row. Match it against the summary
+ * for single-session files or a visible row for shared SQLite ledgers.
  */
 export function resolveLiveSessionFile(filePath: string, harness?: string, sessionId?: string): ResolvedLiveSessionFile | null {
   // Server actions are callable from an untrusted browser. Reject malformed or
@@ -169,18 +177,16 @@ export function resolveLiveSessionFile(filePath: string, harness?: string, sessi
   const source = resolveLiveSource(harness);
   if (source.status !== "available") return null;
   const requested = path.resolve(filePath);
-  const expectedExtension = source.format === "hermes-json" ? ".json" : source.format === "hermes-sqlite" ? ".db" : ".jsonl";
-  if (!requested.endsWith(expectedExtension)) return null;
+  if (sessionId != null && (typeof sessionId !== "string" || !sessionId || sessionId.length > 512)) return null;
+  // The collector owns both the file type and the root for each format.
   const match = collectLiveTraceFiles(source, []).find((candidate) => path.resolve(candidate.file) === requested);
   if (!match) return null;
-  // A sessionId-scoped request must be truthful: the named session must exist
-  // in this DB's current expansion, otherwise the request is rejected rather
-  // than resolving to "the DB happens to contain it later".
-  if (sessionId != null) {
-    if (source.format !== "hermes-sqlite") return null;
-    if (typeof sessionId !== "string" || !sessionId || sessionId.length > 512) return null;
-    const expanded = parseHermesDbSource([match]);
-    if (!expanded.some((session) => session.sessionId === sessionId)) return null;
+  if (source.format === "hermes-sqlite" || source.format === "opencode-sqlite") {
+    if (!sessionId || !visibleLedgerSession(match.file, sessionId, source.format)) return null;
+  } else if (sessionId != null) {
+    const summary = summarizeSourceFile(source, match);
+    if (summary?.sessionId !== sessionId) return null;
+    return { ...match, source, summary };
   }
   return { ...match, source };
 }
@@ -194,22 +200,17 @@ export function resolveLiveSessionFile(filePath: string, harness?: string, sessi
 export function readLiveSessionDetail(filePath: string, harness?: string, sessionId?: string): LiveSession | null {
   const resolved = resolveLiveSessionFile(filePath, harness, sessionId);
   if (!resolved) return null;
-  const { file, mtime, size, source } = resolved;
-  const projectDir = projectDirForDetail(source, file);
-  const stat = { mtimeMs: mtime, size };
-  const session = source.format === "codex-sessions"
-    ? summarizeCodexSessionFile(file, projectDir, mtime, stat)
-    : source.format === "hermes-json"
-      ? summarizeHermesSessionFile(file, projectDir, mtime, stat)
-      : source.format === "hermes-sqlite"
-        ? resolveHermesDbSessionDetail(file, sessionId ?? "", projectDir)
-        : summarizeLiveSessionFile(file, projectDir, mtime, {
-          fields: source.fields,
-          inferredModel: source.inferredModel,
-          decodeProject: source.format !== "jsonl-dir",
-          sourceFormat: source.format,
-          stat,
-        });
+  const { file, project, source } = resolved;
+  if (source.format === "opencode-sqlite") {
+    if (!sessionId) return null;
+    try {
+      const session = openCodeSessions(file, sessionId)[0];
+      return session?.sessionId === sessionId ? refreshInferredSessionCost(session) : null;
+    } catch { return null; }
+  }
+  const session = source.format === "hermes-sqlite"
+    ? resolveHermesDbSessionDetail(file, sessionId ?? "", project)
+    : resolved.summary ?? summarizeSourceFile(source, resolved);
   return session ? refreshInferredSessionCost(session) : null;
 }
 
@@ -290,15 +291,8 @@ function parseSourceSessionList(
   for (const f of files) {
     if (sessions.length >= limit || scanned >= maxScan) break;
     scanned++;
-    // The walk already stat'd every file; reuse it for the cache key instead
-    // of a second statSync per file inside summarizeWithCache.
-    const stat = { mtimeMs: f.mtime, size: f.size };
     const forceReparse = reparseFiles?.has(f.file) ?? false;
-    const parse = (forceReparse:boolean) => source.format === "codex-sessions"
-      ? summarizeCodexSessionFile(f.file, f.project, f.mtime, stat, forceReparse)
-      : source.format === "hermes-json"
-        ? summarizeHermesSessionFile(f.file, f.project, f.mtime, stat, forceReparse)
-        : summarizeLiveSessionFile(f.file, f.project, f.mtime, { fields: source.fields, inferredModel: source.inferredModel, decodeProject: source.format !== "jsonl-dir", sourceFormat: source.format, stat, forceReparse });
+    const parse = (reparse: boolean) => summarizeSourceFile(source, f, reparse);
     const s=fileLookup?fileLookup(f.file,f.project,forceReparse,parse):parse(forceReparse);
     if (!s && source.format==="codex-sessions" && isCodexJudgeRollout(f.file)) judgeFiles++;
     if (s) {

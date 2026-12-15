@@ -258,10 +258,9 @@ function read(request: Request, inspect?: z.infer<typeof inspection>) {
         trustedPathHint: true,
       }
     : sessionReference(url)!;
-  const resolved = resolveCollectionSession({
-    ...reference,
-    textOnly: !!inspect,
-  });
+  // Both GET windows and POST scans need identity and text only. Building a
+  // metrics summary first can stream the entire rollout before the first page.
+  const resolved = resolveCollectionSession({ ...reference, textOnly: true });
   if (!resolved)
     return badRequest(
       "That source-qualified session is not present in the current source inventory.",
@@ -306,6 +305,7 @@ function read(request: Request, inspect?: z.infer<typeof inspection>) {
   }
 
   try {
+    // Ordinary GET pages also seed the seek table for later jumps.
     const before = resolved.file.endsWith(".jsonl")
       ? sparseRevision(resolved)
       : "";

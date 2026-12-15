@@ -1,5 +1,6 @@
 import {fragmentStats} from "./score-fragments";
 import {rankStats} from "./rank-checkpoint";
+import {readAheadOnce} from "./rank";
 import { homeProject, matchesProject } from "../home-project";
 import {biographyStore} from "./biography-cache";
 import {readerBudget,type ReaderUsage} from "../reader-budget";
@@ -109,7 +110,14 @@ function behavior(db:Database.Database,tracks:Map<number,Session>,eligible:Set<s
     .slice(0,18).map(r=>({...r,sessions:r.sessions.size}))};
 }
 
-type Prepared={cancelled?:()=>boolean;get?:ReturnType<typeof prepareDiscovery>;graph?:ReturnType<typeof prepareGraph>;depth?:ReturnType<typeof depthReader>;defer?:Parameters<typeof excavate>[5]};
+type Prepared = {
+  warmOverview?: boolean;
+  cancelled?: () => boolean;
+  get?: ReturnType<typeof prepareDiscovery>;
+  graph?: ReturnType<typeof prepareGraph>;
+  depth?: ReturnType<typeof depthReader>;
+  defer?: Parameters<typeof excavate>[5];
+};
 export function report(db:Database.Database,p:AtlasParams,allowed:string[],embedding?:Buffer,prepared?:Prepared){
   const kind=retainedKind(p)
   const stored=kind?corpus(kind,p.source):undefined
@@ -126,6 +134,21 @@ export function report(db:Database.Database,p:AtlasParams,allowed:string[],embed
     add(models,t.model);
     if(p.model && p.model!==t.model)continue;
     tracks.set(t.id,t);
+  }
+  // Start reading eligible depth pages while the overview joins signals.
+  // The semantic reader shares the same one-shot budget on this database.
+  if (prepared?.warmOverview && tracks.size > 256 && prepared.depth?.index.canPrefetch && !prepared.depth.index.size()) {
+    try {
+      const state = prepared.depth();
+      const coverage = state.coverage();
+      if (coverage) {
+        const selected = new Set<string>();
+        for (const { revision } of tracks.values()) {
+          if (coverage.has(revision)) selected.add(revision);
+        }
+        state.index.prefetch(state.db.name, selected.size, coverage.size);
+      }
+    } catch { /* A missing depth index is handled by the regular scan. */ }
   }
   const monthly=new Map<string,Stats>(),tagCounts=new Map<string,number>(),total=stats();
   const q=p.query?.trim()??"",tokens=words(q);
@@ -259,6 +282,7 @@ export function createReader({reuseAnswers=true}={}){
   let metadata:AtlasReport|undefined;
   const cache=reportCache<AtlasReport>();
   const depth=depthReader();
+  const warmOverview = readAheadOnce();
   const prepared:Prepared={depth};
   const banks={live:depth.index,archive:retainedIndex("archive"),tail:retainedIndex("tail")};
   let constrained=false;
@@ -319,19 +343,23 @@ export function createReader({reuseAnswers=true}={}){
       if(!active&&words&&process.memoryUsage.rss()>800*1024**2){words.close();words=undefined;}
       if(active&&encoder){encoder.close();encoder=undefined;}
     }
+    // An uncached overview joins the full turn and signal tables. A cache
+    // hit, a filtered query or a reader under memory pressure skips the hint.
+    const prefetchOverview = Boolean(projection && !constrained && !cancelled?.());
+    if (prefetchOverview) warmOverview(db.name);
     // Let the native model start while SQLite locations and filters restore.
     // A cached answer above never starts an encoder.
     if (kind==="archive" && p.deep && p.semantic && !words) {
       try { words=createEncoder(true); } catch { /* literal fallback */ }
     }
-    const catalogue:{save?:()=>void}={};
+    const catalogues: Array<ReturnType<typeof archiveCatalogue>> = [];
     const warm=()=>{
       if(p.source)return;
       if(!kind&&p.view==="passages"&&p.deep&&p.semantic){
         try{
           const state=prepared.depth?.();
           if(state){
-            catalogue.save=archiveCatalogue(state,"live");
+            catalogues.push(archiveCatalogue(state, "live"));
             if(!p.feature)primeArchive(state.db,state.index,cancelled);
             state.coverage();
           }
@@ -340,13 +368,14 @@ export function createReader({reuseAnswers=true}={}){
       if(p.view==="passages"&&p.semantic&&(p.corpus==="combined"||kind==="tail")){
         try{
           const tail=retainedReader("tail");
+          catalogues.push(archiveCatalogue(tail, "tail"));
           if(!p.feature)primeArchive(tail.db,tail.index,cancelled);
           tail.coverage();
         }catch{/* Optional growing transcript index. */}
       }
       if(kind!=="archive")return;
       const state=retainedReader(kind);
-      catalogue.save=archiveCatalogue(state);
+      catalogues.push(archiveCatalogue(state));
       if(p.semantic&&!p.feature)primeArchive(db,state.index,cancelled);
       try{state.coverage();}catch{/* Older incomplete indexes report gaps in the ordinary reader. */}
     };
@@ -385,7 +414,9 @@ export function createReader({reuseAnswers=true}={}){
     prepared.defer=(...job)=>pending.push(job);
     // Unfiltered graph requests share the same monthly and source totals.
     const reuse=(p.view==="archaeology"||p.view==="graph"||p.view==="research"||p.view==="lab")&&!p.month&&!p.query&&!p.page;
-    const context:Prepared=p.overviewOnly||p.view==="biography"?{depth:prepared.depth,cancelled}:prepared;
+    const context: Prepared = p.overviewOnly || p.view === "biography"
+      ? { depth: prepared.depth, cancelled, warmOverview: prefetchOverview }
+      : prepared;
     const data=kind?report(db,p,allowed):reuse&&metadata&&prepared.graph
       ? {...metadata,tree:prepared.graph(p)}
       : db.transaction(()=>report(db,p,allowed,vector,context))();
@@ -411,7 +442,7 @@ export function createReader({reuseAnswers=true}={}){
     prepared.defer=undefined;
     if(!data.passages?.stats.failed&&p.view!=="lab"&&p.room!=="files"&&(!p.query||p.mode==="literal"||vector?.length)){
 
-      catalogue.save?.();
+      for (const save of catalogues) save?.();
       if(saved && current===revision())saved.save(data);
       if(projection && current===revision())projection.save(data);
       if(reuseAnswers&&!(p.overviewOnly&&data.tree?.depth?.failed))cache.set(key,data);

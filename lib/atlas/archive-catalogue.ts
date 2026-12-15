@@ -14,7 +14,7 @@ type Catalogue = {
 
 // Revision-local metadata only. No query, ranking, excerpts or duplicate
 // embedding matrix. Data-version checks also cover a concurrent WAL commit.
-export function archiveCatalogue(state: State, kind:"archive"|"live"="archive") {
+export function archiveCatalogue(state: State, kind: "archive" | "live" | "tail" = "archive") {
   const slot = kind+"-catalogue-v1";
   const { db, locations, index, stamp: version } = state;
   if (locations.size) return;

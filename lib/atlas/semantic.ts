@@ -1,5 +1,5 @@
 import {rankCheckpoint} from "./rank-checkpoint";
-import {primeArchive} from "./archive-warmup";
+import {primeCoordinates} from "./archive-warmup";
 import {indexedTurns,type Scope} from "./passage-index";
 import {fragmentScores} from "./score-fragments";
 import {rankIndex,nativeRank} from "./rank";
@@ -91,7 +91,7 @@ export function embedDepth(db:Database.Database,limit=Infinity){
   return count;
 }
 
-export function nearest(db:Database.Database,query:string,keys:Map<string,number>,index=rankIndex(),scope?:Scope,before?:string){
+export function nearest(db:Database.Database,query:string,keys:Map<string,number>,index=rankIndex(),scope?:Scope,before?:string,coverage?:ReadonlyMap<string,{n:number}>){
   const q=queryWords(query);
   const matches=new Map<string,{score:number;offset:number}>();
   let spans=0;
@@ -99,10 +99,12 @@ export function nearest(db:Database.Database,query:string,keys:Map<string,number
   const checkpoint=rankCheckpoint(db.name,before,q,keys,nativeRank,scope);
   const restored=checkpoint?.read();
   if(restored)return restored;
+  if (coverage && !scope?.role && !scope?.since && !scope?.until)
+    index.prefetch(db.name, keys.size, coverage.size);
   const fragments=fragmentScores(db.name,q,!!checkpoint);
-  if(keys.size>256)primeArchive(db,index);
   const blocks=db.prepare("SELECT vectors FROM word_blocks WHERE rev=? ORDER BY seq").pluck();
   const coords=scope&&db.prepare("SELECT 1 FROM sqlite_master WHERE name='passage_scope'").get()?db.prepare("SELECT p.coords FROM chunks c LEFT JOIN passage_scope p ON p.rev=c.rev AND p.seq=c.seq WHERE c.rev=?").pluck():null;
+  if (coords && coverage && keys.size > 256) primeCoordinates(db, index, keys, coverage);
   for(const [rev,id] of keys){
     const rows=coords?index.coordinates(coords,rev):undefined;
     const eligible=rows?indexedTurns(rows,scope!):undefined;

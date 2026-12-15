@@ -20,11 +20,13 @@ The reader seeks to a particular record when an index is available. It can follo
 
 On the main branch, enter a few words in Collection. Search reads saved excerpts. **Update index** adds eligible changes. A paused or partial index can miss matches, so check the status before assuming a chat is gone.
 
-- If OpenEval can identify the session and open its source, the reader searches indexed event previews. Collection can match words across separate events. Try one distinctive word if there’s no single matching event.
-- When the raw file has disappeared or the saved hit can’t be matched to its current version, **Saved excerpts** opens the text kept by the search index. Expand earlier or later text for more context. Prompts and assistant or tool text are grouped separately. The index keeps up to 32,000 characters per side and can omit the middle of long chats.
+- When the source is available, the reader looks for your exact phrase in indexed event previews. Collection can match words across messages. If a short query has no exact match, the reader shows events containing any of its terms and labels them separately. Select a term to narrow the list or choose **Exact phrase only**.
+- When the raw file has disappeared or the saved hit can’t be matched to its current version, **Saved excerpts** opens the text kept by the search index. Each speaker group has its own match count. Use the arrows to move between exact matches or individual terms. Expand earlier or later text for more context. The index keeps up to 32,000 characters per side and can omit the middle of long chats.
 - If the saved document itself has changed, repeat the search. OpenEval checks the source and index revision before displaying a saved excerpt. Use **Search archived transcripts** to check a separately indexed archive.
 
-**Back to search results** returns to the same query after a turn jump. Search terms can appear in your local browser history. Review links before sharing them.
+Use **Search full text** for a phrase outside the previews. **Search notes** looks for the same phrase in recorded notes, plans and readable reasoning. Both use the existing reader and accept up to 256 characters. If the search pauses partway through a long session, continue from the last section. Encrypted or missing text stays unavailable.
+
+**Back to search results** and browser Back return to your query. OpenEval focuses the last opened match if its indexed revision is still in the list. A replacement file does not inherit the marker. Search terms can appear in your local browser history. Review links before sharing them.
 
 ### Optional deeper indexing
 

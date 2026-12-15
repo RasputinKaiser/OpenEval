@@ -8,8 +8,8 @@ import Database from "better-sqlite3";
 import { blockProof, verifiedPrefix } from "../lib/live/prefix-proof";
 import { scanSourceSessions } from "../lib/live/scan";
 import { JUDGE_PROMPT_MARKER } from "../lib/insights/signals";
-import { primeArchive } from "../lib/atlas/archive-warmup";
-import { rankIndex } from "../lib/atlas/rank";
+import { primeArchive, primeCoordinates } from "../lib/atlas/archive-warmup";
+import { rankIndex, readAheadOnce } from "../lib/atlas/rank";
 
 test("prefix checkpoints migrate old SHA digests and verify partial and complete blocks", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "oe-block-"));
@@ -90,6 +90,83 @@ test("Codex instrumentation is counted separately from unrecognized records", ()
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("broad search admits only complete scoped revisions, leaving gaps for the checked join", () => {
+  const db = new Database(":memory:");
+  try {
+    db.exec("CREATE TABLE passage_scope(rev TEXT, seq INTEGER, coords BLOB)");
+    const add = db.prepare("INSERT INTO passage_scope VALUES(?,?,?)");
+    const one = Buffer.alloc(13, 1), two = Buffer.alloc(13, 2);
+    for (const rev of ["complete", "excluded", "gap", "short", "incomplete", "extra"]) {
+      add.run(rev, 0, one);
+      if (rev !== "incomplete")
+        add.run(rev, rev === "gap" ? 2 : 1, rev === "short" ? two.subarray(1) : two);
+    }
+    add.run("extra", 2, one);
+    const keys = new Map(["gap", "complete", "short", "incomplete", "extra"].map((k, i) => [k, i]));
+    const coverage = new Map([...keys.keys(), "excluded"].map(k => [k, { n: 2 }]));
+    const index = rankIndex();
+    primeCoordinates(db, index, keys, coverage);
+    assert.deepEqual([...index.scopes.keys()], ["complete"]);
+    assert.deepEqual(index.scopes.get("complete"), [one, two]);
+    index.clear();
+    primeCoordinates(db, index, new Map([["complete", 1]]), coverage);
+    assert.equal(index.scopes.size, 0, "a narrow request does not scan the full coordinate table");
+  } finally {
+    db.close();
+  }
+});
+
+test("an overview read hint is optional, closes its handle and runs once per reader", () => {
+  const file = path.resolve("package.json");
+  const opened: number[] = [];
+  let inode: number | undefined;
+  const prepare = readAheadOnce(fd => {
+    opened.push(fd);
+    inode = fs.fstatSync(fd).ino;
+  });
+  prepare("");
+  prepare(":memory:");
+  assert.equal(opened.length, 0);
+  prepare(file);
+  prepare(file);
+  assert.equal(opened.length, 1);
+  assert.equal(inode, fs.statSync(file).ino);
+  assert.throws(() => fs.fstatSync(opened[0]), { code: "EBADF" });
+  let attempts = 0;
+  const unavailable = readAheadOnce(() => { attempts++; throw Error("unsupported"); });
+  unavailable(file);
+  unavailable(file);
+  assert.equal(attempts, 1);
+});
+
+test("only a cold broad rank scan can request one disk read hint", () => {
+  const file = path.resolve("package.json");
+  const identity = fs.statSync(file).ino;
+  const opened: number[] = [];
+  let handle = -1;
+  const index = rankIndex((fd) => {
+    handle = fd;
+    opened.push(fs.fstatSync(fd).ino);
+    throw Error("optional accelerator unavailable");
+  });
+  index.prefetch(":memory:", 900, 900);
+  index.prefetch(file, 20, 20);
+  index.prefetch(file, 400, 1000);
+  index.resize(0);
+  index.prefetch(file, 900, 1000);
+  assert.equal(opened.length, 0);
+  index.resize(1024);
+  index.prefetch(file, 900, 1000);
+  index.clear();
+  index.prefetch(file, 900, 1000);
+  assert.deepEqual(opened, [identity]);
+  assert.throws(() => fs.fstatSync(handle), { code: "EBADF" });
+  const warmed = rankIndex(() => opened.push(-1));
+  warmed.retain("existing", [Buffer.from("block")]);
+  warmed.prefetch(file, 900, 1000);
+  assert.deepEqual(opened, [identity]);
 });
 
 test("archive warmup preserves sequence order and refreshes both coordinate and vector caches", () => {

@@ -71,11 +71,21 @@ The first scan after an upgrade can take longer while the reader refreshes deriv
 - **Transcript reader** builds byte positions during ordinary JSONL paging. The map and prompt chapters cover loaded turns. Bookmarks check the normalized preview and event metadata at the recorded coordinates. Edits outside the preview can be invisible to this check. Use the original evidence for verification.
 - **Create evaluation case** starts an editable local JSON draft from a user excerpt in the current window. Review the prompt, add a name and specify a literal required phrase. Review the redacted output before downloading. The draft is not installed or run automatically. A phrase match alone is a weak oracle for open-ended tasks.
 - **Compare** shows paired duration, cost and turn-count regressions and cases with mixed outcomes. Unmatched samples are excluded. Costs must share a measurement basis.
-- **Live** offers optional local alert rules and a subagent explorer. A missing parent or a gap between events does not prove a failure.
+- **Live** shows which models appear in each session. A session can count toward more than one model. Inferred models use the harness default. Data quality reflects recorded metrics, parsing and tool or hook errors.
+- Open a Live session and choose **Timeline** to jump to recorded notes and the turns around warnings or errors. The preview keeps up to 240 turns and has a separate size limit. It opens on the latest 24 entries. Use **Earlier** to move back or choose **Notes** to read excerpts. If the session changes, **Refresh timeline** updates the preview. **Full transcript** opens the reader with the same harness and session ID, including for Hermes and OpenCode databases. A missing parent or a gap between events does not prove a failure.
+- **Live** also offers optional local alert rules and a subagent explorer.
 
 ## Local performance and archive checks
 
 The default production build compiles the telemetry worker after Next.js finishes. Custom build directories use the runtime fallback. Rebuild after source edits. For a running local server on port 3000, run `npm run bench:history -- 3000`. Diagnostics displays the latest 20 of at most 100 local samples. The first request may use an existing worker. A saved HTML response and a verified data refresh measure different work.
+
+The Collection and Telemetry landing views can show a saved report while the next scan runs. A failed scan leaves the saved timestamp and a retry option visible. **Rescan** keeps the number of loaded Collection rows and requests a new snapshot.
+
+For local clients, add `wait=1` to the same quick request to wait for a refresh in progress. Use `refresh=1&wait=1` to request an explicit rescan. Keep the original filters. The response is usable as fresh evidence only after checking `refreshing`, `stale`, `partial` and the route’s error field (`refreshError` for Collection or `failedRefresh` for Telemetry). Pagination by cursor or pinned generation keeps its original snapshot contract.
+
+The benchmark records the initial response time in `collection`, time through the completed scan in `collectionReady`, response count in `collectionRequests` and uncompressed JSON bytes in `collectionJsonBytes`. Timing fields use milliseconds. Run `npm run bench:history -- 3000 --cold` to include fresh-process checks against the existing local indexes.
+
+A new process can still reuse saved search rankings. On macOS, a broad semantic search or an uncached Museum or project history overview can ask the operating system to read ahead. Each reader can request up to 128 MiB from the two ends of each index file once. Search and project overviews share that allowance for the same depth index. This trades extra disk reads for fewer waits and lets the search reader avoid a separate 64 MiB mapping per index. A saved ranking or valid saved overview skips its read-ahead request. SQLite still checks the data in its read transaction, and search works if the hint is unavailable.
 
 The directory index reuses names and entry types only in the telemetry scan, checks directory revisions and expires listings after three minutes. A changed Hermes profile requires a fresh scan of that ledger. Unchanged profile projections can be reused. Interactive evidence resolution still checks the source inventory.
 

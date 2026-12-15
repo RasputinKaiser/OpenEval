@@ -1522,6 +1522,12 @@ test("live API serves seeded descriptor sessions with exact content and rejects 
     }
     const detail = readLiveSessionDetail(String((data.sessions[0] as { path?: string }).path), sourceId);
     assert.ok(detail, "an in-source row path can hydrate full drawer detail");
+    // The real drawer sends the row identity alongside the file for every format.
+    for (const row of data.sessions as Array<{ path: string; sessionId: string }>) {
+      const scoped = readLiveSessionDetail(row.path, sourceId, row.sessionId);
+      assert.equal(scoped?.sessionId, row.sessionId);
+      assert.equal(readLiveSessionDetail(row.path, sourceId, row.sessionId === "api-session-a" ? "api-session-b" : "api-session-a"), null);
+    }
     assert.ok(Array.isArray(detail?.usageSegments));
     assert.equal(readLiveSessionDetail(escapedPath, sourceId), null, "a symlink inside the source cannot escape to another file");
     assert.equal(data.usageSummary.totalInputTokens, 140);

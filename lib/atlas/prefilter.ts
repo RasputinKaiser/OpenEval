@@ -69,10 +69,12 @@ export function excluded(key: string, terms: string[], neighbors: number[]) {
     !neighbors.some((n) => n >= old.first && n <= old.last)
   );
 }
-function loadFilter(key: string, payload?: Buffer) {
+type FilterPayload = Buffer | (() => Buffer | undefined);
+function loadFilter(key: string, payload?: FilterPayload) {
   let old = filters.get(key);
   if (!old && payload) {
-    old = restoreFilter(payload, key);
+    const bytes = typeof payload === "function" ? payload() : payload;
+    if (bytes) old = restoreFilter(bytes, key);
     if(old)installFilter(key,fold(old));
   }
   return old;
@@ -87,7 +89,7 @@ export function candidates(
   aad: string,
   terms: string[],
   neighbors: number[],
-  payload?: Buffer,
+  payload?: FilterPayload,
   remember?: (key: string) => void,
   lookup?: () => DeepRow[] | undefined,
 ) {
@@ -197,7 +199,7 @@ export function compactFilter(key:string){
   return row&&fold(row);
 }
 export function recoverFilter(key:string,read:()=>Buffer|undefined){
-  if(!filters.has(key))loadFilter(key,read());
+  loadFilter(key, read);
 }
 export function installFilter(key:string,row:NonNullable<ReturnType<typeof compactFilter>>){
   if(filters.has(key)||filters.size>=10000||used+row.bits.length>budget)return;

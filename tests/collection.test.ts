@@ -454,6 +454,7 @@ test("hermes-sqlite detail rebuilds tool evidence from message rows without losi
     );
   `);
   const started = 1788000000;
+  db.prepare("INSERT INTO sessions (id, started_at, hidden) VALUES ('withdrawn', ?, 1)").run(started);
   db.prepare(`INSERT INTO sessions (id, source, model, started_at, ended_at, message_count, tool_call_count, cwd, title)
               VALUES ('d1', 'tui', 'gpt-5.5', ?, ?, 4, 2, '/Users/x/Detail', 'Detail session')`).run(started, started + 120);
   db.prepare(`INSERT INTO session_model_usage (session_id, model, input_tokens, output_tokens) VALUES ('d1', 'gpt-5.5', 4000, 800)`).run();
@@ -476,6 +477,7 @@ test("hermes-sqlite detail rebuilds tool evidence from message rows without losi
   assert.equal(readLiveSessionDetail(dbPath, sourceId), null);
   // Unknown session ids are rejected rather than silently matching later.
   assert.equal(readLiveSessionDetail(dbPath, sourceId, "not-a-session"), null);
+  assert.equal(readLiveSessionDetail(dbPath, sourceId, "withdrawn"), null);
   const detail = readLiveSessionDetail(dbPath, sourceId, "d1");
   assert.ok(detail);
   // Ledger-exact usage survives the message-row parse.

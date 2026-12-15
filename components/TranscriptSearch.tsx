@@ -1,5 +1,5 @@
 "use client";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { createContext, Fragment, useContext, useEffect, useImperativeHandle, useRef, useState, type ReactNode, type RefObject } from "react";
 import {
   ArrowUpRight,
   Bookmark,
@@ -12,6 +12,7 @@ import {
 import { positionUrl } from "./transcript-reader";
 import {
   literalPattern,
+  searchTerms,
   type RecordedResult as Result,
 } from "@/lib/live/reader-text";
 
@@ -20,12 +21,12 @@ export function HighlightText({
   query,
 }: {
   text: string;
-  query: string;
+  query: string | RegExp;
 }) {
   if (!query) return <>{text}</>;
   const output: React.ReactNode[] = [];
   let at = 0;
-  for (const match of text.matchAll(literalPattern(query))) {
+  for (const match of text.matchAll(typeof query === "string" ? literalPattern(query) : query)) {
     const start = match.index!;
     output.push(
       <Fragment key={start}>
@@ -89,6 +90,29 @@ function loadPlace(id: string) {
       return p as Place;
   } catch {}
 }
+type OpenText = { open: (mode: "all" | "notes", phrase: string) => void };
+const TextReader = createContext<RefObject<OpenText> | null>(null);
+
+// Both entry points open the same reader, with one scan and one saved place.
+export function TranscriptTools({ children }: { children: ReactNode }) {
+  const reader = useRef<OpenText>(null);
+  return <TextReader.Provider value={reader}>{children}</TextReader.Provider>;
+}
+
+export function RecordedSearchLinks({ query }: { query: string }) {
+  const reader = useContext(TextReader);
+  if (!reader) return null;
+  if (query.length > 256) return <span>Shorten the query to 256 characters to search recorded text.</span>;
+  return <span className="recorded-search-links">
+    <button type="button" aria-haspopup="dialog" onClick={() => reader.current?.open("all", query)}>
+      <BookOpen size={14} aria-hidden />{query ? "Search full text" : "Read full text"}
+    </button>
+    <button type="button" aria-haspopup="dialog" onClick={() => reader.current?.open("notes", query)}>
+      <NotebookPen size={14} aria-hidden />{query ? "Search notes" : "Read notes"}
+    </button>
+  </span>;
+}
+
 export function TranscriptSearch({
   sourceId,
   sessionId,
@@ -289,7 +313,7 @@ export function TranscriptSearch({
         limited += data.limited;
         cut ||= data.truncated;
         if (
-          req.cursor === result?.follow &&
+          req.cursor && req.cursor === result?.follow &&
           !data.continued &&
           data.complete &&
           !data.rows.length
@@ -319,13 +343,17 @@ export function TranscriptSearch({
       }
     }
   }
-  function start(next: Mode, restore?: Place) {
+  const reader = useContext(TextReader);
+  useImperativeHandle(reader, () => ({
+    open: (next, phrase) => start(next, undefined, phrase),
+  }));
+  function start(next: Mode, restore?: Place, phrase = "") {
     if (!dialog.current?.open) dialog.current?.showModal();
-    setDraft("");
+    setDraft(phrase);
     setTrail([]);
     setResult(undefined);
     toggle(true);
-    void read({ mode: next, q: "", cursor: restore?.cursor, restore });
+    void read({ mode: next, q: phrase, cursor: restore?.cursor, restore });
   }
   const rows =
     result?.rows.filter((r) => tools || mode !== "all" || r.role !== "tool") ??
@@ -340,7 +368,7 @@ export function TranscriptSearch({
           key={m}
           aria-haspopup={inner ? undefined : "dialog"}
           aria-pressed={inner ? mode === m : undefined}
-          onClick={() => start(m)}
+          onClick={() => start(m, undefined, inner ? query : "")}
         >
           <Icon size={16} aria-hidden />
           {label}
@@ -389,7 +417,7 @@ export function TranscriptSearch({
               className="reader-mode"
               aria-label="Reading view"
               value={mode}
-              onChange={(e) => start(e.target.value as Mode)}
+              onChange={(e) => start(e.target.value as Mode, undefined, query)}
             >
               {choices.map((m) => (
                 <option key={m} value={m}>
@@ -543,14 +571,29 @@ export function TranscriptSearch({
           aria-busy={busy}
           data-size={size}
         >
-          {result && !rows.length && !busy && (
-            <p>
-              {result.rows.length
-                ? "Enable tool activity to see these records."
-                : result.complete
-                  ? "No matching passages in the remaining records."
-                  : "No matches in this section. Continue to search farther."}
-            </p>
+          {result && !rows.length && !busy && !error && (
+            <div className="record-empty">
+              {result.rows.length ? <>
+                <p>These results are tool activity.</p>
+                <button type="button" onClick={() => toggle(true)}>Show tool activity</button>
+              </> : <>
+                <p>{!result.complete
+                  ? "No matches in this section. Continue to search farther."
+                  : query
+                    ? "No exact match in the remaining readable text."
+                    : mode === "notes" ? "No readable notes in this section."
+                    : mode === "changes" ? "No decisions or changes identified in this section."
+                    : "No readable messages in this section."}</p>
+                {query && <div className="source-actions">
+                  {searchTerms(query).map(term => (
+                    <button type="button" key={term} onClick={() => start(mode, undefined, term)}>
+                      <Search size={14} aria-hidden />{show(term)}
+                    </button>
+                  ))}
+                  <button type="button" onClick={() => start(mode)}>Clear search</button>
+                </div>}
+              </>}
+            </div>
           )}
           {rows.map((row) => {
             const active = expanded?.index === row.index ? expanded : undefined;

@@ -10,8 +10,8 @@ import { displayText, isSessionStale } from "./live-shared";
 
 export function TinyMetric({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex items-center justify-between gap-2">
-      <span className="text-[10px] text-fg-muted truncate">{label}</span>
+    <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+      <span className="text-xs text-fg-muted">{label}</span>
       <span className="mono text-xs font-semibold tabular-nums text-fg">{value}</span>
     </div>
   );
@@ -54,7 +54,7 @@ export function ListStack({ items, redact, users, empty }: { items: Array<{ key:
 export function SourceChip({ label, source }: { label: string; source: MetricSource }) {
   return (
     <span className={clsx(
-      "inline-flex items-center rounded border px-1.5 py-0.5 text-[10px]",
+      "inline-flex items-center whitespace-nowrap rounded border px-1.5 py-0.5 text-[11px]",
       source === "measured" && "border-ok/20 bg-ok/10 text-ok",
       source === "inferred" && "border-accent/20 bg-accent/10 text-accent-soft",
       source === "missing" && "border-warn/20 bg-warn/10 text-warn",
@@ -73,7 +73,8 @@ export function QualityBadge({ value }: { value: number }) {
         "inline-flex w-fit flex-col gap-1 rounded border px-2 py-1 text-[11px] mono",
         clamped >= 80 ? "border-ok/20 bg-ok/10 text-ok" : clamped >= 55 ? "border-warn/20 bg-warn/10 text-warn" : "border-err/20 bg-err/10 text-err"
       )}
-      title="Average data quality: measured token and cost coverage across the model's sessions"
+      title="Data quality reflects metric coverage, parsing and tool or hook errors."
+      aria-label={`Data quality ${Math.round(clamped)}%`}
     >
       <span className="inline-flex items-center gap-1"><Gauge className="size-3" /> {Math.round(clamped)}%</span>
       <span className="block h-[3px] w-full overflow-hidden rounded-full bg-bg-elev/80" aria-hidden>

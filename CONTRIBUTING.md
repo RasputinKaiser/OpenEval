@@ -58,6 +58,12 @@ Run the [Collection journeys](tests/collection-journeys.test.ts) with `node --im
 
 For browser reports, reproduce the steps on a fictional archive. Run **Diagnostics → Layout audit** at normal and doubled text sizes. Use **Preview** on a flagged sample to open it at the measured width and text size. The preview is a fresh rendering, so a changed page can differ from the report. Group affected pages by shared cause and keep the smallest test that would catch a recurrence. A synthetic journey goes into product tests and does not increase the evaluation case count.
 
+Include a harness with a long version string and at least one flagged tool result. Empty views skip the controls most likely to overflow. At doubled text size, check the following cases.
+
+- On **Live** at 820 px and 360 px, open the harness picker. Filter, move to a result with the arrow keys and dismiss it with Escape. The options must remain reachable and focus should return to the picker. With redaction on, check the binary path and tooltip.
+- At 360 px, check all six navigation labels, open **More** and confirm you can reach the last item on the page above the bar.
+- On **Transcript mining** at 360 px, check that each error family shows its count and a visible bar. Follow one family link and confirm the selection survives navigation.
+
 ## Contribution Areas
 
 Good first areas:

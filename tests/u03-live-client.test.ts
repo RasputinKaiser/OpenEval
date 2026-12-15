@@ -91,6 +91,19 @@ test("sessionKey prefers transcript path and falls back to id+project", () => {
   assert.equal(sessionKey(a), "s1\u0000p1");
 });
 
+test("Live keeps separate sessions in the same ledger distinct across a poll", () => {
+  for (const path of ["/profile/state.db", "/profile/db.sqlite"]) {
+    const first = makeSession({ path, sessionId: "first" });
+    const second = makeSession({ path, sessionId: "second" });
+    const selected = sessionKey(second);
+    assert.notEqual(sessionKey(first), selected);
+    const updated = { ...second, inputTokens: second.inputTokens + 1 };
+    const next = mergeAggregate(makeAggregate([first, second]), makeAggregate([{ ...first }, updated]));
+    assert.equal(next.sessions[0], first);
+    assert.equal(next.sessions.find(row => sessionKey(row) === selected), updated);
+  }
+});
+
 test("mergeAggregate keeps object identity for unchanged sessions", () => {
   const unchanged = makeSession({ path: "/t/one.jsonl" });
   const changedOld = makeSession({ path: "/t/two.jsonl", lineCount: 5 });
@@ -239,6 +252,16 @@ test("collectionTranscriptHref links only when a transcript path exists", () => 
     collectionTranscriptHref(makeSession({ path: "/x/y z.jsonl" })),
     `/collection/session?file=${encodeURIComponent("/x/y z.jsonl")}`
   );
+});
+
+test("Live links keep the selected source and exact row ID in the reader", () => {
+  for (const [id, path] of [["opencode", "/x/opencode.db"], ["private-oc", "/x/db.sqlite"], ["hermes", "/x/state.db"], ["codex", "/x/trace.jsonl"]]) {
+    const session = makeSession({ path, sessionId: "a+b & c" });
+    const url = new URL(collectionTranscriptHref(session, id)!, "http://localhost");
+    assert.equal(url.pathname, "/collection/session");
+    assert.deepEqual(Object.fromEntries(url.searchParams), { sourceId: id, sessionId: session.sessionId });
+    if (!path.endsWith(".jsonl")) assert.equal(collectionTranscriptHref(session), null);
+  }
 });
 
 test("shortId truncates long ids only", () => {

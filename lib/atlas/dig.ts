@@ -32,9 +32,9 @@ export function depthReader(file=miningFile+".depth") {
   function current() {
     if (!db) {
       db = new Database(file, {readonly: true, fileMustExist: true});
-      // Map clean pages on demand. SQLite still overlays WAL changes inside
-      // each read transaction and falls back to normal reads beyond the cap.
-      db.pragma("mmap_size = 67108864");
+      // The native reader can request cold pages from the OS without keeping
+      // an additional mapping for each of the live, archive and tail indexes.
+      if (!index.canPrefetch) db.pragma("mmap_size = 67108864");
       db.pragma("cache_size = -4096");
     }
     const stamp = db.pragma("data_version", { simple: true });
@@ -105,13 +105,14 @@ export function excavate(
     const before=semantic&&passageScope?rankStamp(db.name):undefined;
     db.exec("BEGIN");
     if (state) reader!();
+    const table=tracks.size>256?state?.coverage():undefined;
     let neighbors = new Map<string, { score: number; offset: number }>();
     if (semantic)
       try {
         const keys = new Map<string, number>();
         for (const t of tracks.values())
           if (scope(t.id)) keys.set(t.revision, t.id);
-        const ranked = nearest(db, terms.join(" "), keys,state?.index,passageScope,before);
+        const ranked = nearest(db, terms.join(" "), keys,state?.index,passageScope,before,table);
         stats.spans = ranked.spans;
         neighbors = fast
           ? new Map(
@@ -131,7 +132,6 @@ export function excavate(
       related.set(id, list);
     }
     const lookup=terms.length?(state?.direct??turnReader(db)):undefined;
-    const table=tracks.size>256?state?.coverage():undefined;
     const meta = db.prepare("SELECT n,short FROM coverage WHERE rev=?");
     const indexed =
       terms.length &&
@@ -140,16 +140,14 @@ export function excavate(
           "SELECT 1 FROM sqlite_master WHERE type='table' AND name='gram_filters'",
         )
         .get();
-    const chunks = db.prepare(
-      indexed
-        ? "SELECT c.seq,c.body,f.payload FROM chunks c LEFT JOIN gram_filters f ON c.rev=f.rev AND c.seq=f.seq WHERE c.rev=? ORDER BY c.seq"
-        : "SELECT seq,body FROM chunks WHERE rev=? ORDER BY seq",
-    );
+    // A restored filter is already keyed by the exact chunk digest. Only
+    // fetch its encrypted payload on a miss, even after another revision changed.
+    const chunks = db.prepare("SELECT seq,body FROM chunks WHERE rev=? ORDER BY seq");
     const one = db
       .prepare("SELECT body FROM chunks WHERE rev=? AND seq=?")
       .pluck();
     const payload=indexed?db.prepare("SELECT payload FROM gram_filters WHERE rev=? AND seq=?").pluck():undefined;
-    type Chunk = { seq: number; body: Buffer; payload?: Buffer };
+    type Chunk = { seq: number; body: Buffer };
     function* select(rev: string, near: number[]): Generator<Chunk> {
       const known = terms.length ? state?.locations.get(rev) : undefined;
       if (known) {
@@ -198,7 +196,9 @@ export function excavate(
             track.revision + "/" + chunk.seq,
             terms,
             nearTurns,
-            chunk.payload,
+            payload && !state?.locations.has(track.revision)
+              ? () => payload.get(track.revision, chunk.seq) as Buffer | undefined
+              : undefined,
             remember
               ? (key) => remember.push({ seq: chunk.seq, key })
               : undefined,

@@ -67,7 +67,8 @@ export async function telemetryResponse({ query, refresh, download, generation }
     if (!report.stale && !report.partial && lastSaved !== snapshot.generatedAtMs) {
       for (const days of ["30","all"]) {
         const defaults = telemetryQuery.parse({days});
-        saveReport(defaults, sessionTelemetry(snapshot, defaults).report);
+        if (JSON.stringify(defaults) !== JSON.stringify(query))
+          saveReport(defaults, sessionTelemetry(snapshot, defaults).report);
       }
       lastSaved = snapshot.generatedAtMs;
     }

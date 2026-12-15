@@ -66,6 +66,30 @@ test("museum totals reconcile and cross-project links retain distinct sources", 
     4,
   );
 });
+test("monthly series share UTC buckets, preserve empty counts and keep sample order", () => {
+  const march = Date.UTC(2026, 2, 1);
+  const messages = [
+    { ...line(3, 3, "Verify the rendering"), at: march + day },
+    { ...line(4, 4, "Test the filter"), at: march - 1 },
+    { ...line(1, 1, "Adjust the typography"), at: Date.UTC(2025, 11, 31) },
+    { ...line(2, 2, "Test and measure the view"), at: march },
+    { ...line(5, 5, "Test again"), at: march + 3 * day },
+    { ...line(6, 6, "Test again"), at: march, role: "assistant" as const },
+    { ...line(7, 7, "<instructions>Test</instructions>"), at: march - 45 * day },
+  ];
+  const report = history(messages, String, String, march + 2 * day);
+  assert.deepEqual(report.months, ["2025-12", "2026-02", "2026-03"]);
+  assert.deepEqual(report.denominator, [1, 1, 2]);
+  const verify = report.habits.find(item => item.name === "Verification")!;
+  assert.deepEqual(verify.counts, [0, 1, 2]);
+  assert.deepEqual(verify.samples.map(p => p.at), [march - 1, march, march + day]);
+  for (const habit of report.habits) {
+    assert.equal(habit.counts.length, report.months.length);
+    assert.equal(habit.counts.reduce((a, b) => a + b, 0), habit.n);
+  }
+  assert.deepEqual(history([], String, String).denominator, []);
+});
+
 test("a later matching prompt in the same project excludes a loose end", () => {
   const a = line(1, 2, "Could we implement detailed fractal terrain shadows?");
   assert.equal(museum([a], String, String, 90 * day).ideas.length, 1);

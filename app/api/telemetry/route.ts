@@ -32,7 +32,7 @@ export async function GET(request: Request) {
       q.page === 1
     ) {
       const force = params.get("refresh") === "1";
-      const state = await quickTelemetry(q,force);
+      const state = await quickTelemetry(q, force, params.get("wait") === "1");
       return NextResponse.json(
         {
           ...state.value,

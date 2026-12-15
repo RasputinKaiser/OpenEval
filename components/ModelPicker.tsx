@@ -89,7 +89,7 @@ export default function ModelPicker({ id, label, value, onChange, harness, defau
         <>
           <div aria-hidden="true" className="fixed inset-0 z-10" onClick={close} />
           <div
-            className={clsx("absolute z-20 w-full bg-bg-subtle border border-bd rounded-md shadow-xl overflow-hidden flex flex-col", placement.above ? "bottom-full mb-1 origin-bottom" : "top-full mt-1 origin-top")}
+            className={clsx("absolute z-20 w-full bg-bg-subtle border border-bd rounded-md shadow-xl overflow-y-auto overscroll-contain", !placement.scrollTogether && "flex flex-col", placement.above ? "bottom-full mb-1 origin-bottom" : "top-full mt-1 origin-top")}
             style={{ maxHeight: placement.maxHeight, animation: "menu-enter 120ms cubic-bezier(0.2, 0, 0, 1)" }}
           >
             <div className="flex items-center gap-1 p-2 border-b border-bd-subtle">

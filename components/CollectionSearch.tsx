@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { takeReturnedResult } from "./TranscriptReturn";
 import { ArrowLeft, ArrowUpRight, DatabaseZap, RefreshCw, Search } from "lucide-react";
 import { useRedactedShow } from "@/lib/use-redaction";
 import { compactDisplayPath } from "@/lib/redaction";
@@ -34,6 +35,24 @@ export default function CollectionSearch({active, query, legacy, generatedAtMs, 
   const warning = index.error || indexMessage(index.status);
   const deep = term.length >= 2 && term.length <= 160 ? "/passages#" + new URLSearchParams({q: term}) : "/passages";
   const progress = index.progress;
+  const results = useRef<HTMLOListElement>(null);
+  const [opened, setOpened] = useState<string>();
+  useEffect(() => {
+    setOpened(undefined);
+    if (!hits) return;
+    const links = Array.from(results.current?.querySelectorAll("a") ?? []);
+    const index = takeReturnedResult(links.map(a => a.pathname + a.search));
+    if (index === undefined) return;
+    const anchor = links[index];
+    setOpened(anchor.pathname + anchor.search);
+    const frame = requestAnimationFrame(() => {
+      // Typing or moving focus while the results loaded takes precedence.
+      if (!anchor.isConnected || (document.activeElement !== document.body && document.activeElement !== anchor)) return;
+      anchor.focus({ preventScroll: true });
+      anchor.scrollIntoView({ block: "center", behavior: "instant" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [hits]);
 
   function browse() {
     if (!active || !location.hash) onSelect("sessions");
@@ -76,17 +95,20 @@ export default function CollectionSearch({active, query, legacy, generatedAtMs, 
       {hits?.length === 0 && <p className="text-sm text-fg-muted mb-4">
         Try fewer words. Deep search can also find passages outside these excerpts.
       </p>}
-      {!!hits?.length && <ol className="finder-results">
-        {hits.slice(0, SEARCH_LIMIT).map(h => {
+      {!!hits?.length && <ol ref={results} className="finder-results">
+        {hits.slice(0, SEARCH_LIMIT).map((h, i) => {
+          const href = resultHref(h, query);
+          const returning = opened === href;
           const label = sources.find(s => s.id === h.sourceId)?.label || h.sourceId;
           const project = compactDisplayPath(h.project, redact);
           const {headline, detail, highlighted} = resultCopy(show(h.title), show(h.snippet));
           const title = headline || project || "Untitled session";
           return <li key={h.file}>
-            <Link prefetch={false} href={resultHref(h, query)}>
+            <Link prefetch={false} href={href} data-returned={returning || undefined}>
               <span className="finder-meta">
                 <span><i style={{background:identityColor(h.sourceId)}}/>{label}</span>
                 {project && project !== title && <span>{project}</span>}
+                {returning && <span className="finder-opened">Last opened · {i + 1} of {Math.min(hits.length, SEARCH_LIMIT)}</span>}
                 {!h.sessionId && h.excerpt && <span>Saved text</span>}
                 {h.at > 0 && <span>{fmtRel(h.at, generatedAtMs)}</span>}
               </span>

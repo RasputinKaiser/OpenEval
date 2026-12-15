@@ -19,6 +19,7 @@ import { SessionFootprint } from "./live/SessionFootprint";
 import { ProgressiveSectionNav, sectionVisibilityClass, useProgressiveSection } from "./mobile/ProgressiveSectionNav";
 import { RedactToggle } from "./RedactToggle";
 import { useRedactedShow } from "@/lib/use-redaction";
+import { compactDisplayPath } from "@/lib/redaction";
 import type { LiveAggregateList, LiveSessionDetailResult, LiveSessionListItem, TranscriptResult } from "@/lib/live";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
 import {
@@ -307,12 +308,12 @@ export default function LiveClient({ initialData, error: initialError, getTransc
         title="Live sessions"
         subtitle={
           <>
-            Inspect recent trace sessions from <code className="mono text-xs">{displayText(data.sourceRoots[0] ?? data.sourceLabel, redact, users)}</code>. Usage,
+            Inspect recent trace sessions from <code className="mono text-xs">{displayText(compactDisplayPath(data.sourceRoots[0] ?? data.sourceLabel, redact), redact, users)}</code>. Usage,
             parser coverage, and local-path redaction are shown when available.
           </>
         }
         actions={
-          <div className="flex w-full flex-col gap-2 sm:w-auto sm:min-w-[min(20rem,100%)]">
+          <div className="grid w-full max-w-full grid-cols-1 gap-2 sm:w-auto sm:min-w-[min(20rem,100%)]">
             <HarnessPicker value={selectedHarness || undefined} onChange={(harness) => {
               setSelected(null);
               setSelectedHarness(harness || "");
@@ -514,6 +515,7 @@ export default function LiveClient({ initialData, error: initialError, getTransc
       <div className="grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1.8fr)]">
         <ModelPanel data={data} />
         <SessionTable
+          harness={data.sourceHarness}
           sessions={visibleSessions}
           totalCount={data.sessions.length}
           viewKey={`${filter}\u0000${sort}\u0000${debouncedSearch}`}
