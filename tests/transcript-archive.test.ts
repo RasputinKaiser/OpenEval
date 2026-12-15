@@ -9,10 +9,20 @@ import {
   ArchiveError,
   INPUT_SCHEMA,
   PROVIDERS,
-  createTranscriptArchive,
+  createTranscriptArchive as nativeArchive,
   type ArchiveInputFile,
   type ProviderId,
 } from "../lib/transcript-archive";
+
+// Exercise all catalog, integrity, mutation and export assertions on Linux.
+// The fixture adapter never ships in the importer. Native capture is also
+// exercised without injection on the macOS runner.
+function createTranscriptArchive(options: Parameters<typeof nativeArchive>[0]) {
+  return nativeArchive({
+    ...(process.platform === "darwin" ? {} : { cloneFile: fs.copyFile }),
+    ...options,
+  });
+}
 
 type Fixture = { base: string; home: string; archive: string };
 async function fixture(): Promise<Fixture> {
@@ -293,7 +303,8 @@ test("source mutation during clone is catalogued as unstable and cannot export s
 });
 
 test("32-file batches and identical re-imports preserve every object and catalog chain", async (t) => {
-  for (const mode of ["injected-copyFile", "native-cp-c"] as const) {
+  const modes = process.platform === "darwin" ? ["injected-copyFile", "native-cp-c"] : ["injected-copyFile"];
+  for (const mode of modes) {
     const f = await fixture();
     t.after(() => removeFixture(f.base));
     assert.equal((await fs.stat(f.home)).dev, (await fs.stat(f.base)).dev, "fixture source and archive must share a volume");
@@ -628,4 +639,29 @@ test("catalog hash-chain tampering blocks listing and reads", async (t) => {
   await assert.rejects(archive.listArchive(), (error: unknown) =>
     error instanceof ArchiveError && error.code === "catalog_hash_mismatch",
   );
+});
+
+test("the native archive either creates an independent verified clone on macOS or explicitly refuses capture", async (t) => {
+  const f = await fixture();
+  t.after(() => removeFixture(f.base));
+  const provider = "codex-cli-sessions";
+  const root = providerRoot(f.home, provider);
+  await fs.mkdir(root, { recursive: true });
+  const file = path.join(root, "sample.jsonl");
+  const original = '{"message":"sample"}\n';
+  await fs.writeFile(file, original);
+  const archive = nativeArchive({ homeRoot: f.home, archiveRoot: f.archive });
+  const result = await archive.importManifest(manifest(provider, root, [{ path: "sample.jsonl", format: "jsonl" }]), { write: true });
+  const record = result.records[0];
+  assert.equal(await fs.readFile(file, "utf8"), original);
+  if (process.platform === "darwin") {
+    assert.equal(record.status, "complete");
+    await fs.writeFile(file, "changed\n");
+    assert.deepEqual(await archive.verifyArchive(), { ok: true, checked: 1, invalid: [], nonComplete: 0 });
+  } else {
+    assert.equal(record.status, "unsupported");
+    assert.equal(record.reason, "clone_failed");
+    assert.deepEqual(await fs.readdir(path.join(f.archive, "objects")), []);
+    assert.deepEqual(await archive.verifyArchive(), { ok: true, checked: 0, invalid: [], nonComplete: 1 });
+  }
 });

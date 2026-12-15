@@ -19,9 +19,9 @@ import type { JudgeSelection } from "./grader/selection";
  * semantics; stale-version rows are ignored and overwritten.
  */
 // Summary v27 tracks late maxima beyond the bounded per-tool percentile sample.
-// Replay event identities and the semantic transcript format remain at v26.
+// Transcript v27 invalidates cursors that carry earlier mirror fingerprints.
 export const PARSER_VERSION = 27;
-export const TRANSCRIPT_PARSER_VERSION = 26; // v26: ordered compound blocks and source-provenanced replay; v25: lossless replay record positions and cursor continuation; v24: tolerant flat/wrapped/redacted reasoning normalization; v23: Codex custom/tool-search call coverage
+export const TRANSCRIPT_PARSER_VERSION = 27; // v27: SHA-256 mirror fingerprints and byte-bounded windows. v26: ordered compound blocks and source-provenanced replay; v25: lossless replay record positions and cursor continuation; v24: tolerant flat/wrapped/redacted reasoning normalization; v23: Codex custom/tool-search call coverage
 
 /** Bump whenever transcript-to-search text extraction semantics change. */
 export const FTS_INDEX_VERSION = 6; // v6: bounded reasoning/thinking evidence plus source-aware pending invalidation

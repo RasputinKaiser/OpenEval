@@ -326,7 +326,9 @@ async function hashArchiveFile(filePath: string): Promise<{ hash: string; size: 
   return { hash: digest.digest("hex"), size: stat.size };
 }
 async function cloneApfs(source: string, destination: string): Promise<void> {
-  const result = spawnSync("cp", ["-c", source, destination], { encoding: "utf8" });
+  // The native capture contract requires a same-volume APFS clone.
+  if (process.platform !== "darwin") throw new ArchiveError("clone_failed");
+  const result = spawnSync("/bin/cp", ["-c", source, destination], { encoding: "utf8" });
   if (result.error || result.status !== 0) throw new ArchiveError("clone_failed");
 }
 async function sourceIsQuiescent(paths: string[], options: InternalOptions): Promise<boolean> {

@@ -93,7 +93,7 @@ To evaluate an agent, check **Harnesses**, authenticate through its own CLI and 
 
 - History inspection runs locally and requires no model key. Evaluations run tools, and optional provider reviews can send selected evidence to a provider and incur charges.
 - The default data root is `data/`. Set `OPENEVAL_DATA_ROOT` consistently to use a different location. Protect it like your original transcripts. Review excerpts, screenshots and exports before sharing.
-- A saved summary can outlive the underlying file. Keep your original transcripts and back them up before upgrading. [Archive and verify source files](docs/transcript-archive.md) when you need byte-level preservation.
+- A saved summary can outlive the underlying file. Keep your original transcripts and back them up before upgrading. [Archive and verify source files](docs/transcript-archive.md) when you need byte-level preservation on macOS with APFS.
 - A missing value means the source could not establish it. API-equivalent cost is an estimate. Cache reads can count the same context many times.
 
 ## Documentation

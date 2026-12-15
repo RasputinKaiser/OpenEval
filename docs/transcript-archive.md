@@ -1,6 +1,6 @@
 # Transcript archive
 
-The archive stores immutable raw provider files under `<OPENEVAL_DATA_ROOT>/data/transcript-archive/v1/` when that variable is set, or `<current-directory>/data/transcript-archive/v1/` otherwise. Import is CLI-only. The CLI defaults to a dry run; add `--write` to create archive objects. It uses same-volume APFS clones and fails closed when a verified clone cannot be made.
+The archive stores immutable raw provider files under `<OPENEVAL_DATA_ROOT>/data/transcript-archive/v1/` when that variable is set, or `<current-directory>/data/transcript-archive/v1/` otherwise. Import is CLI-only. The CLI defaults to a dry run; add `--write` to create archive objects. Writing new captures requires macOS and a same-volume APFS clone. On other platforms a write reports unsupported capture. OpenEval never silently switches to a full copy.
 
 Each import manifest names one provider, its exact home-relative root, and an explicit list of file paths and formats. The supported provider/root pairs are:
 

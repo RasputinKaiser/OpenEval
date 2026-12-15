@@ -507,7 +507,7 @@ function rawToolOutput(payload: any): string {
 }
 
 function messageFingerprint(text: string): string {
-  return `${text.length}:${createHash("sha1").update(text).digest("hex")}`;
+  return `${text.length}:${createHash("sha256").update(text).digest("hex")}`;
 }
 
 function codexConversationRecord(obj: any): {

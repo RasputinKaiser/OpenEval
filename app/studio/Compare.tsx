@@ -15,6 +15,7 @@ import {
   ArrowUpRight,
 } from "lucide-react";
 import { PassagePages } from "@/components/ReadingRoom";
+import { sessionEvidenceHref } from "@/lib/transcript-location";
 import { identityColor } from "@/lib/identity-color";
 import type { AtlasReport } from "@/lib/atlas/query";
 import s from "./studio.module.css";
@@ -58,9 +59,11 @@ function refFor(href: string) {
     return { sourceId, sessionId, revision, turn };
 }
 function jump(href: string, num: number) {
-  const p = new URLSearchParams(href.split("?")[1]);
-  p.set(p.has("seek") ? "seek" : "turn", String(num));
-  return "/collection/session?" + p;
+  const ref = refFor(href);
+  if (!ref || !Number.isSafeInteger(num) || num < 1) return "";
+  return sessionEvidenceHref({
+    source: ref.sourceId, session: ref.sessionId, revision: ref.revision,
+  }, num);
 }
 type Scroll = RefObject<HTMLDivElement>;
 function Pane({
@@ -128,7 +131,11 @@ function Pane({
         <strong>
           {side} · {sourceId}
         </strong>
-        <a href={href} target="_blank" rel="noreferrer">
+        <a
+          href={sessionEvidenceHref({ source: sourceId, session: sessionId, revision }, turn)}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
           Reader <ArrowUpRight size={14} />
         </a>
       </div>
