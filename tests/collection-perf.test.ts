@@ -4,7 +4,7 @@ import Database from "better-sqlite3";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { defToSpec, type CollectionSourceDef } from "../lib/collection/sources";
+import { _setCollectionSourceDefsForTest, defToSpec, type CollectionSourceDef } from "../lib/collection/sources";
 import type { DiscoveredSource } from "../lib/collection/discover";
 import { _setCacheDbForTest } from "../lib/live-cache";
 import { collectSourceFiles } from "../lib/live";
@@ -89,6 +89,7 @@ function trackReads(underDir: string) {
   const realClose = fs.closeSync;
   const fdPath = new Map<number, string>();
   const openedFiles = new Set<string>();
+  let bytesRead = 0;
   const fullReadFiles = new Set<string>();
   const fsAny = fs as unknown as Record<string, (...args: unknown[]) => unknown>;
   fsAny.openSync = (...args: unknown[]) => {
@@ -104,7 +105,9 @@ function trackReads(underDir: string) {
     const p = fdPath.get(args[0] as number);
     // 5-positional-arg form with position === null → sequential full-file read.
     if (p != null && args.length >= 5 && args[4] === null) fullReadFiles.add(p);
-    return (realRead as unknown as (...a: unknown[]) => number)(...args);
+    const n = (realRead as unknown as (...a: unknown[]) => number)(...args);
+    if (p != null) bytesRead += n;
+    return n;
   };
   fsAny.closeSync = (...args: unknown[]) => {
     fdPath.delete(args[0] as number);
@@ -113,6 +116,7 @@ function trackReads(underDir: string) {
   return {
     openedFiles,
     fullReadFiles,
+    get bytesRead() { return bytesRead; },
     restore() {
       fsAny.openSync = realOpen as unknown as (...args: unknown[]) => unknown;
       fsAny.readSync = realRead as unknown as (...args: unknown[]) => unknown;
@@ -120,6 +124,30 @@ function trackReads(underDir: string) {
     },
   };
 }
+
+test("a first transcript page reads one window of an uncached canonical rollout", async (t) => {
+  const { GET } = await import("../app/api/collection/transcript/route");
+  const dir = makeCorpus("openeval-reader-bytes-");
+  const sourceId = "bounded-reader", sessionId = "cold-session";
+  const file = path.join(dir, "rollout-example-" + sessionId + ".jsonl");
+  const row = JSON.stringify({ type: "event_msg", payload: { type: "user_message", message: "x".repeat(2048) } }) + "\n";
+  fs.writeFileSync(file, JSON.stringify({ type: "session_meta", payload: { id: sessionId } }) + "\n" + row.repeat(4096));
+  _setCollectionSourceDefsForTest([{ id: sourceId, label: "Rollouts", roots: [dir], format: "codex-sessions", parseable: true }]);
+  const reads = trackReads(dir);
+  try {
+    const response = await GET(new Request("http://localhost/api/collection/transcript?" + new URLSearchParams({ sourceId, sessionId })));
+    assert.equal(response.status, 200);
+    const page = await response.json();
+    assert.equal(page.turns.length, 240);
+    assert.ok(page.nextCursor && page.total === undefined);
+    const summary = `read ${reads.bytesRead} bytes from a ${fs.statSync(file).size}-byte rollout for one page`;
+    t.diagnostic(summary);
+    assert.ok(reads.bytesRead > 0 && reads.bytesRead < 2 * 1024 ** 2, summary);
+  } finally {
+    reads.restore();
+    _setCollectionSourceDefsForTest(null);
+  }
+});
 
 test("warm rescan with zero changed files does no full-file re-reads", () => {
   const dir = makeCorpus("openeval-perf-reread-");
