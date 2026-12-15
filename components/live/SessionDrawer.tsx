@@ -639,18 +639,19 @@ export function SessionDrawer({
               Timeline context · errors and agent reasoning
               {turns === null && <Loader2 className="size-4 animate-spin text-fg-muted" />}
             </div>
-            <p className="mb-3 text-[11px] leading-5 text-fg-dim">This is a bounded context window from the raw transcript. Open Full transcript for the complete conversation and all normalized events.</p>
+            <p className="mb-3 text-xs leading-5 text-fg-muted">Recorded notes and the turns around each warning or error.</p>
             {transcriptError ? (
               <div className="rounded-lg border border-warn/30 bg-warn/10 p-4 text-sm text-warn">{displayText(transcriptError, redact, users)}</div>
             ) : turns === null ? (
               <LoadingSkeletonRows />
-            ) : turns.length === 0 ? (
-              <div className="rounded-lg border border-bd bg-bg/45 p-4 text-sm text-fg-muted">No warning, error, or agent reasoning context found.</div>
+            ) : turns.length === 0 && !transcriptTruncated ? (
+              <div className="rounded-lg border border-bd bg-bg/45 p-4 text-sm text-fg-muted">No warnings, errors or recorded notes found.</div>
             ) : (
               <>
                 {transcriptTruncated ? (
-                  <div className="mb-2 rounded border border-accent/20 bg-accent/5 px-3 py-2 text-[10px] text-fg-muted" role="status">
-                    Warning/error/reasoning context was bounded to keep the drawer responsive; the source may contain additional turns.
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-x-3 rounded border border-accent/20 bg-accent/5 px-3 py-2 text-xs leading-5 text-fg-muted" role="status">
+                    <span>{turns.length ? "This preview reached its limit." : "No matching turns in the part scanned."}</span>
+                    {transcriptHref && <a href={transcriptHref} className="inline-flex min-h-10 items-center text-accent-soft underline underline-offset-4">Open full transcript</a>}
                   </div>
                 ) : null}
                 <div className="space-y-2">

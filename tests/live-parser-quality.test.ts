@@ -4,7 +4,9 @@ import Database from "better-sqlite3";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { parseSessionTranscript } from "../lib/live";
+import { getErroringTurns, parseSessionTranscript } from "../lib/live";
+import { parseTranscriptRecords, scanSessionTurns } from "../lib/live/transcript";
+import { extractSearchText, SEARCH_TEXT_CAP_PER_SIDE } from "../lib/collection/search";
 import { _setCacheDbForTest } from "../lib/live-cache";
 
 const cache = new Database(":memory:");
@@ -58,8 +60,86 @@ test("tolerates object-wrapped text and preserves a bounded unavailable marker",
     assert.equal(parsed.turns.length, 2);
     assert.equal(parsed.turns[0].reasoning?.kind, "summary");
     assert.equal(parsed.turns[0].preview, long, "The reader must preserve recorded reasoning within the raw-record byte limit.");
+    const visited: number[] = [];
+    const indexed = parseSessionTranscript(file, "jsonl-dir", undefined, (_turn, _record, index) => visited.push(index));
+    assert.deepEqual(visited, [0, 1]);
+    assert.equal(indexed.turns.length, 2);
+    assert.equal(indexed.turns[0].preview, long.slice(0, 420) + "...");
+    assert.ok(indexed.turns[0].preview.length <= 423);
+    assert.equal(indexed.turns[1].preview, "(encrypted reasoning)");
     assert.equal(parsed.turns[1].reasoning?.kind, "encrypted");
     assert.equal(parsed.turns[1].preview, "(encrypted reasoning)");
+  } finally {
+    fs.rmSync(path.dirname(file), { recursive: true, force: true });
+  }
+});
+
+test("streamed turns preserve both ends of recorded text without retaining a session", () => {
+  const long = "start-here " + "detail ".repeat(10_000) + " end-here";
+  const file = fixture([
+    { type: "item.completed", item: { type: "agent_reasoning", summary: { text: long } } },
+    { type: "item.completed", item: { type: "redacted_thinking", redacted_content: "sealed" } },
+  ]);
+  try {
+    const observed: number[] = [];
+    const result = scanSessionTurns(file, (turn) => observed.push(turn.preview.length));
+    assert.equal(result.error, undefined);
+    assert.deepEqual(observed, [long.length, "(encrypted reasoning)".length]);
+    assert.deepEqual(result.turns, []);
+    const text = extractSearchText(file).assistantText;
+    assert.equal(text.length, SEARCH_TEXT_CAP_PER_SIDE);
+    assert.ok(text.startsWith("[Reasoning] start-here "));
+    assert.ok(text.endsWith("end-here"));
+    assert.ok(!text.includes("sealed"));
+  } finally {
+    fs.rmSync(path.dirname(file), { recursive: true, force: true });
+  }
+});
+
+test("a streaming projection keeps the same compound turn cap and resume position", () => {
+  const items = ["one", "two", "three"].map((text) => ({ type: "text", text }));
+  const lines = [JSON.stringify({ type: "assistant", message: { content: items } })];
+  const standard = parseTranscriptRecords(lines, { maxTurns: 2 });
+  const observed: string[] = [];
+  const scanned = parseTranscriptRecords(lines, { maxTurns: 2, consume: (t) => observed.push(t.preview) });
+  assert.deepEqual(observed, ["one", "two"]);
+  assert.deepEqual(scanned.turns, []);
+  assert.deepEqual(scanned.resume, standard.resume);
+  assert.equal(scanned.resume?.expandedOffset, 2);
+  assert.deepEqual(scanned.normalization, standard.normalization);
+});
+
+test("Live keeps recent recorded notes and each incident neighbor once, in source order", () => {
+  const note = (text: string) => ({ type: "item.completed", item: { type: "agent_reasoning", summary: text } });
+  const prose = (text: string) => ({ type: "user", message: { content: text } });
+  const file = fixture([]);
+  fs.writeFileSync(file, [
+    JSON.stringify(prose("before")), JSON.stringify(note("note one")),
+    "{", "{", JSON.stringify(prose("after")), JSON.stringify(prose("skip")), JSON.stringify(note("last note")),
+  ].join("\n"));
+  try {
+    const include = (turn: { label: string }) => turn.label === "Reasoning";
+    const result = getErroringTurns(file, "jsonl-dir", undefined, { include, limit: 12 });
+    assert.deepEqual(result.turns.map(t => t.record?.index), [2, 3, 4, 5, 7]);
+    assert.equal(result.truncated, false);
+    const small = getErroringTurns(file, "jsonl-dir", undefined, { include, limit: 2 });
+    assert.deepEqual(small.turns.map(t => t.record?.index), [5, 7]);
+    assert.equal(small.truncated, true);
+  } finally {
+    fs.rmSync(path.dirname(file), { recursive: true, force: true });
+  }
+});
+
+test("a few very long notes cannot turn Live context into a whole transcript", () => {
+  const file = fixture(Array.from({ length: 13 }, (_, i) => ({
+    type: "item.completed", item: { type: "agent_reasoning", summary: "note-" + i + " " + "x".repeat(700_000) },
+  })));
+  try {
+    const result = getErroringTurns(file, "jsonl-dir", undefined, { include: () => true });
+    assert.equal(result.truncated, true);
+    assert.ok(result.turns.length > 0 && result.turns.length < 13);
+    assert.ok(Buffer.byteLength(JSON.stringify(result.turns)) <= 8 * 1024 ** 2);
+    assert.match(result.turns.at(-1)!.preview, /^note-12 /);
   } finally {
     fs.rmSync(path.dirname(file), { recursive: true, force: true });
   }
