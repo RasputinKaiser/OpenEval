@@ -32,19 +32,21 @@ async function sample(path, body) {
       : {}),
   });
   if (!r.ok) throw Error(path.split("?")[0] + " HTTP " + r.status);
-  const data = await r.json();
-  return { ms: Math.round(performance.now() - start), data };
+  const text = await r.text();
+  const data = JSON.parse(text);
+  return { ms: Math.round(performance.now() - start), data, bytes: Buffer.byteLength(text) };
 }
 const landing = "/api/collection?quick=1&rollup=1&legacy=0&limit=80";
 const first = await sample(landing + "&refresh=1");
 row.collection = first.ms;
 const initialGeneration = first.data.generatedAtMs;
-let latest = first.data;
-const deadline = Date.now() + 180000;
-while (latest.refreshing && Date.now() < deadline) {
-  await new Promise((resolve) => setTimeout(resolve, 125));
-  latest = (await sample(landing)).data;
-}
+// Match the browser's saved-view handoff. A second request joins the scan
+// and must return its outcome, even on a very large history.
+const settled = first.data.refreshing ? await sample(landing + "&wait=1") : undefined;
+const latest = (settled ?? first).data;
+row.collectionReady = first.ms + (settled?.ms ?? 0);
+row.collectionRequests = settled ? 2 : 1;
+row.collectionJsonBytes = first.bytes + (settled?.bytes ?? 0);
 assert(
   !latest.refreshError &&
     !latest.partial &&
@@ -81,7 +83,10 @@ if (engine.archive?.records) {
       results.stats.covered === results.stats.sessions,
     "Archive coverage incomplete",
   );
-  const ids = (r) => r.data.passages.exact.map((x) => x.href);
+  const ids = (r) => {
+    const { total, exact, related } = r.data.passages;
+    return [total, exact.map(x => x.href), related.map(x => [x.href, x.similarity])];
+  };
   if (JSON.stringify(ids(a)) !== JSON.stringify(ids(b)))
     throw Error("Search order changed during benchmark");
   row.search = a.ms;
@@ -90,7 +95,7 @@ if (engine.archive?.records) {
 }
 for (const [key, query] of [
   ["initial", ""],
-  ["refresh", "&refresh=1"],
+  ["refresh", "&quick=1&refresh=1&wait=1"],
   ["page", "&page=2"],
   ["sort", "&order=slow"],
 ]) {
@@ -99,6 +104,8 @@ for (const [key, query] of [
   if (
     result.partial ||
     result.stale ||
+    result.refreshing ||
+    result.failedRefresh ||
     !Number.isSafeInteger(result.current?.sessions)
   )
     throw Error("Incomplete telemetry");
@@ -140,6 +147,9 @@ const comparisons = Object.fromEntries(
     "coldTelemetry",
     "coldSearch",
     "collection",
+    "collectionReady",
+    "collectionRequests",
+    "collectionJsonBytes",
     "reconcile",
     "refresh",
     "search",

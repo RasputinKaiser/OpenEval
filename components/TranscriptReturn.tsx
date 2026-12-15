@@ -1,12 +1,25 @@
 "use client";
 import { useEffect, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { originLabel, readerReturn } from "./history-destinations";
+import { originLabel, readerReturn, returnedResult } from "./history-destinations";
 import { CornerUpLeft } from "lucide-react";
 const key = "openeval.transcript-origin.v1";
+// Arm the return only after a matching reader opened in this tab. It lives
+// through client navigation, and won't hijack a later visit or a new tab.
+let pendingResult: unknown;
+export function takeReturnedResult(links: string[]) {
+  const saved = pendingResult;
+  pendingResult = undefined;
+  return returnedResult(saved, location.pathname + location.search + location.hash, links);
+}
+
 // Tab-scoped. Never persist an excerpt, and never use an external return URL.
 export function RememberRoute() {
+  const path = usePathname();
+  useEffect(() => {
+    if (path !== "/collection/session" && path !== "/collection") pendingResult = undefined;
+  }, [path]);
   useEffect(() => {
     function record(e: MouseEvent) {
       if (
@@ -49,12 +62,14 @@ export default function TranscriptReturn({resolvedSessionId}: {resolvedSessionId
       const current = location.pathname + location.search;
       const origin = readerReturn(route, current);
       set(origin);
+      pendingResult = origin?.label === "search results" ? route : undefined;
       // Old indexes often know the file but not the id. Bind the return
       // link to the resolved session so a later jump still knows its origin.
       if (origin && resolvedSessionId && route.to === current && !params.has("sessionId")) {
         sessionStorage.setItem(key, JSON.stringify({...route, resolvedSessionId}));
       }
     } catch {
+      pendingResult = undefined;
       set(undefined);
     }
   }, [params, resolvedSessionId]);

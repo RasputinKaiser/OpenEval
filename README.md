@@ -58,8 +58,9 @@ These [four screenshots](https://rasputinkaiser.github.io/OpenEval/#screenshots)
 
 ## What’s new on main
 
-- Search once in **Collection**. A match opens the reader or the [saved text](docs/collection-investigations.md#when-the-original-file-is-gone) that survived a missing file. Return to the same results after a turn jump.
-- Open **Search session**, **Go to turn** or **Session brief** from one toolbar. **Notes & scratchpads** shows recorded reasoning and plans separately from the conversation.
+- Search once in **Collection**. A match opens the reader or the [saved text](docs/collection-investigations.md#when-the-original-file-is-gone) that survived a missing file. Go back after a turn jump to find the result you opened, even if its position changed.
+- Take the same phrase from an event preview into **Search full text** or **Search notes**. When words appear in separate messages, the reader can show the individual matches.
+- Reopen **Collection** or **Telemetry** from a saved view while OpenEval checks for changes. **Rescan** keeps the rows you’ve loaded. [Measure startup and refresh times locally](docs/session-telemetry.md#local-performance-and-archive-checks).
 - **Diagnostics → Layout audit** checks the report navigation and Sessions view at four widths. Repeat with enlarged text to find labels and headings that disappear when the layout changes.
 
 ### What’s new in v0.3.0

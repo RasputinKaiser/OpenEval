@@ -7,7 +7,8 @@ import Observatory,{type Landscape,type WindowSelection} from "./Observatory";
 import {selectionParams} from "@/lib/chart-analysis";
 import CollectionMemory from "./CollectionMemory";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { readHistory } from "./history-request";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import clsx from "clsx";
 import {
@@ -50,7 +51,7 @@ const STICKY_TH = "sticky left-0 z-[2] border-r border-bd-subtle";
 const STICKY_TD = "sticky left-0 z-[1] border-r border-bd-subtle bg-bg-subtle";
 
 /** Full `?limit=` response — `AllSourcesResult` plus its continuation cursor. */
-type CollectionPayload = AllSourcesResult & { nextCursor?: string | null };
+type CollectionPayload = AllSourcesResult & { nextCursor?: string | null; rollup?: RollupReport; projection?: boolean };
 
 /** Keep client-side row keys and continuation dedupe source-qualified. */
 function collectionSessionIdentity(
@@ -123,64 +124,71 @@ export default function CollectionClient({ initialData, error, legacy=false, rol
   );
   const { redact, setRedact, show } = useRedactedShow(harvestFrom);
 
-  async function fetchCollection(limit: number, busy: (v: boolean) => void,force=false): Promise<CollectionPayload | null> {
-    busy(true);
+  const activeRequest = useRef<AbortController>();
+  const beginRequest = useCallback(() => {
+    activeRequest.current?.abort();
+    const controller = new AbortController();
+    activeRequest.current = controller;
+    return controller;
+  }, []);
+  useEffect(() => () => activeRequest.current?.abort(), []);
+
+  const fetchCollection = useCallback(async (limit: number, signal: AbortSignal, force = false) => {
+    const params = new URLSearchParams({
+      limit: String(Math.min(MAX_LIMIT, Math.max(1, limit))),
+      legacy: legacy ? "1" : "0",
+      rollup: "1",
+    });
+    if (limit === 80) params.set("quick", "1");
     try {
-      const res = await fetch(`/api/collection?limit=${Math.min(MAX_LIMIT, Math.max(1, limit))}&legacy=${legacy?1:0}&rollup=1${limit===80?"&quick=1":""}${force?"&refresh=1":""}`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const next = (await res.json()) as CollectionPayload;
-      setRollup(prev=>next.generatedAtMs===data.generatedAtMs&&prev?prev:(next as CollectionPayload & {rollup?:RollupReport}).rollup);
-      setData(next);
-      setNextCursor("projection" in next ? undefined : next.nextCursor ?? null);
-      setErr(next.refreshError);
-      return next;
+      return await readHistory<CollectionPayload>("/api/collection", params, signal, force ? "rescan" : "wait", next => {
+        setRollup(prev => next.generatedAtMs === data.generatedAtMs && prev ? prev : next.rollup);
+        setData(next);
+        setNextCursor(next.projection ? undefined : next.nextCursor ?? null);
+        setErr(next.refreshError);
+      });
     } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e));
+      if (!signal.aborted) setErr(e instanceof Error ? e.message : String(e));
       return null;
-    } finally {
-      busy(false);
     }
-  }
+  }, [legacy, data.generatedAtMs]);
 
-  // Rescan keeps however many rows are already loaded instead of snapping back
-  // to 80; the full-replace response also resets the continuation cursor.
+  const loaded = Math.max(80, data.sessions.length);
   async function refresh() {
-    if(await fetchCollection(Math.max(80, data.sessions.length), setLoading,true))latestHistory();
+    if (loading || loadingMore) return;
+    const { signal } = beginRequest();
+    setLoading(true);
+    const result = await fetchCollection(loaded, signal, true);
+    if (signal.aborted) return;
+    setLoading(false);
+    if (result && !result.refreshError && !result.partial) latestHistory();
   }
 
-  // Stale-while-revalidate intentionally serves the last complete snapshot
-  // immediately. Follow that background refresh so the amber banner clears
-  // itself instead of asking the user to press Rescan after the work finished.
   useEffect(() => {
-    if (!data.refreshing || loading || err) return;
-    const timer = window.setTimeout(() => {
-      void fetchCollection(Math.max(80, data.sessions.length), () => {});
-    }, 450);
-    return () => window.clearTimeout(timer);
-    // fetchCollection is a component-local request helper; the snapshot fields
-    // below are the retry state machine's complete inputs.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data, data.refreshing, data.generatedAtMs, data.sessions.length, loading, err]);
+    if (!data.refreshing || loading || loadingMore || err) return;
+    const controller = beginRequest();
+    void fetchCollection(loaded, controller.signal);
+    return () => controller.abort();
+  }, [beginRequest, data.refreshing, err, fetchCollection, loaded, loading, loadingMore]);
 
   async function loadMore() {
     if (loading || loadingMore || nextCursor === null) return;
-    // No cursor yet (initial data came from the server render): one full
-    // ?limit= fetch replaces the list and yields a cursor for later pages.
-    if (nextCursor === undefined) {
-      await fetchCollection(data.sessions.length + LOAD_STEP, setLoadingMore);
-      return;
-    }
+    const { signal } = beginRequest();
     setLoadingMore(true);
     try {
-      const res = await fetch(`/api/collection?cursor=${encodeURIComponent(nextCursor)}&page=${LOAD_STEP}&legacy=${legacy?1:0}`);
+      if (nextCursor === undefined) {
+        await fetchCollection(data.sessions.length + LOAD_STEP, signal);
+        return;
+      }
+      const res = await fetch(`/api/collection?cursor=${encodeURIComponent(nextCursor)}&page=${LOAD_STEP}&legacy=${legacy?1:0}`, { signal, cache: "no-store" });
       if (res.status === 409) {
-        // The corpus reordered between pages. Restart from one atomic snapshot
-        // instead of appending a page that could skip or duplicate sessions.
-        await fetchCollection(Math.max(80, data.sessions.length), () => {});
+        // A different generation cannot safely extend the existing rows.
+        await fetchCollection(loaded, signal);
         return;
       }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const page = (await res.json()) as CursorPage;
+      if (signal.aborted) return;
       setData((prev) => {
         // The vanished-cursor fallback can overlap already-loaded rows — dedupe
         // on the same identity the row keys use.
@@ -201,9 +209,9 @@ export default function CollectionClient({ initialData, error, legacy=false, rol
       setErr(page.refreshError);
       window.setTimeout(() => { newBatchIdsRef.current = new Set(); }, 1200);
     } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e));
+      if (!signal.aborted) setErr(e instanceof Error ? e.message : String(e));
     } finally {
-      setLoadingMore(false);
+      if (!signal.aborted) setLoadingMore(false);
     }
   }
 
@@ -438,7 +446,7 @@ export default function CollectionClient({ initialData, error, legacy=false, rol
                 <time dateTime={new Date(data.generatedAtMs).toISOString()}>
                   Saved {new Date(data.generatedAtMs).toISOString().slice(0,16).replace("T"," ")} UTC
                 </time>
-                {data.refreshing && " · Checking for changes…"}
+                {data.refreshing && !err && " · Checking for changes…"}
               </span>
             ) : <ScannedAgo generatedAtMs={data.generatedAtMs} />}
             <RedactToggle redact={redact} onToggle={() => setRedact((v) => !v)} compact />

@@ -27,11 +27,18 @@ export class RefreshWindow<T> {
     const m = this.metrics;
     if (m) m.reads++;
     let entry = this.entries.get(key);
-    if (!entry) {
-      if (this.entries.size >= this.limit) {
-        const evict = [...this.entries].find(([, v]) => !v.pending);
-        if (evict) this.entries.delete(evict[0]);
-        else return { value: await load(), refreshing: false, failed: false };
+    while (!entry) {
+      if (this.entries.size >= Math.max(1, this.limit)) {
+        const slots = [...this.entries];
+        const evict = slots.find(([, v]) => !v.pending);
+        if (!evict) {
+          // Wait for a slot, then check the key again. Another subscriber
+          // may have claimed the slot for precisely this filter.
+          await Promise.race(slots.map(([, v]) => v.pending)).catch(() => {});
+          entry = this.entries.get(key);
+          continue;
+        }
+        this.entries.delete(evict[0]);
       }
       entry = { until: 0 };
       this.entries.set(key, entry);
@@ -68,8 +75,19 @@ export class RefreshWindow<T> {
       // A caller with a saved result need not await the detached job.
       void slot.pending.catch(() => {});
     } else if (m && entry.pending) m.joined++;
-    if(waitForFresh && entry.pending)return {value:await entry.pending,refreshing:false,failed:false};
-    // Pollers and concurrent readers share a single decrypted landing view.
+    if (waitForFresh && entry.pending) {
+      try {
+        return { value: await entry.pending, refreshing: false, failed: false };
+      } catch (error) {
+        // A rescan can fail after the browser has already displayed a saved
+        // snapshot. Preserve that evidence and expose the failure for retry.
+        const value = entry.value ?? (shareLanding ? (entry.landing ??= saved()) : saved());
+        if (value === undefined) throw error;
+        if (m) m.served++;
+        return { value, refreshing: false, failed: true };
+      }
+    }
+    // Concurrent readers share a single decrypted landing view.
     const value =
       entry.value ?? (shareLanding ? (entry.landing ??= saved()) : saved());
     if (m && value !== undefined) m.served++;

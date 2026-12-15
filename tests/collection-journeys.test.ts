@@ -9,7 +9,7 @@ import { openIndexedResult } from "../lib/collection/search";
 import { _setCollectionSourceDefsForTest } from "../lib/collection/sources";
 import { _setCacheDbForTest, ftsSearch, ftsUpsert, readFtsExcerpt, syncLedgerDocument } from "../lib/live-cache";
 import { indexMessage, resultCopy, resultHref, searchSummary } from "../components/collection-results";
-import { readerReturn } from "../components/history-destinations";
+import { readerReturn, returnedResult } from "../components/history-destinations";
 
 const file = "/home/reader/Old project/moving log.jsonl";
 const sourceId = "codex";
@@ -180,6 +180,23 @@ test("The reader forgets unrelated and expired return links", () => {
   assert.equal(readerReturn(known, jump.replace("=session", "=other"), now + 100), undefined);
 });
 
+test("Back returns to the same evidence even when results reorder, and never to a replacement", () => {
+  const from = "/collection?section=sessions&q=offline+maps#sessions";
+  const to = resultHref({file, sourceId, sessionId: "a", excerpt:"27.rev1"}, "offline maps");
+  const differentRevision = to.replace("27.rev1","27.rev2");
+  const otherSource = to.replace("codex","hemlock");
+  const route = { from, to, at: now };
+  assert.equal(returnedResult(route, from, [otherSource, differentRevision, to], now), 2);
+  assert.equal(returnedResult(route, from, [to, otherSource], now), 0);
+  assert.equal(returnedResult(route, from, [otherSource, differentRevision], now), undefined);
+  assert.equal(returnedResult(route, from, [to, to], now), undefined);
+  assert.equal(returnedResult(route, from, [to], now + 43200001), undefined);
+  assert.equal(returnedResult(route, from.replace("maps", "trails"), [to], now), undefined);
+  assert.equal(returnedResult(route, from.replace("q=", "legacy=1&q="), [to], now), undefined);
+  const savedText = { ...route, to: resultHref({file, sourceId, excerpt:"27.abc"}, "offline maps") };
+  assert.equal(returnedResult(savedText, from, [savedText.to], now), 0);
+});
+
 test("I can tell an exact count from a cutoff, and a paused index from no hits", () => {
   for (const [count, message] of [
     [0, "No matching excerpts"], [1, "1 matching session"], [49, "49 matching sessions"],
@@ -196,5 +213,9 @@ test("Show me a match once, with its surrounding text when that adds information
     {headline:"Show the «map» «tiles» in Nightjar", detail:"", highlighted:true});
   assert.equal(resultCopy("Read the map\n  tiles on disk", " … «tiles» on disk").detail, "");
   assert.equal(resultCopy("Nightjar", "A different «map»").detail, "A different «map»");
+  assert.deepEqual(resultCopy("Works offline?", "Works «offline»? Show «maps» on the device …"),
+    {headline:"Works «offline»?", detail:"Show «maps» on the device …", highlighted:true});
+  assert.equal(resultCopy("Old map", "Old «map tiles» changed.").detail, "Old «map tiles» changed.");
+  assert.equal(resultCopy("Old map", "Old «maps» changed.").detail, "Old «maps» changed.");
   assert.equal(resultCopy("", "A different «map»").headline, "A different «map»");
 });

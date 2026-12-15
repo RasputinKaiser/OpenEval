@@ -1,6 +1,13 @@
 export function literalPattern(query: string) {
   return new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "giu");
 }
+// Collection matches terms across events. Offer a short list of literal
+// alternatives when a phrase doesn't occur in a single readable turn.
+export function searchTerms(query: string) {
+  const terms = [...new Set(query.trim().split(/\s+/).map(word => word.replace(/\*$/, "")).filter(Boolean))];
+  return terms.length >= 2 && terms.length <= 6 ? terms : [];
+}
+
 // Language cues suggest passages to inspect. They cannot establish an outcome.
 const cues = [
   [

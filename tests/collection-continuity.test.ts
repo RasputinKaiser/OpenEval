@@ -157,7 +157,7 @@ test("Compact eligibility matches the reference for 500 irregular turn sequences
 
 test("Recovered compact filters keep every real match and never reuse another chunk's payload", async () => {
   const {pack}=await import("../lib/atlas/depth");
-  const {warmFilter,compactFilter,resizeFilters,recoverFilter,possible,maintainFilters,excluded}=await import("../lib/atlas/prefilter");
+  const {warmFilter,compactFilter,resizeFilters,recoverFilter,possible,maintainFilters,excluded,candidates}=await import("../lib/atlas/prefilter");
   const db=new Database(":memory:");
   try {
     db.exec("CREATE TABLE chunks(rev TEXT, seq INTEGER, body BLOB, PRIMARY KEY(rev,seq))");
@@ -169,6 +169,13 @@ test("Recovered compact filters keep every real match and never reuse another ch
     const payload=db.prepare("SELECT payload FROM gram_filters").pluck().get() as Buffer;
     const key=warmFilter(body,"r/0",payload);
     const size=compactFilter(key)!.bits.length;
+    let reads = 0;
+    const read = () => { reads++; return payload; };
+    assert.deepEqual(candidates(body,"r/0",[words[0]],[],read),[row]);
+    assert.equal(reads,0,"restored filters must skip the payload read");
+    const edited = {...row, text: "newest revision"};
+    assert.deepEqual(candidates(pack([edited],"r/0"),"r/0",["newest"],[],read),[edited]);
+    assert.equal(reads,1,"the same revision id with different bytes must be rechecked");
     resizeFilters(0);
     assert.equal(compactFilter(key),undefined);
     resizeFilters(20*1024**2);

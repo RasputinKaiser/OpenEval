@@ -229,7 +229,7 @@ export class SnapshotService<T> {
       return this.readOutcome(outcome);
     }
 
-    if (shouldRefresh) {
+    if (shouldRefresh || (wait && !options.loader && this.inFlight)) {
       const task = this.startRefresh(
         options.loader,
         options.cacheable ?? this.defaultCacheable,
@@ -247,7 +247,7 @@ export class SnapshotService<T> {
       }
       return this.read(true)!;
     }
-    return this.read(stale)!;
+    return this.read(stale || this.lastFailedAtMs !== null)!;
   }
 
   /** Read the last complete corpus without starting a discovery walk. */
@@ -324,11 +324,11 @@ export function collectionScope(snapshot:SnapshotRead<CollectionSnapshotValue>,l
   return {...snapshot,value};
 }
 
-export async function getCollectionSnapshot(options: { budgetMs?: number; forceRefresh?: boolean } = {}): Promise<SnapshotRead<CollectionSnapshotValue>> {
+export async function getCollectionSnapshot(options: { budgetMs?: number; forceRefresh?: boolean; waitForRefresh?: boolean } = {}): Promise<SnapshotRead<CollectionSnapshotValue>> {
   if (options.budgetMs === undefined) {
     return collectionSnapshotService.get({
       forceRefresh: options.forceRefresh === true,
-      waitForRefresh: options.forceRefresh === true,
+      waitForRefresh: options.waitForRefresh === true || options.forceRefresh === true,
     });
   }
   return collectionSnapshotService.get({

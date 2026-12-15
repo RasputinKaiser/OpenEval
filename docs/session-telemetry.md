@@ -77,6 +77,12 @@ The first scan after an upgrade can take longer while the reader refreshes deriv
 
 The default production build compiles the telemetry worker after Next.js finishes. Custom build directories use the runtime fallback. Rebuild after source edits. For a running local server on port 3000, run `npm run bench:history -- 3000`. Diagnostics displays the latest 20 of at most 100 local samples. The first request may use an existing worker. A saved HTML response and a verified data refresh measure different work.
 
+The Collection and Telemetry landing views can show a saved report while the next scan runs. A failed scan leaves the saved timestamp and a retry option visible. **Rescan** keeps the number of loaded Collection rows and requests a new snapshot.
+
+For local clients, add `wait=1` to the same quick request to wait for a refresh in progress. Use `refresh=1&wait=1` to request an explicit rescan. Keep the original filters. The response is usable as fresh evidence only after checking `refreshing`, `stale`, `partial` and the route’s error field (`refreshError` for Collection or `failedRefresh` for Telemetry). Pagination by cursor or pinned generation keeps its original snapshot contract.
+
+The benchmark records the initial response time in `collection`, time through the completed scan in `collectionReady`, response count in `collectionRequests` and uncompressed JSON bytes in `collectionJsonBytes`. Timing fields use milliseconds. Run `npm run bench:history -- 3000 --cold` to include fresh-process checks against the existing local indexes.
+
 The directory index reuses names and entry types only in the telemetry scan, checks directory revisions and expires listings after three minutes. A changed Hermes profile requires a fresh scan of that ledger. Unchanged profile projections can be reused. Interactive evidence resolution still checks the source inventory.
 
 The optional seekable pack CLI works on separate files. Keep originals and use new output paths. It has no automatic migration or deletion step.

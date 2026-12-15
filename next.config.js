@@ -8,6 +8,8 @@ const runtimeTraceExcludes = [...runtimeArtifacts, ...otherBuilds].flatMap((dir)
 const nextConfig = {
   // Validation previews can build independently of the running development server.
   distDir,
+  // Keep the first history request ahead of unrelated routes on cold starts.
+  experimental: { preloadEntriesOnStart: false },
   // Pin the workspace root so a stray parent-directory lockfile doesn't confuse file tracing.
   outputFileTracingRoot: path.join(__dirname),
   // Mutable operator evidence and old build trees are runtime inputs, not

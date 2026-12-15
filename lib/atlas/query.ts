@@ -324,14 +324,14 @@ export function createReader({reuseAnswers=true}={}){
     if (kind==="archive" && p.deep && p.semantic && !words) {
       try { words=createEncoder(true); } catch { /* literal fallback */ }
     }
-    const catalogue:{save?:()=>void}={};
+    const catalogues: Array<ReturnType<typeof archiveCatalogue>> = [];
     const warm=()=>{
       if(p.source)return;
       if(!kind&&p.view==="passages"&&p.deep&&p.semantic){
         try{
           const state=prepared.depth?.();
           if(state){
-            catalogue.save=archiveCatalogue(state,"live");
+            catalogues.push(archiveCatalogue(state, "live"));
             if(!p.feature)primeArchive(state.db,state.index,cancelled);
             state.coverage();
           }
@@ -340,13 +340,14 @@ export function createReader({reuseAnswers=true}={}){
       if(p.view==="passages"&&p.semantic&&(p.corpus==="combined"||kind==="tail")){
         try{
           const tail=retainedReader("tail");
+          catalogues.push(archiveCatalogue(tail, "tail"));
           if(!p.feature)primeArchive(tail.db,tail.index,cancelled);
           tail.coverage();
         }catch{/* Optional growing transcript index. */}
       }
       if(kind!=="archive")return;
       const state=retainedReader(kind);
-      catalogue.save=archiveCatalogue(state);
+      catalogues.push(archiveCatalogue(state));
       if(p.semantic&&!p.feature)primeArchive(db,state.index,cancelled);
       try{state.coverage();}catch{/* Older incomplete indexes report gaps in the ordinary reader. */}
     };
@@ -411,7 +412,7 @@ export function createReader({reuseAnswers=true}={}){
     prepared.defer=undefined;
     if(!data.passages?.stats.failed&&p.view!=="lab"&&p.room!=="files"&&(!p.query||p.mode==="literal"||vector?.length)){
 
-      catalogue.save?.();
+      for (const save of catalogues) save?.();
       if(saved && current===revision())saved.save(data);
       if(projection && current===revision())projection.save(data);
       if(reuseAnswers&&!(p.overviewOnly&&data.tree?.depth?.failed))cache.set(key,data);

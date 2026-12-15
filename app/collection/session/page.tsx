@@ -18,6 +18,7 @@ import { openIndexedResult } from "@/lib/collection/search";
 import { fmtBytes, fmtNumFull, fmtNum, fmtRel } from "@/lib/format";
 import PageHeader from "@/components/PageHeader";
 import TranscriptInvestigation from "@/components/TranscriptInvestigation";
+import { TranscriptTools } from "@/components/TranscriptSearch";
 import { SessionBrief } from "@/components/SessionBrief";
 import TranscriptClient from "@/components/TranscriptClient";
 
@@ -152,11 +153,12 @@ export default async function SessionViewerPage({ searchParams }: { searchParams
       <PageHeader
         icon={Database}
         title={<span className="[overflow-wrap:anywhere]">{resolved.source.label} transcript</span>}
-        subtitle={<span className="text-sm [overflow-wrap:anywhere]">{path.basename(resolved.file)} · session <span title={resolved.sessionId}>{resolved.sessionId}</span> · {fmtBytes(resolved.size)} {resolved.spec.format.endsWith("sqlite")?"shared database":"source file"} · modified {fmtRel(resolved.mtimeMs)}{!window.done && (errorCount > 0 || warnCount > 0) && " · initial window"}{errorCount > 0 && <span className="text-err"> · {errorCount} {errorCount === 1 ? "error" : "errors"}</span>}{warnCount > 0 && <span className="text-warn"> · {warnCount} {warnCount === 1 ? "warning" : "warnings"}</span>}</span>}
+        subtitle={<span className="text-sm [overflow-wrap:anywhere]">{path.basename(resolved.file)}{path.parse(resolved.file).name !== resolved.sessionId && <> · session <span title={resolved.sessionId}>{resolved.sessionId}</span></>} · {fmtBytes(resolved.size)} {resolved.spec.format.endsWith("sqlite")?"shared database":"source file"} · modified {fmtRel(resolved.mtimeMs)}{!window.done && (errorCount > 0 || warnCount > 0) && " · initial window"}{errorCount > 0 && <span className="text-err"> · {errorCount} {errorCount === 1 ? "error" : "errors"}</span>}{warnCount > 0 && <span className="text-warn"> · {warnCount} {warnCount === 1 ? "warning" : "warnings"}</span>}</span>}
       />
 
       <a href="#conversation" className="sr-only focus:not-sr-only">Go to conversation</a>
-      <TranscriptInvestigation key={base} sourceId={resolved.sourceId} sessionId={resolved.sessionId}
+      <TranscriptTools key={base}>
+      <TranscriptInvestigation sourceId={resolved.sourceId} sessionId={resolved.sessionId}
         brief={<SessionBrief sourceId={resolved.sourceId} sessionId={resolved.sessionId} />}
         jump={(jsonl || indexed) ? goToTurn : undefined}>
         <Link prefetch={false} href={`/collection/replay?sourceId=${encodeURIComponent(sourceId)}&sessionId=${encodeURIComponent(sessionId)}`}>
@@ -186,6 +188,7 @@ export default async function SessionViewerPage({ searchParams }: { searchParams
         totalCounts={totalCounts}
         normalization={window.normalization}
       />
+      </TranscriptTools>
       <TranscriptCaseDraft key={base+String(indexed?.start)} prompts={shown.filter(t=>t.role==="user" && t.preview).map(t=>redactDisplay(t.preview,{secrets:true}))}/>
       <p className="text-[11px] text-fg-dim mt-3">Transcript windows are capped at {fmtNum(RENDER_CAP)} semantic turns and are bound to the discovered source revision.</p>
     </div>

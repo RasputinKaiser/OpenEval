@@ -3,11 +3,20 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { searchTerms } from "../lib/live/reader-text";
 import { recordScanner, recordSize } from "../lib/live/recorded-text";
 import {
   parseTranscriptRecords,
   readTranscriptWindow,
 } from "../lib/live/transcript";
+
+test("empty phrase searches offer short literal alternatives without truncating long requests", () => {
+  assert.deepEqual(searchTerms("  offline   maps*   offline "), ["offline", "maps"]);
+  assert.deepEqual(searchTerms("map.ts π [title]"), ["map.ts", "π", "[title]"]);
+  assert.deepEqual(searchTerms("one one"), []);
+  assert.deepEqual(searchTerms("a b c d e f g"), []);
+  assert.deepEqual(searchTerms(" *  "), []);
+});
 
 function read(
   records: unknown[],

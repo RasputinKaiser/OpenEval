@@ -55,8 +55,9 @@ test("snapshot metadata remains visible instead of treating HTTP 200 as fresh", 
   const collection = read("components/CollectionClient.tsx");
   assert.match(collection, /setErr\(next\.refreshError\)/);
   assert.match(collection, /setErr\(page\.refreshError\)/);
-  assert.match(collection, /if \(!data\.refreshing \|\| loading \|\| err\) return/);
-  assert.match(collection, /window\.setTimeout/);
+  assert.match(collection, /if \(!data\.refreshing \|\| loading \|\| loadingMore \|\| err\) return/);
+  assert.match(collection, /fetchCollection\(loaded, controller\.signal\)/);
+  assert.match(collection, /activeRequest\.current\?\.abort\(\)/);
   assert.match(collection, /stale: page\.stale/);
   assert.match(collection, /refreshing: page\.refreshing/);
   assert.match(collection, /data\.stale \|\| data\.refreshing/);

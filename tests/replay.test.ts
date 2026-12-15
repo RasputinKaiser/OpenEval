@@ -374,6 +374,38 @@ test("investigation finds late events, keeps context bounded and ranks only reci
   assert.equal(query({q:"late evidence"}).status,409);
 });
 
+test("Collection finds terms across messages without weakening exact reader searches", async () => {
+  const { GET } = await import("../app/api/collection/replay/investigate/route");
+  const f = fixture([
+    message("Can the trail map work offline?"), message("Keep the saved maps on the device."),
+    message("Only this one has the exact phrase."), message("A different exact result."),
+    ...Array.from({length: 14}, (_, n) => message("another route " + n)),
+    {type: "assistant", message: {content: [{type: "thinking", thinking: "offline hiddenword"}]}},
+  ]);
+  const { generation } = advanceReplay(f.id, f.id);
+  const read = (q: string, extra: Record<string, string> = {}) => GET(new Request(
+    "http://localhost/api/collection/replay/investigate?" + new URLSearchParams({
+      sourceId: f.id, sessionId: f.id, generation, q, ...extra,
+    }))).json();
+  const expand = { fallback: "terms" };
+  assert.equal((await read("offline maps")).total, 0);
+  const split = await read("offline maps", expand);
+  assert.deepEqual(split.terms, ["offline", "maps"]);
+  assert.deepEqual(split.hits.map((h: { sequence: number }) => h.sequence), [1, 2]);
+  assert.ok(!JSON.stringify(split).includes("hiddenword"));
+  assert.equal((await read("offline maps")).total, 0, "fallback cannot contaminate literal searches");
+  assert.equal((await read("offline maps", { ...expand, mode: "tools" })).total, 0);
+  assert.equal((await read("offline maps", { ...expand, tool: "custom" })).total, 0);
+  const literal = await read("exact phrase", expand);
+  assert.equal(literal.total, 1);
+  assert.equal(literal.terms, undefined);
+  const second = await read("offline route", { ...expand, page: "2" });
+  assert.equal(second.total, 15);
+  assert.equal(second.hits.length, 3);
+  assert.equal((await read("offline A B C D E F", expand)).total, 0);
+  assert.equal((await read("offline .*+[]", expand)).total, 1);
+});
+
 test("indexed seek selects a bounded late window and refuses mismatched evidence",()=>{
   const {id,file}=fixture(Array.from({length:720},(_,i)=>message("turn "+i)));
   const {generation}=advanceReplay(id,id);

@@ -8,7 +8,7 @@ import Database from "better-sqlite3";
 import { blockProof, verifiedPrefix } from "../lib/live/prefix-proof";
 import { scanSourceSessions } from "../lib/live/scan";
 import { JUDGE_PROMPT_MARKER } from "../lib/insights/signals";
-import { primeArchive } from "../lib/atlas/archive-warmup";
+import { primeArchive, primeCoordinates } from "../lib/atlas/archive-warmup";
 import { rankIndex } from "../lib/atlas/rank";
 
 test("prefix checkpoints migrate old SHA digests and verify partial and complete blocks", () => {
@@ -89,6 +89,32 @@ test("Codex instrumentation is counted separately from unrecognized records", ()
     assert.equal(b.scanCoverage.partial, true);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("broad search admits only complete scoped revisions, leaving gaps for the checked join", () => {
+  const db = new Database(":memory:");
+  try {
+    db.exec("CREATE TABLE passage_scope(rev TEXT, seq INTEGER, coords BLOB)");
+    const add = db.prepare("INSERT INTO passage_scope VALUES(?,?,?)");
+    const one = Buffer.alloc(13, 1), two = Buffer.alloc(13, 2);
+    for (const rev of ["complete", "excluded", "gap", "short", "incomplete", "extra"]) {
+      add.run(rev, 0, one);
+      if (rev !== "incomplete")
+        add.run(rev, rev === "gap" ? 2 : 1, rev === "short" ? two.subarray(1) : two);
+    }
+    add.run("extra", 2, one);
+    const keys = new Map(["gap", "complete", "short", "incomplete", "extra"].map((k, i) => [k, i]));
+    const coverage = new Map([...keys.keys(), "excluded"].map(k => [k, { n: 2 }]));
+    const index = rankIndex();
+    primeCoordinates(db, index, keys, coverage);
+    assert.deepEqual([...index.scopes.keys()], ["complete"]);
+    assert.deepEqual(index.scopes.get("complete"), [one, two]);
+    index.clear();
+    primeCoordinates(db, index, new Map([["complete", 1]]), coverage);
+    assert.equal(index.scopes.size, 0, "a narrow request does not scan the full coordinate table");
+  } finally {
+    db.close();
   }
 });
 

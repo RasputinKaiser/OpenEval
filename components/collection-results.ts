@@ -24,6 +24,17 @@ export function resultCopy(title: string, snippet: string) {
   if (!headline) return { headline: excerpt, detail: "", highlighted: true };
   const marked = excerpt.replace(/^…\s*|\s*…$/gu, "");
   const plain = marked.replace(/«([^«»]+)»/gu, "$1");
+  // A longer snippet can start with the entire title. Split only at a
+  // whitespace boundary outside a highlight, keeping all marks intact.
+  if (plain.startsWith(headline + " ")) {
+    const words = marked.split(" ");
+    const count = headline.split(" ").length;
+    const first = words.slice(0, count).join(" ");
+    if (first.replace(/«([^«»]+)»/gu, "$1") === headline) {
+      const rest = words.slice(count).join(" ");
+      return { headline: first, detail: rest + (excerpt.endsWith("…") ? " …" : ""), highlighted: true };
+    }
+  }
   const start = plain ? headline.indexOf(plain) : -1;
   if (start === -1) return { headline, detail: excerpt, highlighted: false };
   return {
