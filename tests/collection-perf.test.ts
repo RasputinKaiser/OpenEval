@@ -331,3 +331,51 @@ test("FTS re-indexes a same-size, same-mtime transcript rewrite", () => {
   assert.equal(searchSessions("ledger", 10).hits.some((hit) => hit.file === file), false);
   assert.equal(searchSessions("budget", 10).hits.some((hit) => hit.file === file), true);
 });
+
+test("interactive search reads saved hits without walking a single source or claiming fresh coverage", async () => {
+  const { GET } = await import("../app/api/collection/search/route");
+  const dir = makeCorpus("openeval-perf-instant-");
+  _setSearchSourcesForTest(() => [{ id: "fastsearch", label: "Fast", roots: [dir], format: "jsonl-dir", parseable: true }]);
+  const file = writeSessionFile(dir, "fastsearch", "2026-06-12T12:34:01.000Z");
+  assert.equal(indexPendingFiles(10).indexed, 1);
+  _setSearchSourcesForTest(() => { throw new Error("Inventory should not run while typing"); });
+  const result = await GET(new Request("http://localhost/api/collection/search?q=fastsearch&coverage=skip"));
+  assert.equal(result.status, 200);
+  assert.match(result.headers.get("cache-control") ?? "", /no-store/);
+  const body = await result.json();
+  assert.equal(body.index, null);
+  assert.equal(body.hits[0].file, file);
+  _setSearchSourcesForTest(null);
+});
+
+test("a failed FTS write stays pending and can be retried", () => {
+  const dir = makeCorpus("openeval-perf-readonly-");
+  _setSearchSourcesForTest(() => [{ id: "offline", label: "Offline", roots: [dir], format: "jsonl-dir", parseable: true }]);
+  writeSessionFile(dir, "unwritten", "2026-06-12T12:34:01.000Z");
+  cacheDb.pragma("query_only=ON");
+  try {
+    const result = indexPendingFiles(10);
+    assert.equal(result.failed, 1);
+    assert.equal(result.remaining, 1);
+    assert.equal(result.indexed, 0);
+  } finally { cacheDb.pragma("query_only=OFF"); }
+  assert.equal(indexPendingFiles(10).indexed, 1);
+  _setSearchSourcesForTest(null);
+});
+
+test("background indexing stops at a slice boundary and resumes without redoing completed files", async () => {
+  const { backgroundIndex } = await import("../lib/collection/search");
+  const dir = makeCorpus("oe-background-");
+  _setSearchSourcesForTest(() => [{id:"bounded",label:"Bounded",roots:[dir],format:"jsonl-dir",parseable:true}]);
+  try {
+    for(let i=0;i<14;i++) writeSessionFile(dir,"bounded"+i,"2026-06-12T12:34:01.000Z");
+    const flag=new Int32Array(new SharedArrayBuffer(4));
+    const first=await backgroundIndex(flag,p=>{ if(p.indexed) Atomics.store(flag,0,1); });
+    assert.ok(first.indexed>0 && first.indexed<=12);
+    assert.equal(first.remaining,14-first.indexed);
+    Atomics.store(flag,0,0);
+    const second=await backgroundIndex(flag,()=>{});
+    assert.equal(second.indexed,first.remaining);
+    assert.equal(second.remaining,0);
+  } finally { _setSearchSourcesForTest(null); }
+});

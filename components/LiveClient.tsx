@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { SessionEvidenceLink } from "./SessionEvidenceLink";
+
 import { useChartSelection } from "@/lib/use-chart-selection";
 import { inRange } from "@/lib/chart-analysis";
 import { DateRangeControls, SelectionChips } from "./charts/SelectionControls";
@@ -36,6 +36,7 @@ import {
 import { EmptyCard, ErrorCard, LoadingSkeleton, MetricGroup, Stat, UpdatedIndicator } from "./live/LivePrimitives";
 import { LiveUsageStrip } from "./live/LiveUsageStrip";
 import { ModelPanel, TraceIntelligencePanels } from "./live/LivePanels";
+import { LiveWatch } from "./live/LiveWatch";
 import { SessionFilters } from "./live/SessionFilters";
 import { SessionTable } from "./live/SessionTable";
 import { SessionDrawer } from "./live/SessionDrawer";
@@ -71,7 +72,9 @@ export default function LiveClient({ initialData, error: initialError, getTransc
   const [loading, setLoading] = useState(!initialData && !initialError);
   const [updatedAt, setUpdatedAt] = useState<number | null>(initialData && !initialError ? scannedAt ?? null : null);
   const [selected, setSelected] = useState<LiveSessionListItem | null>(null);
-  const handleSelectSession = useCallback((s: LiveSessionListItem) => {
+  const drawerOpenerRef = useRef<HTMLButtonElement | null>(null);
+  const handleSelectSession = useCallback((s: LiveSessionListItem, opener: HTMLButtonElement) => {
+    drawerOpenerRef.current = opener;
     // Overdrive: when the browser supports View Transitions, open the drawer inside
     // one so the panel crossfades/slides as a single composited moment instead of a
     // two-render pop. Reduced-motion users keep the plain path (CSS disables the
@@ -298,7 +301,7 @@ export default function LiveClient({ initialData, error: initialError, getTransc
   const hasLiveCoverageNotes = data.sourceStatus !== "available" || data.scanWarnings.length > 0 || scanCoverage.truncated || scanCoverage.partial;
 
   return (
-    <div className="w-full p-4 md:p-6">
+    <div className="report-live w-full p-4 md:p-6">
       <PageHeader
         icon={Radio}
         title="Live sessions"
@@ -309,7 +312,7 @@ export default function LiveClient({ initialData, error: initialError, getTransc
           </>
         }
         actions={
-          <div className="flex w-full flex-col gap-2 sm:w-auto sm:min-w-80">
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:min-w-[min(20rem,100%)]">
             <HarnessPicker value={selectedHarness || undefined} onChange={(harness) => {
               setSelected(null);
               setSelectedHarness(harness || "");
@@ -507,6 +510,7 @@ export default function LiveClient({ initialData, error: initialError, getTransc
         desc="Model evidence and every recent session — filter, sort, click for the full drawer"
         right={`${visibleSessions.length}/${data.sessions.length} shown`}
       />
+      <LiveWatch sessions={data.sessions} redact={redact} users={users} onSelect={handleSelectSession} />
       <div className="grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1.8fr)]">
         <ModelPanel data={data} />
         <SessionTable
@@ -531,23 +535,19 @@ export default function LiveClient({ initialData, error: initialError, getTransc
       </section>}
 
       {selected && (
-        <>
-          <div className="fixed bottom-4 right-4 z-[60] rounded-lg border border-bd bg-bg p-2 shadow-lg">
-            <SessionEvidenceLink className="text-xs text-accent-soft hover:underline" href={`/collection/session?sourceId=${encodeURIComponent(data.sourceHarness)}&sessionId=${encodeURIComponent(selected.sessionId)}`}>Inspect evidence</SessionEvidenceLink>
-          </div>
-          <SessionDrawer
-            session={selected}
-            redact={redact}
-            users={users}
-            onClose={() => setSelected(null)}
-            onNavigate={navigateDrawer}
-            hasPrev={selectedIndex > 0}
-            hasNext={selectedIndex !== -1 && selectedIndex < visibleSessions.length - 1}
-            getTranscript={getTranscript}
-            getSessionDetail={getSessionDetail}
-            harness={data.sourceHarness}
-          />
-        </>
+        <SessionDrawer
+          session={selected}
+          redact={redact}
+          users={users}
+          onClose={() => setSelected(null)}
+          openerRef={drawerOpenerRef}
+          onNavigate={navigateDrawer}
+          hasPrev={selectedIndex > 0}
+          hasNext={selectedIndex !== -1 && selectedIndex < visibleSessions.length - 1}
+          getTranscript={getTranscript}
+          getSessionDetail={getSessionDetail}
+          harness={data.sourceHarness}
+        />
       )}
     </div>
   );

@@ -1,12 +1,19 @@
 import {
   collectAllSessions,
   scanAllSources,
+  scanAllSourcesSnapshot,
   type AllSourcesResult,
   type CollectedSession,
 } from "./collection/aggregate";
-import { buildTimeline, type TimelineReport, type TimelineSession } from "./insights/collect";
+import {
+  buildTimeline,
+  type TimelineReport,
+  type TimelineSession,
+} from "./insights/collect";
 import { redactDisplay } from "./redaction";
-import { getCollectionSnapshot, getTimelineSnapshot } from "./collection/snapshot-service";
+import { allCollectionSources } from "./collection/sources";
+import { enablePersistentCheckpoints } from "./live/append-checkpoint";
+import { withDirectoryIndex } from "./live/directory-index";
 
 export interface DashboardObservation {
   collection: AllSourcesResult | null;
@@ -22,47 +29,49 @@ export type DashboardTimeline = TimelineReport & {
   refreshError?: string;
 };
 
-/**
- * Dashboard loader backed by the same last-good snapshots as Collection and
- * Timeline. Keep the synchronous dependency-injected loader below for small
- * unit tests and isolated failure tests; production pages should use this
- * async path so the home view does not run a separate corpus derivation.
- */
-export async function loadDashboardObservationSnapshot(): Promise<DashboardObservation> {
-  let collection: AllSourcesResult | null = null;
-  let timeline: DashboardTimeline | null = null;
-  let collectionError: string | null = null;
-  let timelineError: string | null = null;
+export type Observation = DashboardObservation & {
+  at: number;
+  activity: number[];
+};
 
+// The two views must describe the same scan even when another client is
+// refreshing the main snapshot service. Run this in a disposable worker.
+export async function deriveObservation(): Promise<Observation> {
+  enablePersistentCheckpoints();
+  // Reuse unchanged directory inventories and append checkpoints; skip
+  // building the full Collection rollup which neither of these pages uses.
+  const { aggregate, sessions } = withDirectoryIndex(
+    JSON.stringify(allCollectionSources()),
+    () => scanAllSourcesSnapshot(10000, { fresh: true }),
+  );
+  const activity = aggregate.sessions.map((s) => s.lastEventAt);
+  const collection = {
+    ...aggregate,
+    sessions: aggregate.sessions.slice(0, 6),
+    generatedAtMs: Date.now(),
+  };
   try {
-    const snapshot = await getCollectionSnapshot();
-    collection = {
-      ...snapshot.value.aggregate,
-      generatedAtMs: snapshot.generatedAtMs,
-      stale: snapshot.stale,
-      refreshing: snapshot.refreshing,
-      ...(snapshot.refreshError ? { refreshError: snapshot.refreshError } : {}),
+    if (aggregate.partial) throw Error("Incomplete collection scan");
+    const report = buildTimeline(sessions),
+      at = Date.now();
+    return {
+      at,
+      activity,
+      collection,
+      timeline: { ...report, generatedAtMs: at },
+      collectionError: null,
+      timelineError: null,
     };
-    collectionError = snapshot.refreshError ?? null;
   } catch (error) {
-    collectionError = errorMessage(error);
-  }
-
-  try {
-    const snapshot = await getTimelineSnapshot();
-    timeline = {
-      ...snapshot.value,
-      generatedAtMs: snapshot.generatedAtMs,
-      stale: snapshot.stale,
-      refreshing: snapshot.refreshing,
-      ...(snapshot.refreshError ? { refreshError: snapshot.refreshError } : {}),
+    return {
+      at: Date.now(),
+      activity,
+      collection,
+      timeline: null,
+      collectionError: null,
+      timelineError: errorMessage(error),
     };
-    timelineError = snapshot.refreshError ?? null;
-  } catch (error) {
-    timelineError = errorMessage(error);
   }
-
-  return { collection, timeline, collectionError, timelineError };
 }
 
 interface DashboardObservationLoaders {

@@ -16,6 +16,8 @@ import { readRunDefaults } from "@/lib/run-defaults";
 import { buildRunSentence, inferErrorField, isRunField, parseBoundedInt, type RunField } from "./newRunValidation";
 import EvaluateNav from "./EvaluateNav";
 import JudgePicker from "./JudgePicker";
+import { DEFAULT_JUDGE_INPUT, modelReadinessProblem } from "@/lib/model-catalog";
+import type { ModelInfo } from "@/lib/models";
 import type { JudgeSelectionInput } from "@/lib/grader/selection";
 
 interface Props { cases: CaseDefinition[]; initialCaseIds?: string[]; }
@@ -57,7 +59,7 @@ export default function NewRunClient({ cases, initialCaseIds = [] }: Props) {
   const [samplesRaw, setSamplesRaw] = useState("1");
   const [name, setName] = useState("");
   const [model, setModel] = useState<string | undefined>(() => searchParams.get("model") ?? undefined);
-  const [judge, setJudge] = useState<JudgeSelectionInput>({ source: "codex", model: "gpt-5.6-luna", reasoningEffort: "high" });
+  const [judge, setJudge] = useState<JudgeSelectionInput>(DEFAULT_JUDGE_INPUT);
   const [judgeReadiness, setJudgeReadiness] = useState<{ readiness: string; detail: string }>({ readiness: "unknown", detail: "Checking judge readiness…" });
   const [selected, setSelected] = useState<Record<string, boolean>>(() => Object.fromEntries(initialCaseIds.map((id) => [id, true])));
   const [filterCats, setFilterCats] = useState<Set<string>>(() => new Set(
@@ -71,6 +73,7 @@ export default function NewRunClient({ cases, initialCaseIds = [] }: Props) {
   // summary label. Fed by HarnessPicker's onDiscovered so a "Re-probe PATH"
   // there updates this validation too — no second stale copy.
   const [harnessInfo, setHarnessInfo] = useState<{ harnesses: DiscoveredHarness[]; defaultHarness: string } | null>(null);
+  const [modelCatalog, setModelCatalog] = useState<{ harness?: string; models: ModelInfo[] }>();
 
   // Most recent stored run, for the "Repeat last run" prefill.
   const [lastRun, setLastRun] = useState<{ id: string; name: string } | null | undefined>(undefined);
@@ -91,8 +94,9 @@ export default function NewRunClient({ cases, initialCaseIds = [] }: Props) {
   // params — re-run links — always win.
   useEffect(() => {
     const d = readRunDefaults();
-    if (d.defaultHarness && !searchParams.get("harness")) setHarness(d.defaultHarness);
-    if (d.defaultModel && !searchParams.get("model")) setModel(d.defaultModel);
+    const urlHarness = searchParams.get("harness");
+    if (d.defaultHarness && !urlHarness) setHarness(d.defaultHarness);
+    if (d.defaultModel && !searchParams.has("model") && (!urlHarness || urlHarness === d.defaultHarness)) setModel(d.defaultModel);
     if (d.defaultParallel >= 1 && d.defaultParallel <= 8) setParallelRaw(String(d.defaultParallel));
     if (d.defaultSamples >= 1 && d.defaultSamples <= 8) setSamplesRaw(String(d.defaultSamples));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -121,6 +125,7 @@ export default function NewRunClient({ cases, initialCaseIds = [] }: Props) {
   // submit only known cases so the preview cannot promise or launch phantom
   // executions from stale links.
   const knownCaseIds = new Set(cases.map((c) => c.id));
+  const unavailableIds = initialCaseIds.filter((id) => !knownCaseIds.has(id));
   const selectedCount = cases.filter((c) => selected[c.id]).length;
   const hasExplicitSelection = initialCaseIds.length > 0 || selectedCount > 0;
   const plannedCases = cases.filter((c) => hasExplicitSelection ? selected[c.id] : visible.some((v) => v.id === c.id));
@@ -145,6 +150,13 @@ export default function NewRunClient({ cases, initialCaseIds = [] }: Props) {
   });
   const selectedHarness = harnessSelection.selected;
   const effectiveHarness = harness || harnessInfo?.defaultHarness;
+  const handleModelsLoaded = useCallback((models: ModelInfo[]) => {
+    setModelCatalog({ harness: effectiveHarness, models });
+  }, [effectiveHarness]);
+  const selectedModel = modelCatalog?.harness === effectiveHarness
+    ? modelCatalog?.models.find((entry) => entry.id === model?.trim())
+    : undefined;
+  const modelIssue = modelReadinessProblem(selectedModel, null, selectedHarness?.version);
   const harnessIssue: { level: "error" | "warn"; message: string } | null = !harnessInfo
     ? { level: "warn", message: "Checking harness availability before launch…" }
     : harnessSelection.diagnostic
@@ -156,6 +168,7 @@ export default function NewRunClient({ cases, initialCaseIds = [] }: Props) {
   if (samplesParsed.error) blockers.push({ field: "samples", message: `Samples: ${samplesParsed.error}` });
   if (plannedCaseCount === 0) blockers.push({ field: "caseIds", message: "No cases to run — select cases or widen the filters." });
   if (harnessIssue && (!harnessInfo || harnessIssue.level === "error")) blockers.push({ field: "harness", message: `Harness: ${harnessIssue.message}` });
+  if (modelIssue) blockers.push({ field: "model", message: `Model: ${modelIssue}` });
   if (judgeReadiness.readiness !== "ready") blockers.push({ field: "judgeSource", message: `Judge: ${judgeReadiness.detail}` });
   const canSubmit = !submitting && blockers.length === 0;
 
@@ -170,6 +183,12 @@ export default function NewRunClient({ cases, initialCaseIds = [] }: Props) {
     harnessLabel,
     modelLabel: model || "default model",
   });
+
+  function changeHarness(next: string | undefined) {
+    if ((next || harnessInfo?.defaultHarness) !== effectiveHarness) setModel(undefined);
+    setHarness(next);
+    setFieldErrors((previous) => ({ ...previous, harness: undefined, model: undefined }));
+  }
 
   function toggleAll() {
     const next = { ...selected };
@@ -459,7 +478,7 @@ export default function NewRunClient({ cases, initialCaseIds = [] }: Props) {
                   id="run-harness"
                   label="Harness"
                   value={harness}
-                  onChange={(h) => { setHarness(h); setFieldErrors((prev) => ({ ...prev, harness: undefined })); }}
+                  onChange={changeHarness}
                   onDiscovered={setHarnessInfo}
                 />
               </div>
@@ -482,10 +501,10 @@ export default function NewRunClient({ cases, initialCaseIds = [] }: Props) {
             <div className="mt-4">
               <label htmlFor="run-model" className="text-[11px] uppercase tracking-[0.12em] text-fg-muted">Model</label>
               <div className="mt-1.5">
-                <ModelPicker id="run-model" label="Model" value={model} onChange={(m) => { setModel(m); setFieldErrors((prev) => ({ ...prev, model: undefined })); }} harness={effectiveHarness} />
+                <ModelPicker id="run-model" label="Model" value={model} onChange={(m) => { setModel(m); setFieldErrors((prev) => ({ ...prev, model: undefined })); }} harness={effectiveHarness} onModelsLoaded={handleModelsLoaded} />
               </div>
               <div className="text-[10px] text-fg-dim mt-1.5">Leave default to let the harness pick.</div>
-              {fieldErrors.model && <div role="alert" className="text-[11px] text-err mt-1">{fieldErrors.model}</div>}
+              {(modelIssue || fieldErrors.model) && <div role="alert" className="text-[11px] text-err mt-1">{modelIssue ?? fieldErrors.model}</div>}
             </div>
           </section>
 
@@ -596,7 +615,7 @@ export default function NewRunClient({ cases, initialCaseIds = [] }: Props) {
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="text-sm truncate">{c.name}</div>
-                      <div className="text-[10px] text-fg-dim mono mt-0.5 flex items-center gap-1.5">
+                      <div className="text-xs text-fg-muted mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 [overflow-wrap:anywhere]">
                         <span className="px-1 rounded bg-bg-elev">{CATEGORY_LABELS[c.category] ?? c.category}</span>
                         · {c.difficulty ?? "untiered"}
                         · {c.graders.length} grader{c.graders.length === 1 ? "" : "s"}
@@ -624,6 +643,7 @@ export default function NewRunClient({ cases, initialCaseIds = [] }: Props) {
             </div>
             <p className="text-[13px] leading-snug mb-3" data-testid="run-sentence">{sentence}</p>
             <dl className="space-y-1.5 text-sm border-l border-bd-subtle pl-3">
+              {unavailableIds.length>0 && <p className="text-warn break-words">Unavailable in this catalog · {unavailableIds.join(", ")}</p>}
               <Row label="Cases" value={hasExplicitSelection ? String(selectedCount) + " selected" + (selectedHidden.length > 0 ? " · " + selectedHidden.length + " hidden" : "") : String(visible.length) + " filtered"} />
               <Row label="Runner" value={runner} />
               <Row label="Harness" value={harness || "default"} />

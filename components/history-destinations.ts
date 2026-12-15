@@ -1,0 +1,76 @@
+// Labels shared by the route switcher and the transcript return link.
+export const historyDestinations = [
+  ["/passages#corpus=live","Session index","Search live revisions only"],
+  ["/search","Search history","Find words in session titles and messages"],
+  ["/passages#corpus=archive","Search archived captures","Find dialogue in verified JSONL history"],
+  ["/passages#corpus=tail","Search growing logs","Search large Codex and Claude sessions"],
+  ["/collection/reading#research","Research library","Find saved searches, workspaces, notes and excerpts"],
+  ["/passages","Deep search","Find exact phrases and similar passages across indexed conversations"],
+  ["/diagnostics","Diagnostics","Inspect refresh times, memory, storage and index coverage"],
+  [
+    "/collection?view=library",
+    "Session library",
+    "Browse transcripts, projects and models",
+  ],
+  ["/collection/reading", "Reading library", "Recent reading, saved excerpts and notes"],
+  ["/investigate","Investigate","Read transcripts alongside commits, source and ideas"],
+  ["/inventions", "Invention atlas", "Recurring ideas and long gaps"],
+  [
+    "/inventions#rebuild",
+    "Feature history",
+    "Reconstruct a forgotten implementation",
+  ],
+  [
+    "/inventions#bridges",
+    "Implementation lineage",
+    "Compare source across generations",
+  ],
+  ["/inventions#types", "Type graph", "Inspect dependencies and Godot scenes"],
+  ["/inventions#film", "Documentary", "Play a feature’s history"],
+  [
+    "/chronicle",
+    "Development replay",
+    "Review code and conversations by commit",
+  ],
+  [
+    "/chronicle#lost",
+    "Lost implementations",
+    "Find removed code and abandoned experiments",
+  ],
+  ["/chronicle#matches", "Commit matches", "Connect conversations to Git"],
+  ["/chronicle#evolution", "Symbol history", "Follow functions and renames"],
+  ["/chronicle#compare", "Architecture", "Compare two revisions"],
+  ["/lab", "Source history", "Inspect a Git snapshot"],
+  ["/lab#find", "Source explorer", "Search source by concept"],
+  ["/research", "Project research", "Investigate files and project evidence"],
+  ["/museum", "Project museum", "Browse historical exhibits"],
+  ["/studio", "Research studio", "Explore questions and reports"],
+  ["/atlas", "Activity atlas", "Rediscover earlier conversations"],
+  ["/atlas#biography", "Project biographies", "Read project narratives"],
+] as const;
+export function originLabel(raw: string) {
+  if (
+    !raw.startsWith("/") ||
+    raw.startsWith("//") ||
+    raw.includes("\\") ||
+    raw.length > 4096
+  )
+    return;
+  const u = new URL(raw, "https://local.invalid");
+  if (u.origin !== "https://local.invalid") return;
+  const mode = u.hash.split("?")[0];
+  if (u.pathname === "/collection" && u.searchParams.get("view") === "library")
+    return "Session library";
+  const simple: Record<string, string> = {
+    "/collection": "Collection",
+    "/collection/timeline": "Timeline",
+    "/mining": "Transcript mining",
+    "/telemetry": "Telemetry",
+    "/live": "Live",
+  };
+  return (
+    simple[u.pathname] ??
+    historyDestinations.find(([path]) => path === u.pathname + mode)?.[1] ??
+    historyDestinations.find(([path]) => path === u.pathname)?.[1]
+  );
+}

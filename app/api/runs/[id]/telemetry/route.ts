@@ -1,34 +1,34 @@
-import { NextResponse } from "next/server";
-import { getRun, listRunCases } from "@/lib/db";
+import { recordedCost } from "@/lib/runner-metrics";
+import { getDb, getRunStatus, listRunCases } from "@/lib/db";
+import { isTerminalCaseStatus, isTerminalRunStatus } from "@/lib/status";
 import { caseTelemetry, computeTelemetry } from "@/lib/summary";
 import { internalError, notFound } from "@/lib/api-http";
 
 export const dynamic = "force-dynamic";
 
-interface TelemetryCacheEntry { caseSig: string; telemetry: any; perCase: any[]; at: number; }
-const telemetryCache = new Map<string, TelemetryCacheEntry>();
-const TELEMETRY_TTL = 10_000;
+// total_changes tracks writes on this connection. SQLite's data_version
+// tracks commits from other connections, including a separate CLI runner.
+const telemetryCache = new Map<string, { version: string; json: string }>();
+const headers = { "Content-Type": "application/json", "Cache-Control": "private, no-store" };
 
-export async function GET(_request: Request, props: { params: Promise<{ id: string }> }) {
-  const params = await props.params;
-  const run = getRun(params.id);
-  if (!run) {
-    return notFound("Run not found", { detail: `No run with id "${params.id}".` });
-  }
-  try {
-    const cases = listRunCases(params.id);
-    const caseSig = cases.map((c) => `${c.id}:${c.status}:${c.ended_at ?? 0}`).join("|");
+function snapshot(id: string) {
+  const db = getDb();
+  return db.transaction(() => {
+    const runStatus = getRunStatus(id);
+    if (!runStatus) return null;
+    const version = String(db.pragma("data_version", { simple: true })) + "/" + db.prepare("SELECT total_changes()").pluck().get();
+    const cached = telemetryCache.get(id);
+    if (cached?.version === version) return cached.json;
 
-    const cached = telemetryCache.get(params.id);
-    if (cached && cached.caseSig === caseSig && Date.now() - cached.at < TELEMETRY_TTL) {
-      return NextResponse.json({ telemetry: cached.telemetry, perCase: cached.perCase });
-    }
-
-    const telemetry = computeTelemetry(cases);
-    const perCase = cases.map((c) => {
+    const cases = listRunCases(id);
+    const settled = isTerminalRunStatus(runStatus) && cases.every((c) => isTerminalCaseStatus(c.status));
+    const metrics = cases.map(caseTelemetry);
+    const telemetry = computeTelemetry(cases, metrics);
+    const perCase = cases.map((c, i) => {
       const r = c.runner_result;
-      const t = caseTelemetry(c);
+      const t = metrics[i];
       return {
+        ref: c.id, sample: c.sample ?? 0,
         caseId: c.case_id,
         caseName: c.case_name,
         category: c.category,
@@ -48,7 +48,7 @@ export async function GET(_request: Request, props: { params: Promise<{ id: stri
         toolDurationCoverage: t.toolDurationCoverage,
         durationSource: t.durationSource,
         tokenSource: t.tokenSource,
-        costSource: r?.usage?.costSource ?? "missing",
+        costSource: recordedCost(r?.usage)?.source ?? "missing",
         toolSource: t.toolSource,
         throughputMode: t.throughputMode,
         warnings: t.warnings,
@@ -57,13 +57,20 @@ export async function GET(_request: Request, props: { params: Promise<{ id: stri
       };
     });
 
-    telemetryCache.set(params.id, { caseSig, telemetry, perCase, at: Date.now() });
-    if (telemetryCache.size > 20) {
-      const oldest = telemetryCache.keys().next().value;
-      if (oldest) telemetryCache.delete(oldest);
+    const json = JSON.stringify({ telemetry, perCase, runStatus, settled });
+    if (json.length < 1_000_000) {
+      if (telemetryCache.size >= 20 && !telemetryCache.has(id)) telemetryCache.delete(telemetryCache.keys().next().value!);
+      telemetryCache.set(id, { version, json });
     }
+    return json;
+  })();
+}
 
-    return NextResponse.json({ telemetry, perCase });
+export async function GET(_request: Request, props: { params: Promise<{ id: string }> }) {
+  const { id } = await props.params;
+  try {
+    const json = snapshot(id);
+    return json == null ? notFound("Run not found", { detail: `No run with id "${id}".` }) : new Response(json, { headers });
   } catch (error) {
     return internalError("Failed to compute telemetry", error);
   }

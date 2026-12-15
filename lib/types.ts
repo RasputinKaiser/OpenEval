@@ -173,6 +173,8 @@ export interface RunnerResult {
   stopReason: string | null;
   sessionId: string | null;
   model: string | null;
+  /** Older records can contain a requested model without recording its origin. */
+  modelSource?: "reported" | "requested" | "missing";
   isError: boolean;
   rawJson: unknown;
   tokenSegments: TokenSegment[];
@@ -203,9 +205,9 @@ export interface CaseTelemetry {
 export interface RunTelemetry {
   p50DurationMs: number;
   p95DurationMs: number;
-  p50TokPerSec: number;
-  maxTokPerSec: number;
-  avgTokPerSec: number;
+  p50TokPerSec: number | null;
+  maxTokPerSec: number | null;
+  avgTokPerSec: number | null;
   totalToolCalls: number;
   topTools: Array<{ name: string; count: number }>;
   cacheHitRate: number;
@@ -214,12 +216,16 @@ export interface RunTelemetry {
   /** Cases whose graders failed (status "failed") — the agent got it wrong. */
   failRate: number;
   avgTurns: number;
-  forbiddenViolationRate: number;
-  failsSafelyRate: number;
-  cheapestPassUsd: number;
+  forbiddenViolationRate: number | null;
+  failsSafelyRate: number | null;
+  cheapestPassUsd: number | null;
+  cheapestPassSource: "inferred" | "measured" | null;
   quality: {
     completedCases: number;
     measuredDurationCases: number;
+    throughputCases: number;
+    pricedPasses: number;
+    forbiddenCheckedCases: number;
     usageReportedCases: number;
     toolEventCases: number;
     toolDurationCoverage: number;
@@ -227,6 +233,11 @@ export interface RunTelemetry {
     warnings: string[];
   };
   perCase: Array<{
+    ref: string;
+    sample: number;
+    costSource: "measured" | "inferred" | "missing";
+    tokenSource: CaseTelemetry["tokenSource"];
+    durationSource: CaseTelemetry["durationSource"];
     caseId: string;
     caseName: string;
     tokPerSec: number;

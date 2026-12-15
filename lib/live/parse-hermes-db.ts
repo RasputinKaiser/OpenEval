@@ -1,8 +1,11 @@
+import { homeProject } from "../home-project";
 import fs from "node:fs";
+import { createHash } from "node:crypto";
 import path from "node:path";
 import Database from "better-sqlite3";
 import { parseArgs, textOf } from "../adapters/hermes";
 import type { LiveSession } from "./types";
+import { cachedToolMix, saveToolMix } from "../live-cache";
 import { parseLiveSession } from "./parse-claude";
 
 /**
@@ -12,8 +15,9 @@ import { parseLiveSession } from "./parse-claude";
  * per profile: `state.db` (SQLite) — one `sessions` row per session with
  * model, provenance, timestamps, tool counts, and — via `session_model_usage`
  * — per-model token usage. Profiles are separate Hermes identities with their
- * own `~/.hermes/profiles/<name>/state.db`, so every matching DB under the
- * source roots is parsed, not just the top-level one. The legacy on-disk
+ * own `~/.hermes/profiles/<name>/state.db`. Native discovery reads the home
+ * ledger and each named profile ledger; explicit import roots also support
+ * bounded nested layouts without walking installed dependencies. The legacy on-disk
  * `session_*.json` transcripts stopped being written in mid-2026 and record no
  * usage at all, so the DB is the only complete collection source.
  *
@@ -86,7 +90,7 @@ function previewText(raw: unknown): string | null {
 
 function projectName(cwd: string | null): string {
   if (!cwd) return "(hermes)";
-  return path.basename(cwd) || cwd;
+  return homeProject(cwd) === "User" ? "User" : path.basename(cwd) || cwd;
 }
 
 function statOrNull(file: string): { mtimeMs: number; size: number } | null {
@@ -125,7 +129,32 @@ function probeDbFreshness(db: Database.Database): DbFreshnessProbe {
  * The counters (row counts + MAX activity) change with the data itself, so a
  * hit is exact, not time-based: no TTL re-parse storms on a 1 GB ledger.
  */
+interface ToolRow { session_id: string; tool_name: string; calls: number; errs: number }
+
+function ledgerRevision(file: string): string | null {
+  try {
+    const identity = (name: string) => {
+      const st = fs.statSync(name, { bigint: true });
+      return [st.dev, st.ino, st.size, st.mtimeNs, st.ctimeNs].join("/");
+    };
+    const main = identity(file);
+    try { return main + ":" + identity(file + "-wal"); }
+    catch (error) { return (error as NodeJS.ErrnoException).code === "ENOENT" ? main : null; }
+  } catch { return null; }
+}
+
+function readMix(file: string, key: string): ToolRow[] | undefined {
+  const cached = cachedToolMix(file, key);
+  if (!cached) return;
+  try {
+    const rows = JSON.parse(cached);
+    if (Array.isArray(rows) && rows.every(r => typeof r?.session_id === "string" && typeof r.tool_name === "string"
+      && Number.isSafeInteger(r.calls) && r.calls > 0 && Number.isSafeInteger(r.errs) && r.errs >= 0 && r.errs <= r.calls)) return rows;
+  } catch { /* Recompute malformed rows. */ }
+}
+
 interface DbMemoEntry {
+  revision: string;
   dbMtimeMs: number;
   dbSize: number;
   walMtimeMs: number;
@@ -160,34 +189,32 @@ function messagesColumns(db: Database.Database): Set<string> {
  * Expand one Hermes state.db into LiveSessions (newest first).
  * Returns [] when the file is missing or not the expected schema.
  */
-export function parseHermesDbSessions(file: string, mtime: number, stat?: { mtimeMs: number; size: number }): LiveSession[] {
+export function parseHermesDbSessions(file: string, mtime: number, stat?: { mtimeMs: number; size: number }, sessionId?: string): LiveSession[] {
   const st = stat ?? statOrNull(file) ?? { mtimeMs: mtime, size: 0 };
   const wal = walStatFor(file);
 
-  let db = readDb(file);
+  const db = readDb(file);
   if (!db) return [];
-  let probe: DbFreshnessProbe;
-  try {
-    probe = probeDbFreshness(db);
-  } catch {
-    db.close();
-    return [];
-  }
-  db.close();
-
-  const memo = dbMemo.get(file);
-  if (memo && memo.dbMtimeMs === st.mtimeMs && memo.dbSize === st.size && memo.walMtimeMs === wal.mtimeMs && memo.walSize === wal.size && memo.probe.sessions === probe.sessions && memo.probe.maxActivity === probe.maxActivity && memo.probe.usageRows === probe.usageRows) {
-    return memo.sessions;
-  }
-
-  db = readDb(file);
-  if (!db) return [];
+  // A transcript lookup must not expand the entire ledger or publish a
+  // one-session result into the full-source memo. Keep all reads consistent.
+  const revision = sessionId === undefined ? ledgerRevision(file) : null;
+  let probe: DbFreshnessProbe | undefined;
+  const args = sessionId === undefined ? [] : [sessionId];
+  const scoped = args.length ? " WHERE session_id = ?" : "";
   const sessions: LiveSession[] = [];
   try {
+    db.exec("BEGIN");
+    if (!args.length) {
+      probe = probeDbFreshness(db);
+      const memo = dbMemo.get(file);
+      if (memo && memo.revision === revision && memo.dbMtimeMs === st.mtimeMs && memo.dbSize === st.size && memo.walMtimeMs === wal.mtimeMs && memo.walSize === wal.size && memo.probe.sessions === probe.sessions && memo.probe.maxActivity === probe.maxActivity && memo.probe.usageRows === probe.usageRows) {
+        return memo.sessions;
+      }
+    }
     const usageBySession = new Map<string, HermesDbUsageRow[]>();
     for (const row of db.prepare(
-      "SELECT session_id, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens FROM session_model_usage",
-    ).all() as HermesDbUsageRow[]) {
+      "SELECT session_id, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens FROM session_model_usage" + scoped,
+    ).all(...args) as HermesDbUsageRow[]) {
       const list = usageBySession.get(row.session_id);
       if (list) list.push(row);
       else usageBySession.set(row.session_id, [row]);
@@ -200,8 +227,8 @@ export function parseHermesDbSessions(file: string, mtime: number, stat?: { mtim
               (SELECT content FROM messages m2
                 WHERE m2.session_id = m.session_id AND m2.role = 'user' AND m2.content IS NOT NULL AND m2.content != ''
                 ORDER BY m2.id LIMIT 1) AS first_prompt
-       FROM messages m GROUP BY session_id`,
-    ).all() as HermesDbMessageAgg[]) {
+       FROM messages m${scoped} GROUP BY session_id`,
+    ).all(...args) as HermesDbMessageAgg[]) {
       messageAgg.set(row.session_id, { session_id: row.session_id, user_turns: Number(row.user_turns) || 0, first_prompt: previewText(row.first_prompt) });
     }
 
@@ -210,17 +237,23 @@ export function parseHermesDbSessions(file: string, mtime: number, stat?: { mtim
     // without this the panel header said "16k tool calls" while the panel body
     // said "No tool calls found."
     const toolMixBySession = new Map<string, { name: string; calls: number; errors: number }[]>();
-    for (const row of db.prepare(
+    // Tool error detection reads the output of every tool in the database.
+    // Reuse counts across restarts only for an unchanged main file and WAL.
+    const key = revision && probe ? JSON.stringify([1, revision, probe]) : null;
+    const cached = key ? readMix(file, key) : undefined;
+    const mix = cached ?? db.prepare(
       `SELECT session_id, tool_name, COUNT(*) AS calls,
               SUM(CASE WHEN LOWER(SUBSTR(TRIM(COALESCE(content,'')),1,24)) LIKE 'error%'
                        OR INSTR(SUBSTR(COALESCE(content,''),1,400), '"status":"error"') > 0
                        OR INSTR(SUBSTR(COALESCE(content,''),1,400), '"status": "error"') > 0
                   THEN 1 ELSE 0 END) AS errs
        FROM messages
-       WHERE role = 'tool' AND tool_name IS NOT NULL AND tool_name != ''
+       WHERE role = 'tool' ${args.length ? "AND session_id = ?" : ""} AND tool_name IS NOT NULL AND tool_name != ''
        GROUP BY session_id, tool_name
        ORDER BY calls DESC`,
-    ).all() as { session_id: string; tool_name: string; calls: number; errs: number }[]) {
+    ).all(...args) as ToolRow[];
+    if (!cached && key && revision === ledgerRevision(file)) saveToolMix(file, key, JSON.stringify(mix));
+    for (const row of mix) {
       let list = toolMixBySession.get(row.session_id);
       if (!list) { list = []; toolMixBySession.set(row.session_id, list); }
       if (list.length < 8) list.push({ name: row.tool_name, calls: Number(row.calls) || 0, errors: Number(row.errs) || 0 });
@@ -229,8 +262,8 @@ export function parseHermesDbSessions(file: string, mtime: number, stat?: { mtim
     const rows = db.prepare(
       `SELECT id, parent_session_id, model, started_at, ended_at, last_activity_at,
               message_count, tool_call_count, cwd, title, display_name, archived, hidden, source
-       FROM sessions WHERE hidden = 0`,
-    ).all() as HermesDbSessionRow[];
+       FROM sessions WHERE hidden = 0${args.length ? " AND id = ?" : ""}`,
+    ).all(...args) as HermesDbSessionRow[];
 
     for (const row of rows) {
       const startIso = isoFromEpochSeconds(row.started_at);
@@ -311,11 +344,12 @@ export function parseHermesDbSessions(file: string, mtime: number, stat?: { mtim
   }
 
   sessions.sort((a, b) => b.startedAt - a.startedAt || a.sessionId.localeCompare(b.sessionId));
+  if (!probe || !revision || revision !== ledgerRevision(file)) return sessions;
   if (dbMemo.size > 8) {
     const oldest = dbMemo.keys().next().value;
     if (oldest !== undefined && oldest !== file) dbMemo.delete(oldest);
   }
-  dbMemo.set(file, { dbMtimeMs: st.mtimeMs, dbSize: st.size, walMtimeMs: wal.mtimeMs, walSize: wal.size, probe, sessions });
+  dbMemo.set(file, { revision, dbMtimeMs: st.mtimeMs, dbSize: st.size, walMtimeMs: wal.mtimeMs, walSize: wal.size, probe, sessions });
   return sessions;
 }
 
@@ -421,7 +455,7 @@ function looksLikeToolError(raw: unknown): boolean {
  * Returns [] when the session has no readable messages (caller renders an
  * explicit "no transcript" state rather than an empty success).
  */
-export function hermesDbMessagesToRecords(file: string, sessionId: string): string[] {
+export function hermesDbMessagesToRecords(file: string, sessionId: string, replay?: { afterId: number; limit: number }): string[] {
   if (!sessionId || sessionId.length > 512) return [];
   const db = readDb(file);
   if (!db) return [];
@@ -430,6 +464,7 @@ export function hermesDbMessagesToRecords(file: string, sessionId: string): stri
     // filtered via a dynamically-built WHERE from PRAGMA table_info.
     const cols = messagesColumns(db);
     const where: string[] = [];
+    if (replay) where.push("id > ?");
     if (cols.has("active")) where.push("active = 1");
     if (cols.has("_compressed_summary")) where.push("_compressed_summary = 0");
     if (cols.has("display_kind")) where.push("(display_kind IS NULL OR display_kind != 'hidden')");
@@ -439,14 +474,18 @@ export function hermesDbMessagesToRecords(file: string, sessionId: string): stri
       `SELECT id, role, content, tool_calls, tool_call_id, tool_name, timestamp,
               ${reasoningSelect} AS reasoning, ${reasoningContentSelect} AS reasoning_content
        FROM messages WHERE session_id = ?${where.length ? ` AND ${where.join(" AND ")}` : ""}
-       ORDER BY timestamp, id LIMIT ?`,
-    ).all(sessionId, HERMES_DB_MESSAGE_CAP + 1) as HermesDbMessageRow[];
-    if (rows.length === 0) return [];
+       ORDER BY ${replay ? "id" : "timestamp, id"} LIMIT ?`,
+    ).iterate(...(replay ? [sessionId, replay.afterId, replay.limit] : [sessionId, HERMES_DB_MESSAGE_CAP + 1])) as Iterable<HermesDbMessageRow>;
 
     const records: string[] = [];
-    for (const row of rows.slice(0, HERMES_DB_MESSAGE_CAP)) {
+    let remaining=replay?.limit??HERMES_DB_MESSAGE_CAP;
+    let overflow:HermesDbMessageRow|undefined;
+    for (const row of rows) {
+      if(remaining--===0){overflow=row;break}
       const timestamp = isoFromEpochSeconds(row.timestamp);
-      const base = timestamp ? { timestamp } : {};
+      const base = { ...(timestamp ? { timestamp } : {}), __replayRowId: row.id,
+        // Display text is bounded; continuity must still detect edits beyond it.
+        ...(replay ? { __replayDigest: createHash("sha256").update(JSON.stringify(row)).digest("hex") } : {}) };
       if (row.role === "user") {
         records.push(JSON.stringify({ type: "user", ...base, message: { role: "user", content: boundedText(row.content) } }));
       } else if (row.role === "assistant") {
@@ -471,7 +510,7 @@ export function hermesDbMessagesToRecords(file: string, sessionId: string): stri
             type: "tool_use",
             id: typeof (tc as { id?: unknown }).id === "string" ? (tc as { id: string }).id
               : typeof (tc as { call_id?: unknown }).call_id === "string" ? (tc as { call_id: string }).call_id
-              : `${row.id}`,
+              : undefined,
             name: typeof fn?.name === "string" && fn.name ? fn.name : row.tool_name ?? "(unknown)",
             input: parseArgs(fn?.arguments),
           });
@@ -486,19 +525,21 @@ export function hermesDbMessagesToRecords(file: string, sessionId: string): stri
             role: "user",
             content: [{
               type: "tool_result",
-              tool_use_id: typeof row.tool_call_id === "string" && row.tool_call_id ? row.tool_call_id : `${row.id - 1}`,
+              tool_use_id: typeof row.tool_call_id === "string" && row.tool_call_id ? row.tool_call_id : undefined,
               content: boundedText(rawContent),
               is_error: looksLikeToolError(rawContent),
+              __statusSource: "inferred",
             }],
           },
         }));
       }
-      // role === "system" rows are Hermes bookkeeping, not conversation turns.
+      if (replay && !["user", "assistant", "tool"].includes(row.role)) records.push(JSON.stringify({ type: "system", ...base, content: boundedText(row.content) }));
+      // Ordinary transcript reads continue to omit system bookkeeping.
     }
-    if (rows.length > HERMES_DB_MESSAGE_CAP) {
+    if (!replay && overflow) {
       records.push(JSON.stringify({
         type: "system",
-        timestamp: isoFromEpochSeconds(rows[HERMES_DB_MESSAGE_CAP].timestamp) ?? undefined,
+        timestamp: isoFromEpochSeconds(overflow.timestamp) ?? undefined,
         content: `Hermes transcript truncated at ${HERMES_DB_MESSAGE_CAP} messages`,
       }));
     }
@@ -508,4 +549,26 @@ export function hermesDbMessagesToRecords(file: string, sessionId: string): stri
   } finally {
     db.close();
   }
+}
+
+// A full-text inspection can recover a clipped field from an already selected
+// ledger row. Keep this outside the ordinary preview and replay paths.
+export function visitHermesText(file:string,session:string,obj:any,block:any,consume:(record:unknown,part:unknown)=>void){
+  const owner=block??obj?.message;
+  const key=block?.type==="thinking"?"thinking":block?.type==="text"?"text":"content";
+  const preview=owner?.[key];
+  if(typeof preview!=="string"||preview.length!==HERMES_DB_CONTENT_CAP+1||!preview.endsWith("…")||!Number.isSafeInteger(obj?.__replayRowId))
+    return consume(obj,block);
+  const db=readDb(file);
+  if(!db)return consume(obj,block);
+  let value=preview;
+  try{
+    const cols=messagesColumns(db);
+    const field=key!=="thinking"?"content":cols.has("reasoning")&&cols.has("reasoning_content")?"coalesce(reasoning,reasoning_content)":cols.has("reasoning")?"reasoning":"reasoning_content";
+    const cap=2*1024*1024;
+    const raw=db.prepare("SELECT substr("+field+",1,?) FROM messages WHERE session_id=? AND id=?").pluck().get(cap+1,session,obj.__replayRowId);
+    if(typeof raw==="string"&&raw.startsWith(preview.slice(0,-1)))value=raw.length>cap?raw.slice(0,cap)+"…":raw;
+  }finally{db.close()}
+  if(block)consume(obj,{...block,[key]:value});
+  else consume({...obj,message:{...owner,[key]:value}},block);
 }

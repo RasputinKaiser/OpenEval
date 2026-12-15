@@ -168,3 +168,30 @@ test("computeSummary pass@k on 3-sample buckets, cross-checked against lib/stats
   const ci = s.passAt1Ci95!;
   assert.ok(ci.lo >= 0 && ci.hi <= 1 && ci.lo <= ci.hi);
 });
+
+test("telemetry limits throughput to paired usage and duration and never invents a free pass", () => {
+  const base = runnerResult();
+  const a = rc("timed", "passed", { runner:base });
+  const unpriced = computeTelemetry([a]);
+  assert.equal(unpriced.cheapestPassUsd, null);
+  assert.equal(unpriced.failsSafelyRate, null);
+  const b = rc("empty", "passed", { runner: runnerResult({ durationMs:100000, usage:{
+    ...base.usage, inputTokens:0, outputTokens:0, costSource:"missing", costUsd:0,
+  } }) });
+  const c = rc("untimed","passed",{ runner: runnerResult({durationMs:0,usage:{
+    ...base.usage, outputTokens:2000, costSource:"inferred", costUsd:0.2,
+  }}) });
+  const t = computeTelemetry([a,b,c]);
+  assert.equal(t.avgTokPerSec, 50);
+  assert.equal(t.p50TokPerSec, 50);
+  assert.equal(t.maxTokPerSec,50);
+  assert.equal(t.quality.throughputCases,1);
+  assert.equal(t.quality.pricedPasses,1);
+  assert.equal(t.cheapestPassUsd,0.2);
+  assert.equal(t.cheapestPassSource,"inferred");
+  assert.equal(computeTelemetry([b,c]).avgTokPerSec,null);
+  c.runner_result!.usage.costUsd = 0;
+  assert.equal(computeTelemetry([c]).cheapestPassUsd,0);
+  c.runner_result!.usage.costUsd = -1;
+  assert.equal(computeSummary([c]).missingCostCases,1);
+});

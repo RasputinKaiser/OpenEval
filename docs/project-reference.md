@@ -4,17 +4,24 @@
 
 ## Highlights
 
-- **Descriptor-first harnesses:** bundled `ncode`, Claude Code, and Codex harnesses plus user harnesses under `harnesses/` are all validated JSON descriptors.
+- **Descriptor-first harnesses:** bundled Claude Code, Codex and legacy NCode harnesses plus user harnesses under `harnesses/` are all validated JSON descriptors.
 - **Cached collection:** fingerprint validation and shared parsing reduce repeated work; live polling avoids resending unchanged transcript payloads. Performance depends on the source files and machine.
 - **Weighted graders:** combine shell checks, file assertions, transcript regexes, JSON path checks, trace-shape checks, git diff checks, and optional LLM rubric judges.
 - **Run dashboard:** browse recent runs, pass rates, token and cost summaries, case outcomes, and per-case trace detail.
 - **Live trace view:** inspect recent local CLI sessions with measured/inferred/missing/malformed provenance for usage, cost, model, duration, tool calls, and trace structure; discovered/scanned/parsed counts keep the latest-session slice explicit.
-- **Collection:** every harness's sessions on the machine — full-history totals, parseable versus detect-only inventory, session-evidence fidelity, weekly usage rollups, top projects, OpenRouter-based cost estimates (always tilde-marked), and a permanent archive so sessions survive harness log pruning.
-- **Full-text search:** an FTS5 index over every transcript's conversational text; one search box across Claude Code, Codex, ncode, and any other parseable source, with a read-only transcript viewer for every hit.
+- **Collection** tracks supported sources and retained summaries. Keep original transcripts to preserve the full conversation.
+- **Search** combines indexed excerpts, optional deeper indexes and turn references. Check index coverage for each source.
 - **Timeline & Impact:** adoption markers (skills, MCP servers, subagents, models), before/after impact deltas with explicit outcome denominators and confound flags, automatic change-point detection, and opt-in LLM-judge outcome refinement (OpenRouter or a local CLI; verdicts persist and upgrade the heuristic scores).
 - **Accuracy audits:** review whether cases have deterministic proof, known-bad rejection, oracle coverage, and rubric backstops.
 - **Local-first storage:** run history, workdirs, transcripts, SQLite WAL files, and personal stats live under `data/`, which is ignored by Git.
 - **Fixture-based repeatability:** each case can copy a tiny repository from `fixtures/`, initialize git, run the harness, and grade the changed workdir.
+
+## Working with history
+
+- [Collection and project history](collection-investigations.md) covers saved snapshots, local indexing, rediscovery and the JSON history interface.
+- [Session telemetry](session-telemetry.md) explains chart populations, usage estimates and tool timing.
+- [Replay](session-replay.md) documents supported formats and direct navigation. [Transcript archive](transcript-archive.md) explains how to preserve source files.
+- [Compare runs](run-comparison.md) covers regression analysis and rerun planning.
 
 ## Dashboard Tour
 
@@ -361,7 +368,7 @@ npm run verify:release
 npm run open
 ```
 
-`npm run open` binds to `127.0.0.1`; on the current default branch it installs missing/changed dependencies and prepares a production build automatically, then reuses it on later starts. The v0.2.0 tag requires `npm run setup` first.
+`npm run open` binds to `127.0.0.1`. Starting with v0.3.0 it installs missing or changed dependencies and prepares a production build automatically, then reuses it on later starts. The v0.2.0 tag requires `npm run setup` first.
 
 ## Troubleshooting
 

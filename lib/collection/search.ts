@@ -1,3 +1,5 @@
+import {threadInfo} from "../live/hemlock";
+import { storageCapacity } from "../storage-capacity";
 import fs from "node:fs";
 import crypto from "node:crypto";
 import { listSourceFiles, parseSessionTranscript } from "../live";
@@ -167,7 +169,8 @@ function pendingFiles(): { pending: PendingFile[]; total: number } {
   const pending: PendingFile[] = [];
   let total = 0;
   for (const def of (sourcesHook ?? allCollectionSources)()) {
-    if (!def.parseable) continue;
+    // A SQLite ledger contains many sessions and cannot be indexed as JSONL.
+    if (!def.parseable || def.format.endsWith("-sqlite")) continue;
     for (const f of listSourceFiles(defToSpec(def))) {
       total++;
       let st: fs.Stats;
@@ -186,7 +189,7 @@ function pendingFiles(): { pending: PendingFile[]; total: number } {
       if (sameStat && fingerprint !== null && meta.sourceId === def.id && meta.contentFingerprint === fingerprint) continue;
       pending.push({
         file: f.file,
-        project: f.project,
+        project: def.id==="hemlock"?threadInfo(f.file)?.project||"":f.project,
         mtime: f.mtime,
         sourceId: def.id,
         ...(fingerprint ? { contentFingerprint: fingerprint } : {}),
@@ -206,6 +209,8 @@ export interface IndexProgress {
    * remaining > 0) needs no special handling.
    */
   budgetExhausted: boolean;
+  failed: number;
+  lowSpace?: boolean;
 }
 
 /**
@@ -218,12 +223,16 @@ export interface IndexProgress {
  */
 export function indexPendingFiles(max = 25, opts: { budgetMs?: number } = {}): IndexProgress {
   const deadline = opts.budgetMs != null ? Date.now() + opts.budgetMs : null;
-  const { pending, total } = pendingFiles();
+  return indexBatch(pendingFiles(), max, deadline);
+}
+
+function indexBatch({pending,total}: ReturnType<typeof pendingFiles>, max: number, deadline: number | null) {
   // Newest first — recent sessions become searchable soonest.
   pending.sort((a, b) => b.mtime - a.mtime);
   const batch = pending.slice(0, Math.max(1, Math.min(max, 200)));
   let indexed = 0;
   let attempted = 0;
+  let failed = 0;
   let budgetExhausted = false;
   for (const p of batch) {
     // Deadline check AFTER the first file: a pass must always make forward
@@ -236,13 +245,17 @@ export function indexPendingFiles(max = 25, opts: { budgetMs?: number } = {}): I
     }
     attempted++;
     let st: fs.Stats;
-    try { st = fs.statSync(p.file); } catch { continue; }
-    const fingerprint = p.contentFingerprint ?? contentFingerprint(p.file, st.size) ?? undefined;
+    try { st = fs.statSync(p.file); } catch { failed++; continue; }
+    const fingerprint = contentFingerprint(p.file, st.size);
+    if (!fingerprint) { failed++; continue; }
     let text = extractSearchText(p.file);
     // Judge stubs are instrumentation, not user work — index them empty so
     // they can never match a search but don't stay "pending" forever.
     if (text.userText.startsWith(JUDGE_PROMPT_MARKER)) text = { userText: "", assistantText: "", title: "" };
-    ftsUpsert(
+    let after: fs.Stats;
+    try { after = fs.statSync(p.file); } catch { failed++; continue; }
+    if (after.ctimeMs !== st.ctimeMs || after.ino !== st.ino || after.size !== st.size) { failed++; continue; }
+    const stored = ftsUpsert(
       {
         file: p.file,
         sourceId: p.sourceId,
@@ -256,9 +269,10 @@ export function indexPendingFiles(max = 25, opts: { budgetMs?: number } = {}): I
       st.size,
       fingerprint,
     );
-    indexed++;
+    if (stored) indexed++;
+    else failed++;
   }
-  return { indexed, remaining: pending.length - attempted, total, budgetExhausted };
+  return { indexed, remaining: pending.length - indexed, total, budgetExhausted, failed };
 }
 
 export interface SearchResponse {
@@ -266,13 +280,44 @@ export interface SearchResponse {
   index: { indexedFiles: number; totalFiles: number };
 }
 
-export function searchSessions(q: string, limit = 50): SearchResponse {
-  const { pending, total } = pendingFiles();
+/** Interactive search must not walk or fingerprint the transcript corpus.
+ * A coverage check is a separate, explicit operation. */
+export function searchIndexedSessions(q: string, limit = 50, excludeLegacy = false) {
   // The HTTP route rejects oversized input; keep direct callers bounded too so
   // a future caller cannot hand SQLite an arbitrarily large MATCH expression.
   const boundedQuery = q.slice(0, SEARCH_QUERY_MAX_CHARS);
+  return ftsSearch(boundedQuery, Number.isFinite(limit) ? Math.max(1, Math.min(Math.trunc(limit), SEARCH_RESULT_MAX)) : 50, excludeLegacy);
+}
+
+export function searchSessions(q: string, limit = 50): SearchResponse {
+  const { pending, total } = pendingFiles();
   return {
-    hits: ftsSearch(boundedQuery, Number.isFinite(limit) ? Math.max(1, Math.min(Math.trunc(limit), SEARCH_RESULT_MAX)) : 50),
+    hits: searchIndexedSessions(q, limit),
     index: { indexedFiles: total - pending.length, totalFiles: total },
   };
+}
+
+// One inventory per job. Yield between slices and never hold a transaction
+// across files. A single large transcript can exceed the soft slice budget.
+export async function backgroundIndex(stop: Int32Array, progress: (p:IndexProgress)=>void) {
+  const inventory = pendingFiles();
+  const { pending, total } = inventory;
+  pending.sort((a,b)=>b.mtime-a.mtime);
+  const state: IndexProgress = { total, remaining:pending.length, indexed:0, failed:0, budgetExhausted:false };
+  progress(state);
+  let cursor = 0;
+  while (cursor < pending.length && !Atomics.load(stop,0)) {
+    if (storageCapacity()?.low) { state.lowSpace = true; progress(state); break; }
+    const deadline = Date.now()+350;
+    const slice = pending.slice(cursor,cursor+12);
+    const result = indexBatch({pending:slice,total},slice.length,deadline);
+    cursor += result.indexed + result.failed;
+    state.indexed += result.indexed;
+    state.failed += result.failed;
+    state.remaining -= result.indexed;
+    state.budgetExhausted = result.budgetExhausted;
+    progress(state);
+    if (cursor < pending.length) await new Promise(resolve=>setTimeout(resolve,125));
+  }
+  return state;
 }

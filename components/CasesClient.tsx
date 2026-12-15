@@ -37,7 +37,10 @@ function visualKindLabel(kind: string): string {
   } as Record<string, string>)[kind] ?? kind;
 }
 
-export default function CasesClient({ cases, activeCategory }: { cases: CaseDefinition[]; activeCategory?: string }) {
+import type { CaseHistory } from "@/lib/run-history";
+export default function CasesClient({ cases, activeCategory, history }: { cases: CaseDefinition[]; activeCategory?: string; history: [string,CaseHistory][] }) {
+  const records = useMemo(() => new Map(history), [history]);
+  const [coverage, setCoverage] = useState("");
   const [query, setQuery] = useState("");
   useEffect(() => { const restore = () => setQuery(new URLSearchParams(window.location.search).get("q") ?? ""); restore(); window.addEventListener("popstate", restore); return () => window.removeEventListener("popstate", restore); }, []);
   const changeQuery = (value: string) => { setQuery(value); const url = new URL(window.location.href); if (value) url.searchParams.set("q", value); else url.searchParams.delete("q"); window.history.replaceState(null, "", url); };
@@ -46,7 +49,15 @@ export default function CasesClient({ cases, activeCategory }: { cases: CaseDefi
   useFocusOnSlash(searchRef);
 
   const grouped = useMemo(() => {
-    const filtered = activeCategory ? cases.filter((c) => c.category === activeCategory) : cases;
+    const filtered = cases.filter((c) => {
+      if (activeCategory && c.category !== activeCategory) return false;
+      const r = records.get(c.id);
+      if (coverage === "ungraded") return !r || !(r.passed || r.failed);
+      if (coverage === "repeated") return r && r.failed >= 2;
+      if (coverage === "mixed") return r && r.failed && r.passed;
+      if (coverage === "errors") return r && r.errors;
+      return true;
+    });
     if (!debouncedQuery.trim()) {
       return filtered.reduce<Record<string, CaseDefinition[]>>((a, c) => { (a[c.category] ||= []).push(c); return a; }, {});
     }
@@ -58,7 +69,7 @@ export default function CasesClient({ cases, activeCategory }: { cases: CaseDefi
       (c.tags?.some((t) => t.toLowerCase().includes(q)) ?? false)
     );
     return matching.reduce<Record<string, CaseDefinition[]>>((a, c) => { (a[c.category] ||= []).push(c); return a; }, {});
-  }, [cases, debouncedQuery, activeCategory]);
+  }, [cases, debouncedQuery, activeCategory, records, coverage]);
 
   const total = Object.values(grouped).reduce((sum, list) => sum + list.length, 0);
 
@@ -74,6 +85,10 @@ export default function CasesClient({ cases, activeCategory }: { cases: CaseDefi
           </Link>;
         })}
       </nav>
+        <select aria-label="Case history" value={coverage} onChange={(e) => setCoverage(e.target.value)} className="min-h-11 rounded-md border border-bd bg-bg px-2 text-sm">
+          <option value="">All current definitions</option><option value="ungraded">Ungraded</option><option value="repeated">Failed twice or more</option>
+          <option value="mixed">Both passes and failures</option><option value="errors">Execution errors</option>
+        </select>
       <div className="mb-6 flex flex-wrap items-center gap-3">
         <div className="relative flex-1 min-w-0 basis-[200px]">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-3.5 text-fg-dim" />

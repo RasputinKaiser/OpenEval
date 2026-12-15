@@ -149,3 +149,27 @@ test("corrupt cache DB file is renamed aside and rebuilt, not sticky-dead", () =
     fs.rmSync(scratch, { recursive: true, force: true });
   }
 });
+
+test("archived summaries invalidate on a same-size database edit and disappear on deletion", () => {
+  const file = "/archive/reused.jsonl";
+  conn.prepare("INSERT INTO session_cache(file,mtime_ms,size,parser_version,session_json) VALUES (?,1,2,?,?)").run(file,PARSER_VERSION,PLAUSIBLE);
+  const read = () => getCachedSessionRows([file])[0]?.session;
+  const original = read();
+  assert.equal(original.sessionId,"ok");
+  assert.equal(read(),original);
+  conn.prepare("UPDATE session_cache SET session_json=? WHERE file=?").run(PLAUSIBLE.replace('"ok"','"no"'),file);
+  assert.equal(read().sessionId,"no");
+  conn.prepare("DELETE FROM session_cache WHERE file=?").run(file);
+  assert.equal(read(),undefined);
+});
+
+test("disposable archive reads preserve caller order without retaining parsed rows", () => {
+  const files = ["/startup/b", "/startup/a"];
+  const insert=conn.prepare("INSERT INTO session_cache(file,mtime_ms,size,parser_version,session_json) VALUES (?,1,2,?,?)");
+  for (const file of files) insert.run(file,PARSER_VERSION,PLAUSIBLE);
+  const first=getCachedSessionRows(files,false);
+  assert.deepEqual(first.map(r=>r.file),files);
+  const second=conn.transaction(()=>getCachedSessionRows(files,false))();
+  assert.deepEqual(first,second);
+  assert.notEqual(first[0].session,second[0].session);
+});

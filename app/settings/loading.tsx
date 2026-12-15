@@ -1,6 +1,4 @@
-function Bar({ className }: { className: string }) {
-  return <div aria-hidden="true" className={`shimmer rounded ${className}`} />;
-}
+import { Bar } from "@/components/shimmer";
 
 export default function Loading() {
   return (

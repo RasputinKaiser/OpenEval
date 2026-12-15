@@ -11,12 +11,16 @@ const FOCUSABLE =
  * previously focused element when the trap deactivates. Shared by the modal
  * primitives (CommandPalette, ShortcutsOverlay, MobileNav).
  */
-export function useFocusTrap(ref: React.RefObject<HTMLElement | null>, active: boolean) {
+export function useFocusTrap(
+  ref: React.RefObject<HTMLElement | null>,
+  active: boolean,
+  openerRef?: React.RefObject<HTMLElement | null>,
+) {
   useEffect(() => {
     if (!active) return;
     const container = ref.current;
     if (!container) return;
-    const previous = document.activeElement as HTMLElement | null;
+    const previous = openerRef?.current ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
 
     const initial =
       container.querySelector<HTMLElement>("[data-autofocus]") ??
@@ -50,7 +54,7 @@ export function useFocusTrap(ref: React.RefObject<HTMLElement | null>, active: b
     document.addEventListener("keydown", onKeyDown, true);
     return () => {
       document.removeEventListener("keydown", onKeyDown, true);
-      previous?.focus?.();
+      if (previous?.isConnected) previous.focus();
     };
-  }, [ref, active]);
+  }, [ref, active, openerRef]);
 }

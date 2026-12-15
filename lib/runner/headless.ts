@@ -42,9 +42,12 @@ export function normalizeParsedResult(
     if (!model || isPlaceholderModel(model)) return null;
     return model;
   };
-  const model = normalizeModel(result.model) ?? normalizeModel(fallbackModel);
+  const parsedModel = normalizeModel(result.model);
+  const model = parsedModel ?? normalizeModel(fallbackModel);
+  const modelSource: RunnerResult["modelSource"] = !model ? "missing"
+    : !parsedModel || result.modelSource === "requested" ? "requested" : "reported";
   if (result.usage.costSource === "measured" || result.usage.costSource === "inferred") {
-    return { ...result, model };
+    return { ...result, model, modelSource };
   }
   // A bare numeric value has no trustworthy provenance. Discard it before
   // reconstructing an API-equivalent estimate from token classes; never
@@ -56,8 +59,8 @@ export function normalizeParsedResult(
     cacheRead: usage.cacheReadTokens,
     cacheCreate: usage.cacheCreateTokens,
   });
-  if (estimate == null) return { ...result, model, usage };
-  return { ...result, model, usage: { ...usage, costUsd: estimate, costSource: "inferred" } };
+  if (estimate == null) return { ...result, model, modelSource, usage };
+  return { ...result, model, modelSource, usage: { ...usage, costUsd: estimate, costSource: "inferred" } };
 }
 
 function failure(

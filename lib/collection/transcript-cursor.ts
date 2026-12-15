@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { PARSER_VERSION } from "../live-cache";
+import { TRANSCRIPT_PARSER_VERSION } from "../live-cache";
 import type { CollectionSourceSpec, TranscriptCursorState } from "../live";
 
 import { loadCursorKey } from './cursor-key';
@@ -19,6 +19,7 @@ export interface TranscriptCursorPayload {
   parserVersion: number;
   descriptorHash: string;
   revision: { size: number; mtimeMs: number; fingerprint: string };
+  proof?:import("./record-window").Prefix;
   byteOffset: number;
   state: TranscriptCursorState;
 }
@@ -53,11 +54,13 @@ export function decodeTranscriptCursor(raw: string): TranscriptCursorPayload | n
     decipher.setAAD(CURSOR_AAD); decipher.setAuthTag(tag);
     const parsed = JSON.parse(Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8')) as Partial<TranscriptCursorPayload>;
     if (parsed.v !== 1 || typeof parsed.sourceId !== "string" || typeof parsed.sessionId !== "string" || typeof parsed.file !== "string" || typeof parsed.project !== "string" || typeof parsed.format !== "string") return null;
-    if (parsed.parserVersion !== PARSER_VERSION || typeof parsed.descriptorHash !== "string") return null;
+    if (parsed.parserVersion !== TRANSCRIPT_PARSER_VERSION || typeof parsed.descriptorHash !== "string") return null;
     if (!parsed.revision || !Number.isFinite(parsed.revision.size) || parsed.revision.size < 0 || !Number.isFinite(parsed.revision.mtimeMs) || parsed.revision.mtimeMs < 0 || typeof parsed.revision.fingerprint !== "string" || !/^[0-9a-f]{64}$/.test(parsed.revision.fingerprint)) return null;
     if (!Number.isInteger(parsed.byteOffset) || (parsed.byteOffset ?? -1) < 0 || !parsed.state || !Array.isArray(parsed.state.calls) || parsed.state.calls.length > 512 || !Number.isInteger(parsed.state.recordIndex) || (parsed.state.recordIndex ?? -1) < 0 || !Number.isInteger(parsed.state.semanticTurns) || (parsed.state.semanticTurns ?? -1) < 0) return null;
+    if (parsed.state.contextSessionId !== undefined && typeof parsed.state.contextSessionId !== "string") return null;
+    if (parsed.state.expandedOffset !== undefined && (!Number.isInteger(parsed.state.expandedOffset) || parsed.state.expandedOffset < 0 || parsed.state.expandedOffset > 1000000)) return null;
     if (parsed.state.calls.some((entry) => !Array.isArray(entry) || entry.length !== 2 || typeof entry[0] !== "string" || !entry[0] || typeof entry[1] !== "object" || entry[1] === null || typeof entry[1].name !== "string" || (entry[1].at !== undefined && !Number.isFinite(entry[1].at)))) return null;
-    if (parsed.state.skipCandidates !== undefined && (!Number.isInteger(parsed.state.skipCandidates) || parsed.state.skipCandidates < 0)) return null;
+
     return parsed as TranscriptCursorPayload;
   } catch {
     return null;

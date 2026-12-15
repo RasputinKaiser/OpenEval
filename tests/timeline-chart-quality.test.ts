@@ -86,10 +86,12 @@ test("timeline evidence keeps source denominator separate from downsampled chart
     coverage: 100 / 120,
     pool: "signal",
     provenance: "heuristic",
+    excludedMixedJudgeCount: 0,
   });
   assert.equal(report.outcomeSeries.length, 80, "the chart is downsampled without changing its source denominator");
   assert.equal(report.signalSessions, 100);
   assert.equal(report.noSignalSessions, 20);
+  assert.deepEqual(report.outcomeScatterEvidence, { n: 0, denominator: 120, coverage: 0, plotted: 0, sampling: "all" });
 });
 
 test("timeline evidence marks an empty signal pool as unavailable", () => {
@@ -101,34 +103,38 @@ test("timeline evidence marks an empty signal pool as unavailable", () => {
     coverage: 0,
     pool: "signal",
     provenance: "unavailable",
+    excludedMixedJudgeCount: 0,
   });
   assert.deepEqual(report.outcomeSeries, []);
 });
 
-test("timeline scatter samples chronologically with endpoints and keeps exact costs plus population evidence", () => {
-  const tinyCost = 0.000000000123;
-  const hugeCost = 123456789012345.67;
-  const sessions = Array.from({ length: 500 }, (_, index) => ({
-    ...session(index + 1, { userPositive: 1 }),
-    sessionId: "shared-session-id",
-    sourceId: index % 2 === 0 ? "source-a" : "source-b",
-    costUsd: index === 0 ? tinyCost : index === 499 ? hugeCost : index + 1,
-    metricSources: { model: "measured" as const, tokens: "measured" as const, cost: "measured" as const, duration: "measured" as const, turns: "measured" as const },
-  }));
+test("timeline chart sampling keeps both endpoints and exposes UTC monthly coverage", () => {
+  const start = Date.UTC(2024, 0, 31, 20, 0, 0);
+  const sessions = Array.from({ length: 401 }, (_, index) => {
+    const item = session(start + index * 60_000, { userPositive: 1 });
+    item.costUsd = index + 1;
+    item.metricSources.cost = "measured";
+    return item;
+  });
   const report = buildTimeline(sessions);
-  assert.equal(report.outcomeScatter.length, 400);
-  assert.deepEqual(report.outcomeScatter.slice(0, 1).map((point) => [point.sessionId, point.sourceId, point.c]), [["shared-session-id", "source-a", tinyCost]]);
-  assert.deepEqual(report.outcomeScatter.slice(-1).map((point) => [point.sessionId, point.sourceId, point.c]), [["shared-session-id", "source-b", hugeCost]]);
-  assert.equal(report.outcomeScatter[0].p, "heuristic");
-  assert.equal(report.outcomeScatter[0].costSource, "measured");
-  assert.equal(report.outcomeScatterEvidence.eligible, 500);
-  assert.equal(report.outcomeScatterEvidence.plotted, 400);
-  assert.equal(report.outcomeScatterEvidence.omittedZero, 0);
-  assert.equal(report.outcomeScatterEvidence.omittedMissing, 0);
-  assert.equal(report.outcomeScatterEvidence.cheaper?.n, 250);
-  assert.equal(report.outcomeScatterEvidence.dearer?.n, 250);
-  assert.equal(report.outcomeScatterEvidence.cheaper?.medianCostUsd, 125.5);
-  assert.equal(report.outcomeScatterEvidence.dearer?.medianCostUsd, 375.5);
+
+  assert.equal(report.outcomeSeries.length, 80);
+  assert.equal(report.outcomeSeries[0]?.at, start);
+  assert.equal(report.outcomeSeries.at(-1)?.at, start + 400 * 60_000);
+  assert.deepEqual(report.outcomeScatterEvidence, {
+    n: 401,
+    denominator: 401,
+    coverage: 1,
+    plotted: 400,
+    sampling: "even-chronological",
+  });
+  assert.equal(report.outcomeScatter[0]?.c, 1);
+  assert.equal(report.outcomeScatter.at(-1)?.c, 401);
+  assert.deepEqual(report.outcomeScatter, buildTimeline(sessions).outcomeScatter, "the chronological spread is deterministic");
+  assert.deepEqual(report.coverageByMonth, [
+    { at: Date.UTC(2024, 0, 1), total: 240, judged: 0, heuristic: 240, unavailable: 0 },
+    { at: Date.UTC(2024, 1, 1), total: 161, judged: 0, heuristic: 161, unavailable: 0 },
+  ]);
 });
 
 test("chart surfaces expose evidence basis and truthful no-data states", () => {

@@ -8,10 +8,12 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import { randomUUID } from "node:crypto";
+import { parseOpenRouterRateEntry } from "../lib/openrouter-rate-data.mjs";
 
 const CATALOG_URL = "https://openrouter.ai/api/v1/models";
 const dataRoot = process.env.OPENEVAL_DATA_ROOT
-  ? path.resolve(process.env.OPENEVAL_DATA_ROOT)
+  ? path.resolve(process.env.OPENEVAL_DATA_ROOT,"data")
   : path.join(process.cwd(), "data");
 const file = path.join(dataRoot, "openrouter-pricing.json");
 
@@ -22,31 +24,17 @@ try {
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const payload = await response.json();
   const rows = Array.isArray(payload?.data) ? payload.data : [];
-  const models = [];
-  for (const row of rows) {
-    const id = typeof row?.id === "string" ? row.id.toLowerCase() : null;
-    const p = row?.pricing ?? {};
-    const prompt = Number(p.prompt);
-    const completion = Number(p.completion);
-    // Reject the -1 dynamic-pricing sentinel OpenRouter uses for router
-    // models; pricing with it produced a -$1.2M estimate.
-    if (!id || !Number.isFinite(prompt) || !Number.isFinite(completion) || prompt < 0 || completion < 0) continue;
-    const cacheRead = Number(p.input_cache_read);
-    const cacheWrite = Number(p.input_cache_write);
-    models.push({
-      id,
-      pricing: {
-        prompt,
-        completion,
-        ...(Number.isFinite(cacheRead) ? { input_cache_read: cacheRead } : {}),
-        ...(Number.isFinite(cacheWrite) ? { input_cache_write: cacheWrite } : {}),
-      },
-    });
-  }
+  const models = rows.flatMap((row) => parseOpenRouterRateEntry(row) ?? []);
   if (models.length === 0) throw new Error("no parsable models in catalog response");
   const fetchedAt = new Date().toISOString();
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify({ fetchedAt, source: "OpenRouter /api/v1/models", models }), "utf8");
+  const temporaryFile = `${file}.${randomUUID()}.tmp`;
+  try {
+    fs.writeFileSync(temporaryFile, JSON.stringify({ fetchedAt, source: "OpenRouter /api/v1/models", models }), "utf8");
+    fs.renameSync(temporaryFile, file);
+  } finally {
+    fs.rmSync(temporaryFile, { force: true });
+  }
   console.log(`openrouter-pricing: wrote ${models.length} models to ${file}`);
 } catch (error) {
   console.error(`openrouter-pricing refresh failed: ${error instanceof Error ? error.message : String(error)}`);

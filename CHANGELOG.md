@@ -2,6 +2,22 @@
 
 All notable public changes to OpenEval are recorded here.
 
+## [0.3.0](docs/releases/v0.3.0.md) — 2026-12-15
+
+- Reuse saved Collection, Museum and telemetry views and update eligible files incrementally.
+- Search older conversations, jump to individual blocks, inspect recorded notes and replay events.
+- Connect prompts with projects, candidate files and commits. Save references and query history from scripts.
+- Compare regressions and plan reruns. Keep historical reviews separate from current score comparisons.
+- Install and launch the tagged release with `npm run open`. [Watch the new film](https://rasputinkaiser.github.io/OpenEval/#film).
+
+## [0.2.0](docs/releases/v0.2.0.md)
+
+Interactive evidence charts, case playground, experiments, calibration, additional transcript readers and setup tools.
+
+## [0.1.6](docs/release-history.md)
+
+Dashboard visualizations, model attribution and review provenance.
+
 ## [0.1.5] - 2026-08-07
 
 Release hardening, bounded evidence delivery, durable judge jobs, and calmer onboarding.

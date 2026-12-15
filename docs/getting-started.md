@@ -13,9 +13,8 @@ cd OpenEval
 npm run open
 ```
 
-This uses the current default branch, which includes automatic first-run setup.
-For the tagged v0.2.0 release, add `--branch v0.2.0` to the clone command and run
-`npm run setup` before `npm run open`; that release has the older launcher.
+The clone command above installs the latest default branch. For this release,
+add `--branch v0.3.0` to the clone command. Both support automatic setup.
 Without Git, download and extract the default branch's source archive, open a
 terminal in that folder, and run `npm run open`.
 
@@ -67,15 +66,14 @@ Open **Settings → OpenEval updates → Check for updates** to compare your ins
 version with the latest stable GitHub release. This contacts GitHub only on demand;
 it does not upload your transcripts. Open the release notes from that panel.
 
-To install, stop OpenEval and any running evaluations. Save local source changes,
+To update, stop OpenEval and any running evaluations. Back up your data root and save local source changes,
 then run these commands in your existing checkout (replace the tag for a future release):
 
 ```bash
 git status --short
 git fetch origin --tags
 # Continue with a clean checkout:
-git switch --detach v0.2.0
-npm run setup
+git switch --detach v0.3.0
 npm run open
 ```
 
@@ -107,8 +105,6 @@ The update panel does not install or restart the running server.
 | No local sessions | Use a supported agent once, then re-scan Collection. Check source locations and coverage before expecting metrics. |
 | Agent cannot run | Check Harnesses and authenticate through the agent's own CLI. Transcript inspection does not require a working runner. |
 
-The automated Linux startup smoke check exercises a clean dependency install,
-production build, HTTP response, repeated launch, and occupied-port handling.
-macOS installation was verified for v0.2.0; the new automatic preparation flow
-has not been revalidated on macOS. Windows native dependencies and shell-based
-graders remain unverified; WSL is an alternative for those workflows.
+CI runs startup script tests on Linux, macOS and Windows. The full production
+build runs on Linux. Some graders require a Unix shell. Windows users can use
+WSL for those workflows.

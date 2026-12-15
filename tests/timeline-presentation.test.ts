@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { fmtDate, fmtDateTime, fmtStableDateTime, fmtTime } from "../lib/format";
 
 const ROOT = path.join(__dirname, "..");
 const read = (relativePath: string) => fs.readFileSync(path.join(ROOT, relativePath), "utf8");
@@ -66,7 +67,9 @@ test("Timeline judge controls keep source and model choices readable in the popo
   assert.match(css, /@media \(max-width: 767px\)[\s\S]*\.timeline-judge-popover[\s\S]*width: min\(20rem, calc\(100vw - 1rem\)\)/);
   assert.match(picker, /sm:grid-cols-\[minmax\(0,1\.15fr\)_minmax\(0,0\.85fr\)\]/);
   assert.match(picker, /min-w-0 w-full rounded-md border border-bd bg-bg px-3 text-sm/);
-  assert.match(picker, /spellCheck=\{false\}/);
+  assert.match(picker, /ModelPicker[\s\S]*harness=\{sourceValue\}/);
+  const modelPicker = read("components/ModelPicker.tsx");
+  assert.match(modelPicker, /aria-label="Custom model id"[\s\S]*spellCheck=\{false\}/);
   assert.match(picker, /w-full max-w-sm text-\[11px\]/);
 });
 
@@ -111,7 +114,11 @@ test("timeline formatting and chart guards survive malformed data (harden contra
   const format = read("lib/format.ts");
   assert.match(format, /export function fmtInt/);
   assert.match(format, /Number\.isFinite\(x\) \? \(x >= 0 \? "\+" : ""\) \+ x\.toFixed\(digits\) : "—"/);
-  assert.match(format, /typeof ms === "number" && Number\.isFinite\(ms\) \? new Date\(ms\)\.toISOString/);
+  for (const invalid of [null, undefined, NaN, Infinity, -Infinity, 8.64e15 + 1, -8.64e15 - 1]) {
+    for (const formatter of [fmtStableDateTime, fmtDateTime, fmtDate, fmtTime]) assert.equal(formatter(invalid), "—");
+  }
+  assert.equal(fmtStableDateTime(0), "1970-01-01T00:00:00.000Z");
+  assert.equal(fmtStableDateTime(8.64e15), "+275760-09-13T00:00:00.000Z");
   const timeline = read("components/TimelineClient.tsx");
   // popovers close on Escape (keyboard resilience)
   assert.match(timeline, /onKeyDown=\{\(e\) => \{ if \(e\.key === "Escape"\) e\.currentTarget\.open = false; \}\}/);

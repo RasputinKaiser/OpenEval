@@ -16,7 +16,7 @@ interface EvidenceReceipt {
   selection?: { source: string; model: string; reasoningEffort?: string | null }; createdAt: number;
   promptVersion: number; evidenceVersion: string; evidenceMatches: boolean; promptMatches: boolean;
 }
-export function SessionEvidenceExplorer({ selection }: { selection: ChartSelection }) {
+export function SessionEvidenceExplorer({ selection,legacy=false,snapshot }: { selection: ChartSelection;legacy?:boolean;snapshot?:number }) {
   const [sessions, setSessions] = useState<EvidenceSessionListItem[]>([]), [matched, setMatched] = useState(0), [chosen, setChosen] = useState("");
   const [metadataQuery, setMetadataQuery] = useState(""), [generation, setGeneration] = useState<number>(), [nextOffset, setNextOffset] = useState<number | null>(null), [listLoading, setListLoading] = useState(false), [listRestart, setListRestart] = useState(0), [stalePagination, setStalePagination] = useState(false);
   const [packet, setPacket] = useState<EvidencePacket | null>(null), [loading, setLoading] = useState(false), [listError, setListError] = useState(""), [packetError, setPacketError] = useState("");
@@ -24,7 +24,10 @@ export function SessionEvidenceExplorer({ selection }: { selection: ChartSelecti
   const [receipts, setReceipts] = useState<EvidenceReceipt[]>([]);
   const [sequenceIds, setSequenceIds] = useState<string[] | null>(null);
   const [episode, setEpisode] = useState(""), [recordKind, setRecordKind] = useState("all");
-  const query = selectionParams({ ...selection, outcome: undefined }).toString();
+  const paramsForSelection=selectionParams({ ...selection, outcome: undefined });
+  if(legacy)paramsForSelection.set("legacy","1");
+  if(snapshot)paramsForSelection.set("generation",String(snapshot));
+  const query=paramsForSelection.toString();
   useEffect(() => {
     const sync = () => {
       const navigation = parseEvidenceNavigation(new URLSearchParams(window.location.search));

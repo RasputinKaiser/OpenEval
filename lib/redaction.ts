@@ -101,9 +101,14 @@ export function redactDisplay(value: unknown, opts: { usernames?: Iterable<strin
   return text;
 }
 
+export function isHomeRoot(value: string): boolean {
+  return /^(?:~|\/(?:Users|home)\/[^/]+|[a-z]:[\\/]Users[\\/][^\\/]+)[\\/]*$/i.test(value);
+}
+
 export function compactDisplayPath(value: unknown, redact: boolean): string {
   const raw = String(value ?? "");
   if (!redact) return raw;
+  if (isHomeRoot(raw)) return "User";
   const text = redact ? redactSensitiveText(raw) : raw;
   const homeMatch = text.match(/^\/Users\/(?:\[redacted\]|[^/]+)\/(.+)$/) || text.match(/^\/home\/(?:\[redacted\]|[^/]+)\/(.+)$/);
   if (homeMatch) return `~/${homeMatch[1]}`;

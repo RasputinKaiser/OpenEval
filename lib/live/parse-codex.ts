@@ -1,4 +1,6 @@
+import type { ParseCheckpoint } from "./append-checkpoint";
 import path from "node:path";
+import {readFileLineRecords} from "./util";
 import { classifySentiment, isRephraseTracked, looksLikeApologyOrFailure, looksLikeTestsPassed, JUDGE_PROMPT_MARKER } from "../insights/signals";
 import { estimateCostUsd } from "../pricing";
 import type { LiveMetricSources, LiveModelUsage, LiveSession, LiveUsageSegment } from "./types";
@@ -75,6 +77,22 @@ function normalizeCodexConversationText(value: unknown, role: "user" | "assistan
   return text && !text.startsWith("<") ? text : "";
 }
 
+// Only inspect a bounded prefix after a null parse. A later quotation of
+// the grading prompt is not evidence that this is an instrumentation run.
+export function isCodexJudgeRollout(file:string) {
+  try {
+    for(const {line} of readFileLineRecords(file,0,false,undefined,512*1024)) {
+      if(!line.trim())continue;
+      for(const message of conversationMessagesFromCodexRecord(JSON.parse(line))) {
+        if(message.role!=="user") continue;
+        if(message.text.startsWith(JUDGE_PROMPT_MARKER)) return true;
+        if(!isInjectedPreamble(message.text,false)) return false;
+      }
+    }
+  } catch { /* A malformed or disappearing file remains unclassified. */ }
+  return false;
+}
+
 function conversationMessagesFromCodexRecord(obj: any): CodexConversationMessage[] {
   if (!obj || typeof obj !== "object" || obj.isSidechain === true) return [];
   const type = obj.type;
@@ -143,7 +161,7 @@ export function* readCodexConversationMessages(records: Iterable<string>): Gener
   }
 }
 
-export function parseCodexSession(file: string, lines: Iterable<string>, bytes: number, projectDir: string, mtime: number): LiveSession | null {
+export function parseCodexSession(file: string, lines: Iterable<string>, bytes: number, projectDir: string, mtime: number, checkpoint?: ParseCheckpoint): LiveSession | null {
   let sessionId: string | null = null;
   let displayTitle: string | null = null;
   let lastPromptPreview: string | null = null;
@@ -163,7 +181,7 @@ export function parseCodexSession(file: string, lines: Iterable<string>, bytes: 
   let lastUserText: string | null = null;
   // Carries lastUserText's token set between isRephraseTracked calls; must
   // only be touched by that call, in lockstep with lastUserText assignments.
-  const rephraseCache: { tokens: Set<string> | null } = { tokens: null };
+  let rephraseCache: { tokens: Set<string> | null } = { tokens: null };
   let lastAgentText = "";
   let toolCalls = 0;
   let toolErrors = 0;
@@ -190,17 +208,18 @@ export function parseCodexSession(file: string, lines: Iterable<string>, bytes: 
   let isError = false;
   let measuredDurationMs = 0;
   let hasMeasuredDuration = false;
-  const toolCallsByName = new Map<string, number>();
-  const toolErrorsByName = new Map<string, number>();
-  const toolStartByCallIdMs = new Map<string, number>();
-  const toolNameByCallIdMs = new Map<string, string>();
-  const toolModelByCallId = new Map<string, string>();
-  const toolDurationMs = new Map<string, number[]>();
-  const modelUsageByModel = new Map<string, LiveModelUsage>();
-  const seenItemIds = new Set<string>();
-  const touchedFiles = new Set<string>();
-  const usageSegments: LiveUsageSegment[] = [];
-  const metricSources: LiveMetricSources = {
+  let toolCallsByName = new Map<string, number>();
+  let toolErrorsByName = new Map<string, number>();
+  let toolStartByCallIdMs = new Map<string, number>();
+  let toolNameByCallIdMs = new Map<string, string>();
+  let toolModelByCallId = new Map<string, string>();
+  let toolDurationMs = new Map<string, number[]>();
+  let timingTotals = new Map<string, { count: number; maxMs: number }>();
+  let modelUsageByModel = new Map<string, LiveModelUsage>();
+  let seenItemIds = new Set<string>();
+  let touchedFiles = new Set<string>();
+  let usageSegments: LiveUsageSegment[] = [];
+  let metricSources: LiveMetricSources = {
     model: "missing",
     tokens: "missing",
     cost: "missing",
@@ -213,15 +232,17 @@ export function parseCodexSession(file: string, lines: Iterable<string>, bytes: 
     else detailMetadataCapped = true;
   };
   const recordToolDuration = (name: string, durationMs: number): void => {
-    const samples = toolDurationMs.get(name);
-    if (samples) {
-      if (samples.length < 256) samples.push(durationMs);
-      else detailMetadataCapped = true;
-    } else if (toolDurationMs.size < 256) {
-      toolDurationMs.set(name, [durationMs]);
-    } else {
+    if (!toolDurationMs.has(name) && toolDurationMs.size >= 256) {
       detailMetadataCapped = true;
+      return;
     }
+    const totals = timingTotals.get(name) ?? { count: 0, maxMs: 0 };
+    totals.count++;
+    totals.maxMs = Math.max(totals.maxMs, durationMs);
+    timingTotals.set(name, totals);
+    const samples = toolDurationMs.get(name) ?? [];
+    if (samples.length < 256) samples.push(durationMs);
+    toolDurationMs.set(name, samples);
   };
   const recordLineage = (payload: any): void => {
     const sourceValue = payload?.source;
@@ -335,9 +356,11 @@ export function parseCodexSession(file: string, lines: Iterable<string>, bytes: 
     if (typeof payload.call_id === "string" || typeof payload.id === "string") {
       const callId = payload.call_id ?? payload.id;
       if (toolNameByCallIdMs.size < 256 || toolNameByCallIdMs.has(callId)) {
+        const duplicate = toolNameByCallIdMs.has(callId);
         toolNameByCallIdMs.set(callId, name);
         if (activeUsage) toolModelByCallId.set(callId, activeUsage.model);
-        if (at != null) toolStartByCallIdMs.set(callId, at);
+        if (duplicate) toolStartByCallIdMs.delete(callId);
+        else if (at != null) toolStartByCallIdMs.set(callId, at);
       } else {
         detailMetadataCapped = true;
       }
@@ -352,7 +375,7 @@ export function parseCodexSession(file: string, lines: Iterable<string>, bytes: 
     const callId = typeof payload.call_id === "string" ? payload.call_id : typeof payload.id === "string" ? payload.id : null;
     if (callId) {
       const startMs = toolStartByCallIdMs.get(callId);
-      if (startMs != null && at != null) recordToolDuration(toolNameByCallIdMs.get(callId) ?? "(unknown)", Math.max(0, at - startMs));
+      if (startMs != null && startMs >= 0 && at != null && at >= startMs) recordToolDuration(toolNameByCallIdMs.get(callId) ?? "(unknown)", at - startMs);
       if (errored) {
         toolErrors++;
         incrementToolMap(toolErrorsByName, toolNameByCallIdMs.get(callId) ?? "(unknown)");
@@ -384,6 +407,40 @@ export function parseCodexSession(file: string, lines: Iterable<string>, bytes: 
     return "recorded";
   };
 
+
+  // Resume the accumulator, never the finalized display summary. In particular
+  // open calls, duplicate IDs and cumulative usage survive the boundary.
+  const capture = () => ({
+    sessionId, displayTitle, lastPromptPreview, isSubagent, parentSessionId, agentLabel, project, model,
+    inputTokens, outputTokens, cacheReadTokens, cacheCreateTokens, sumIn, sumOut, sumCached, userPositive,
+    userNegative, rephrases, lastUserText, rephraseCache, lastAgentText, toolCalls, toolErrors,
+    messageCount, turnContextCount, completedTurnCount, eventUserMessageCount, responseUserMessageCount,
+    textBlocks, thinkingBlocks, startedAt, lastEventAt, lineCount, malformedLineCount, realRecordCount,
+    nonRecordCount, detailMetadataCapped, sawSessionMeta, originator, source, cliVersion, stopReason,
+    isError, measuredDurationMs, hasMeasuredDuration, toolCallsByName, toolErrorsByName,
+    toolStartByCallIdMs, toolNameByCallIdMs, toolModelByCallId, toolDurationMs, timingTotals,
+    modelUsageByModel, seenItemIds, touchedFiles, usageSegments, metricSources, previousTotalInput,
+    previousTotalOutput, previousTotalCached, previousTotalCacheCreate, segmentInput, segmentOutput,
+    sumCacheCreate
+  });
+  if (checkpoint?.state) {
+    ({
+    sessionId, displayTitle, lastPromptPreview, isSubagent, parentSessionId, agentLabel, project, model,
+    inputTokens, outputTokens, cacheReadTokens, cacheCreateTokens, sumIn, sumOut, sumCached, userPositive,
+    userNegative, rephrases, lastUserText, rephraseCache, lastAgentText, toolCalls, toolErrors,
+    messageCount, turnContextCount, completedTurnCount, eventUserMessageCount, responseUserMessageCount,
+    textBlocks, thinkingBlocks, startedAt, lastEventAt, lineCount, malformedLineCount, realRecordCount,
+    nonRecordCount, detailMetadataCapped, sawSessionMeta, originator, source, cliVersion, stopReason,
+    isError, measuredDurationMs, hasMeasuredDuration, toolCallsByName, toolErrorsByName,
+    toolStartByCallIdMs, toolNameByCallIdMs, toolModelByCallId, toolDurationMs, timingTotals,
+    modelUsageByModel, seenItemIds, touchedFiles, usageSegments, metricSources, previousTotalInput,
+    previousTotalOutput, previousTotalCached, previousTotalCacheCreate, segmentInput, segmentOutput,
+    sumCacheCreate
+    } = checkpoint.state as ReturnType<typeof capture>);
+    lastEventAt = Math.max(lastEventAt, mtime);
+  }
+  let hasTimestamp = !!checkpoint?.state;
+  let stableStart = true;
   try {
     pathBytes = bytes;
     for (const line of lines) {
@@ -406,6 +463,8 @@ export function parseCodexSession(file: string, lines: Iterable<string>, bytes: 
 
       const at = parseTimestamp(obj.timestamp) ?? parseTimestamp(obj.created_at) ?? parseTimestamp(obj.payload?.timestamp) ?? null;
       if (at) {
+        if (!hasTimestamp && at > mtime) stableStart = false;
+        hasTimestamp = true;
         startedAt = Math.min(startedAt, at);
         lastEventAt = Math.max(lastEventAt, at);
       }
@@ -619,6 +678,7 @@ export function parseCodexSession(file: string, lines: Iterable<string>, bytes: 
         if (recordCodexUserText(text) === "judge") return null;
       }
     }
+    if (checkpoint && hasTimestamp && stableStart) checkpoint.capture(capture());
   } catch (e) {
     // See parseLiveSession's outer catch: fs errors must not become permanent
     // null tombstones in the session cache.
@@ -656,7 +716,7 @@ export function parseCodexSession(file: string, lines: Iterable<string>, bytes: 
     calls: count,
     errors: toolErrorsByName.get(key) ?? 0,
   }));
-  const toolDurations = summarizeToolDurations(toolDurationMs, toolErrorsByName);
+  const toolDurations = summarizeToolDurations(toolDurationMs, toolErrorsByName, 10, timingTotals);
   // Codex session files carry no cost — estimate from measured tokens + model.
   let costUsd = 0;
   const estCost = modelUsage.length > 0

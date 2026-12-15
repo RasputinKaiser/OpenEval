@@ -64,3 +64,7 @@ Signal bridge by keyboard; the marble reference pauses and Stop removes its fram
 ## Real application captures
 
 The website and repository README share two reviewed screenshots from `media/screenshots/`. The build copies only the named images, and the check verifies exact output bytes and rejects embedded text/EXIF metadata. Capture provenance and privacy review are documented alongside the source images. Gallery images load lazily and link directly to the full-resolution file without requiring JavaScript. Their values are explicitly labelled as capture-time personal installation data, separate from illustrative tour data.
+
+## Release film
+
+The native player at [#film](https://rasputinkaiser.github.io/OpenEval/#film) uses the approved portrait MP4 and poster in `site/`. The build copies both files by name. The Pages check pins the SHA-256 of each reviewed file, checks for user-controlled playback and verifies the link targets. A new cut requires a fresh review and updated hashes. Keep capture folders, production notes and local transcripts out of the site.

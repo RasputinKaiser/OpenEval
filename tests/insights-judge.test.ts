@@ -10,11 +10,13 @@ import {
   markerWindowSample,
   normalizeJudgeReasons,
   JUDGE_REASON_MAX_CHARS,
+  JUDGE_PROMPT_VERSION,
   openRouterContent,
 } from "../lib/insights/judge";
 import { toPoints, detectMarkers, markerImpact } from "../lib/insights/timeline";
 import type { LiveSession, OutcomeSignals } from "../lib/live";
 import type { StoredJudgment } from "../lib/live-cache";
+import { makeJudgeSelection } from "../lib/grader/selection";
 
 function session(over: Partial<LiveSession> & { startedAt: number }): LiveSession & { sourceLabel: string } {
   const sig: OutcomeSignals = { userPositive: 0, userNegative: 0, rephrases: 0, errorTail: false, testsPassedTail: false, reworkFiles: 0 };
@@ -108,9 +110,10 @@ test("judge summaries and persisted reasons stay bounded while raw transcript da
     { type: "user", message: { content: [{ type: "text", text: huge }] } },
   ]);
   const d = extractJudgeDigest(file);
-  assert.ok((d.firstUser?.length ?? 0) <= 601);
-  assert.ok((d.lastAssistant?.length ?? 0) <= 401);
-  assert.ok((d.laterUsers[0]?.length ?? 0) <= 241);
+  assert.ok((d.firstUser?.length ?? 0) <= 2401);
+  assert.ok((d.latestUser?.length ?? 0) <= 6001);
+  assert.ok((d.lastAssistant?.length ?? 0) <= 4001);
+  assert.ok((d.laterUsers[0]?.length ?? 0) <= 601);
 
   const reasons = normalizeJudgeReasons([huge, "short", 42, "y".repeat(JUDGE_REASON_MAX_CHARS + 10)]);
   assert.equal(reasons.length, 3);
@@ -223,10 +226,10 @@ test("markerImpact switches to judged-only medians at 5 judged per side", () => 
   // Judge 6 sessions on each side of t=21: before scores 0.2, after scores 0.9.
   const judgments = new Map<string, StoredJudgment>();
   for (const t of [15, 16, 17, 18, 19, 20]) {
-    judgments.set(`/sessions/s${t * 1000}.jsonl`, { file: `/sessions/s${t * 1000}.jsonl`, sessionId: `s${t * 1000}`, mtimeMs: 0, score: 0.2, reasons: [], judge: "codex", judgedAt: 1 });
+    judgments.set(`/sessions/s${t * 1000}.jsonl`, { file: `/sessions/s${t * 1000}.jsonl`, sessionId: `s${t * 1000}`, mtimeMs: 0, score: 0.2, reasons: [], judge: "codex", judgedAt: 1, selection: makeJudgeSelection({ source: "codex", model: "fixture-model", resolution: "job" }), promptVersion: JUDGE_PROMPT_VERSION });
   }
   for (const t of [21, 22, 23, 24, 25, 26]) {
-    judgments.set(`/sessions/s${t * 1000}.jsonl`, { file: `/sessions/s${t * 1000}.jsonl`, sessionId: `s${t * 1000}`, mtimeMs: 0, score: 0.9, reasons: [], judge: "codex", judgedAt: 1 });
+    judgments.set(`/sessions/s${t * 1000}.jsonl`, { file: `/sessions/s${t * 1000}.jsonl`, sessionId: `s${t * 1000}`, mtimeMs: 0, score: 0.9, reasons: [], judge: "codex", judgedAt: 1, selection: makeJudgeSelection({ source: "codex", model: "fixture-model", resolution: "job" }), promptVersion: JUDGE_PROMPT_VERSION });
   }
   const points = toPoints(sessions, judgments);
   const marker = detectMarkers(points).find((m) => m.name === "tdd")!;

@@ -1,17 +1,5 @@
-const HARNESS_COLORS: Record<string, string> = {
-  "ncode": "#a78bff",
-  "claude-code": "#d97757",
-  "codex": "#10a37f",
-  "hermes": "#4285f4",
-};
-
-export function harnessColor(id?: string): string {
-  if (!id) return "#5a5a63";
-  if (HARNESS_COLORS[id]) return HARNESS_COLORS[id];
-  let hash = 0;
-  for (let i = 0; i < id.length; i++) hash = (hash * 31 + id.charCodeAt(i)) >>> 0;
-  return `hsl(${hash % 360} 55% 65%)`;
-}
+import {identityColor} from "@/lib/identity-color";
+export function harnessColor(id?:string){return id?identityColor(id):"#5a5a63";}
 
 export default function HarnessBadge({ harness, bin, version }: { harness?: string; bin?: string | null; version?: string | null }) {
   if (!harness) return null;
@@ -19,7 +7,7 @@ export default function HarnessBadge({ harness, bin, version }: { harness?: stri
   return (
     <span
       className="inline-flex items-center gap-1 text-[9px] uppercase tracking-[0.12em] mono px-1.5 py-0.5 rounded shrink-0"
-      style={{ color, backgroundColor: color + "20" }}
+      style={{ color, backgroundColor: `color-mix(in srgb,${color} 13%,transparent)` }}
       title={bin ? `${bin}${version ? ` · ${version}` : ""}` : harness}
     >
       {harness}

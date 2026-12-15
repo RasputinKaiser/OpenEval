@@ -66,12 +66,14 @@ export function AgentReasoningBlock({
   model,
   at,
   mounted = false,
+  expanded = false,
   className,
 }: {
   preview: string;
   model?: string | null;
   at?: number;
   mounted?: boolean;
+  expanded?: boolean;
   className?: string;
 }) {
   const view = getReasoningView(preview);
@@ -82,11 +84,11 @@ export function AgentReasoningBlock({
       ? "The source only exposed a truncated reasoning marker."
       : "Reasoning content is unavailable in this normalized view.";
   const disclosureStatus = view.status === "available"
-    ? "Collapsed detail · expand to read"
+    ? "Recorded preview"
     : view.status === "truncated" ? "Preview truncated" : "Content unavailable";
 
   return (
-    <details className={clsx("rounded-lg border border-accent/25 bg-accent/[0.04]", className)}>
+    <details open={expanded && view.status === "available"} className={clsx("group/reasoning rounded-lg border border-accent/25 bg-accent/[0.04]", className)}>
       <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-3 py-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent [&::-webkit-details-marker]:hidden">
         <span className="flex min-w-0 items-center gap-2">
           <BrainCircuit className="size-4 shrink-0 text-accent-soft" aria-hidden="true" />
@@ -97,7 +99,7 @@ export function AgentReasoningBlock({
             </span>
           </span>
         </span>
-        <span className="shrink-0 text-[10px] text-fg-dim">{view.status === "available" ? "Show reasoning" : "Why?"}</span>
+        <span className="shrink-0 text-[10px] text-fg-dim">{view.status === "available" ? <><span className="group-open/reasoning:hidden">Show reasoning</span><span className="hidden group-open/reasoning:inline">Collapse</span></> : "Why?"}</span>
       </summary>
       <div className="space-y-3 border-t border-accent/15 px-3 py-3">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-fg-dim" aria-label="Agent reasoning metadata">
@@ -119,7 +121,7 @@ export function AgentReasoningBlock({
         ) : (
           <div aria-label="Agent reasoning paragraphs" className="space-y-3">
             {view.paragraphs.map((paragraph, index) => (
-              <p key={`${index}-${paragraph.slice(0, 16)}`} className="text-[12px] leading-6 text-fg/90">{paragraph}</p>
+              <p key={`${index}-${paragraph.slice(0, 16)}`} className="text-sm leading-6 [overflow-wrap:anywhere] text-fg/90">{paragraph}</p>
             ))}
           </div>
         )}

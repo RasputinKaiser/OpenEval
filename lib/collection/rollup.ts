@@ -1,3 +1,4 @@
+import {historyMap} from "./history-map";
 import { collectSourceSessions, type LiveSession } from "../live";
 import { allCollectionSources, defToSpec } from "./sources";
 
@@ -7,6 +8,7 @@ import { allCollectionSources, defToSpec } from "./sources";
  */
 
 export interface RollupBucket {
+  harnesses?: Record<string,{sessions:number;tokens:number;tools:number;cost:number}>;
   /** Bucket start, ms epoch (local weeks start Monday). */
   startMs: number;
   label: string; // e.g. "Jun 23"
@@ -34,6 +36,7 @@ export interface ProjectRollup {
 }
 
 export interface RollupReport {
+  history?:ReturnType<typeof historyMap>;
   weekly: RollupBucket[]; // oldest → newest, contiguous
   byProject: ProjectRollup[]; // by cost, top N
   anyEstimatedCost: boolean;
@@ -67,7 +70,7 @@ function addWeeks(weekStartMs: number, n: number): number {
   return d.getTime();
 }
 
-export function buildRollup(sessionsIn?: Array<LiveSession>, opts: { weeks?: number; topProjects?: number } = {}): RollupReport {
+export function buildRollup(sessionsIn?: Array<LiveSession>, opts: { weeks?: number; topProjects?: number; now?:number; skipHistory?:boolean } = {}): RollupReport {
   const weeks = opts.weeks ?? 16;
   const topProjects = opts.topProjects ?? 8;
 
@@ -80,15 +83,16 @@ export function buildRollup(sessionsIn?: Array<LiveSession>, opts: { weeks?: num
     }
   }
 
-  const now = Date.now();
+  const now = opts.now??Date.now();
   const newestWeek = weekStart(now);
 
+  const labels=new Intl.DateTimeFormat(undefined,{month:"short",day:"numeric"});
   const buckets = new Map<number, RollupBucket>();
   for (let i = weeks - 1; i >= 0; i--) {
     const w = addWeeks(newestWeek, -i);
     buckets.set(w, {
       startMs: w,
-      label: new Date(w).toLocaleDateString(undefined, { month: "short", day: "numeric" }),
+      label: labels.format(w),
       sessions: 0, topLevelSessions: 0, childSessions: 0, costUsd: 0, inputTokens: 0, outputTokens: 0, toolCalls: 0,
       estimatedCostSessions: 0,
     });
@@ -122,6 +126,15 @@ export function buildRollup(sessionsIn?: Array<LiveSession>, opts: { weeks?: num
     const w = weekStart(s.startedAt);
     const b = buckets.get(w);
     if (b) {
+      const source=(s as LiveSession & {sourceId?:string}).sourceId;
+      if(source){
+        const parts=b.harnesses ??= Object.create(null);
+        const part=parts[source] ??= {sessions:0,tokens:0,tools:0,cost:0};
+        part.sessions++;
+        part.tokens+=(s.inputTokens||0)+(s.outputTokens||0);
+        part.tools+=s.toolCalls||0;
+        part.cost+=s.costUsd||0;
+      }
       b.sessions++;
       if (child) b.childSessions++; else b.topLevelSessions++;
       b.costUsd += s.costUsd || 0;
@@ -142,7 +155,12 @@ export function buildRollup(sessionsIn?: Array<LiveSession>, opts: { weeks?: num
     projects.set(key, p);
   }
 
+  // React server components require plain objects when handing data to the client.
+  for (const bucket of buckets.values()) {
+    if (bucket.harnesses) bucket.harnesses = { ...bucket.harnesses };
+  }
   return {
+    history:opts.skipHistory?undefined:historyMap(sessions,now),
     weekly: [...buckets.values()].sort((a, b) => a.startMs - b.startMs),
     byProject: [...projects.values()].sort((a, b) => b.costUsd - a.costUsd).slice(0, topProjects),
     anyEstimatedCost,

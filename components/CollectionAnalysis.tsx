@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
+
+import { Workspaces } from "./Workspaces";
+import { SessionEvidenceExplorer } from "./SessionEvidenceExplorer";
 import { SessionEvidenceLink } from "./SessionEvidenceLink";
 import { AlertTriangle, ChevronRight, Loader2, RefreshCw } from "lucide-react";
 import { SavedAnalysisViews } from "./charts/SavedAnalysisViews";
@@ -9,7 +11,7 @@ import { TimeSeriesChart } from "./charts/TimeSeriesChart";
 import { ChartFrame } from "./charts/ChartFrame";
 import { SelectableBars, type AnalysisBar } from "./charts/SelectableBars";
 import { DateRangeControls, SelectionChips } from "./charts/SelectionControls";
-import { chartSelectionHref, selectionParams, type ChartSelection } from "@/lib/chart-analysis";
+import { selectionParams, type ChartSelection } from "@/lib/chart-analysis";
 import { useChartSelection } from "@/lib/use-chart-selection";
 import type {
   AnalysisGroup,
@@ -184,7 +186,8 @@ function FilterSelect({ label, value, options, onChange }: { label: string; valu
   );
 }
 
-export default function CollectionAnalysis() {
+export default function CollectionAnalysis({legacy=false,generation}:{legacy?:boolean;generation?:number}) {
+  const [inspect,showEvidence]=useState(false);
   const { selection, setSelection, ready: selectionReady, error: selectionError } = useChartSelection();
   const selectionKey = selectionParams(selection).toString();
   const selectionKeyRef = useRef(selectionKey);
@@ -209,15 +212,19 @@ export default function CollectionAnalysis() {
     if (!append) setNotice(null);
     try {
       const params = selectionParams(selectionRef.current);
+      if(legacy)params.set("legacy","1");
       params.set("limit", String(PAGE_SIZE));
       params.set("offset", String(offset));
+      if(generation)params.set("generation",String(generation));
       if (append && reportRef.current?.generation) params.set("generation", String(reportRef.current.generation));
       const response = await fetch(`/api/collection/analysis?${params.toString()}`, { cache: "no-store", signal: controller.signal });
+      if(response.status===409&&generation)throw Error("This snapshot expired. Choose Latest in Activity landscape to refresh the selection.");
       if (response.status === 409 && append) {
         // The snapshot changed while paging. Restart from offset zero against
         // the new generation instead of surfacing a generic HTTP error or
         // appending rows from two different populations.
         const restartParams = selectionParams(selectionRef.current);
+        if(legacy)restartParams.set("legacy","1");
         restartParams.set("limit", String(PAGE_SIZE));
         restartParams.set("offset", "0");
         const restartedResponse = await fetch(`/api/collection/analysis?${restartParams.toString()}`, { cache: "no-store", signal: controller.signal });
@@ -250,7 +257,7 @@ export default function CollectionAnalysis() {
         if (append) setPaging(false); else setLoading(false);
       }
     }
-  }, [selectionKey]);
+  }, [selectionKey,legacy,generation]);
 
   useEffect(() => {
     if (!selectionReady || selectionError) return;
@@ -286,7 +293,8 @@ export default function CollectionAnalysis() {
       <section className="analysis-chart" aria-label="Collection analysis filters">
         <div className="analysis-chart__header">
           <div className="min-w-0"><h2 className="text-sm font-medium">Explore the full collection</h2><p className="mt-1 max-w-prose text-xs text-fg-muted">Filters and summaries use every matching parsed session. The table is a bounded page of the same snapshot and can load more without changing the evidence denominator.</p></div>
-          <Link className="analysis-control" href={chartSelectionHref("/collection/timeline", selection)}>Open matching Timeline <ChevronRight className="size-3.5" aria-hidden="true" /></Link>
+          <Workspaces href={"/collection?"+selectionParams(selection,new URLSearchParams(legacy?"legacy=1":""))+"#analysis"} label={["Collection",selection.source,selection.model,selection.tool,selection.fromMs?new Date(selection.fromMs).toLocaleDateString():"All dates"].filter(Boolean).join(" · ")}/>
+          <button className="analysis-control" aria-expanded={inspect} onClick={()=>showEvidence(!inspect)}>{inspect?"Hide evidence":"Inspect matching evidence"}</button>
         </div>
         <div className="flex flex-wrap items-end gap-3">
           <DateRangeControls selection={selection} onChange={select} />
@@ -306,21 +314,21 @@ export default function CollectionAnalysis() {
       {report && !error && <>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           <div className="card p-3"><div className="text-[10px] uppercase tracking-[0.12em] text-fg-dim">Matching sessions</div><div className="mt-1 text-xl font-semibold mono tabular-nums">{fmtNum(report.totalMatched)}</div><div className="mt-1 text-[10px] text-fg-dim">of {fmtNum(report.population)} parsed</div></div>
-          <div className="card p-3"><div className="text-[10px] uppercase tracking-[0.12em] text-fg-dim">Tokens</div><div className="mt-1 text-xl font-semibold mono tabular-nums">{nullable(total?.tokens ?? null, fmtNum)}</div><div className="mt-1 text-[10px] text-fg-dim">{fmtNum(total?.tokenSessions ?? 0)} sessions with evidence</div></div>
+          <div className="card p-3"><div className="text-[10px] uppercase tracking-[0.12em] text-fg-dim">Input + output tokens</div><div className="mt-1 text-xl font-semibold mono tabular-nums">{nullable(total?.tokens ?? null, fmtNum)}</div><div className="mt-1 text-[10px] text-fg-dim">{fmtNum(total?.tokenSessions ?? 0)} sessions with evidence</div></div>
           <div className="card p-3"><div className="text-[10px] uppercase tracking-[0.12em] text-fg-dim">API equivalent</div><div className="mt-1 text-xl font-semibold mono tabular-nums">{nullable(total?.costUsd ?? null, fmtUsd)}</div><div className="mt-1 text-[10px] text-fg-dim">{fmtNum(total?.measuredCostSessions ?? 0)} recorded · {fmtNum(total?.inferredCostSessions ?? 0)} inferred</div></div>
           <div className="card p-3"><div className="text-[10px] uppercase tracking-[0.12em] text-fg-dim">Tool calls</div><div className="mt-1 text-xl font-semibold mono tabular-nums">{nullable(total?.toolCalls ?? null, fmtNum)}</div><div className="mt-1 text-[10px] text-fg-dim">{nullable(total?.toolErrors ?? null, fmtNum)} reported errors</div></div>
         </div>
 
         <details className="card overflow-hidden">
           <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent [&::-webkit-details-marker]:hidden">
-            <span>Token composition</span>
-            <span className="text-[10px] font-normal text-fg-dim">{tokenCompositionTotal > 0 ? `${fmtNum(tokenCompositionTotal)} reported classes` : "unavailable"} · expand</span>
+            <span>Token classes including cache</span>
+            <span className="text-[10px] font-normal text-fg-dim">{tokenCompositionTotal > 0 ? `${fmtNum(tokenCompositionTotal)} tokens including cache` : "unavailable"} · expand</span>
           </summary>
           <div className="border-t border-bd-subtle px-4 py-3">
             {tokenCompositionTotal > 0 ? (
               <>
-                <div className="flex h-4 overflow-hidden rounded-full bg-bg-elev" role="img" aria-label={`Token composition: ${tokenComposition.map((segment) => `${segment.label} ${fmtNum(segment.value ?? 0)}`).join(", ")}`}>
-                  {tokenComposition.map((segment) => <span key={segment.key} className="h-full" style={{ width: `${((segment.value ?? 0) / tokenCompositionTotal) * 100}%`, background: segment.color }} title={`${segment.label}: ${fmtNumFull(segment.value ?? 0)}`} />)}
+                <div className="flex h-4 overflow-hidden rounded-full bg-bg-elev" role="img" aria-label={`Token composition: ${tokenComposition.map((segment) => `${segment.label} ${segment.value === null ? "unavailable" : fmtNum(segment.value)}`).join(", ")}`}>
+                  {tokenComposition.map((segment) => <span key={segment.key} className="h-full" style={{ width: `${((segment.value ?? 0) / tokenCompositionTotal) * 100}%`, background: segment.color }} title={`${segment.label}: ${segment.value === null ? "unavailable" : fmtNumFull(segment.value)}`} />)}
                 </div>
                 <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-[10px] text-fg-dim sm:grid-cols-4">
                   {tokenComposition.map((segment) => <span key={segment.key} className="inline-flex items-center gap-1"><span aria-hidden="true" className="size-2 rounded-[2px]" style={{ background: segment.color }} />{segment.label} <span className="mono tabular-nums">{segment.value === null ? "—" : fmtNum(segment.value)}</span></span>)}
@@ -355,6 +363,7 @@ export default function CollectionAnalysis() {
           </div>
         </details>
 
+        {inspect && <SessionEvidenceExplorer key={report.generation} selection={selection} legacy={legacy} snapshot={report.generation}/>}
         <ChartFrame title="Matching sessions" description="Source and session identifiers are the redaction-safe handoff to transcript evidence." evidence={evidence}>
           <SessionTable sessions={report.sessions} totalMatched={report.totalMatched} nextOffset={report.nextOffset} loading={paging} onLoadMore={() => void fetchReport(report.nextOffset ?? 0, true)} />
         </ChartFrame>

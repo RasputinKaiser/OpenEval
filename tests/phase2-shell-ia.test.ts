@@ -10,7 +10,7 @@ test("mobile shell keeps primary destinations visible in a persistent safe-area 
   const src = read("components/MobileNav.tsx");
   assert.match(src, /fixed inset-x-0 bottom-0/, "mobile nav must be persistent at the bottom");
   assert.match(src, /safe-area-inset-bottom/, "mobile nav must account for the device safe area");
-  for (const label of ["Dashboard", "Live", "Runs"]) assert.match(src, new RegExp(`label: "${label}"`));
+  for (const label of ["Dashboard", "Collection", "Search", "Telemetry", "Library"]) assert.match(src, new RegExp(`label: "${label}"`));
   assert.match(src, />More</, "the More action must be visibly labelled");
   assert.doesNotMatch(src, /fixed bottom-4 right-4/, "the old floating control must not return");
 });
@@ -120,7 +120,8 @@ test("Timeline action and loading contracts keep refresh, judge work, and fallba
   assert.match(timeline, /aria-label="Timeline actions"/);
   // Popover hardened: closes on Escape (keyboard resilience contract).
   // Popover hardened: Escape closes it AND pointer-down outside dismisses it (click-away).
-  assert.match(timeline, /<details ref=\{judgePopoverRef\} className="relative" onKeyDown=/);
+  assert.match(timeline, /<details ref=\{judgePopoverRef\} className="relative"[\s\S]{0,200}onKeyDown=\{\(e\) => \{ if \(e.key === "Escape"\) e.currentTarget.open = false/);
+  assert.match(timeline, /onToggle=\{\(e\) => setJudgeMenuOpen\(e.currentTarget.open\)\}/);
   assert.match(timeline, /onPointerDown[\s\S]{0,120}el\.open = false/);
   assert.match(timeline, /keeping the current report visible/);
   assert.match(timeline, /The current report stays visible/);

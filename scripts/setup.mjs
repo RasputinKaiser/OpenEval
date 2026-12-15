@@ -61,6 +61,7 @@ function buildFingerprint(cwd) {
   const hash = createHash('sha256');
   hash.update(installFingerprint(cwd));
   hash.update(hashFiles(cwd, ['app', 'components', 'lib', 'public', 'cases', 'fixtures', 'harnesses',
+    'scripts/build-telemetry-worker.mjs', 'scripts/atlas-words.swift', 'scripts/atlas-vector.swift', 'scripts/atlas-rank.c',
     'middleware.ts', 'middleware.js', 'instrumentation.ts', 'instrumentation.js',
     'next.config.js', 'tsconfig.json', 'tailwind.config.ts', 'postcss.config.js',
     '.env', '.env.local', '.env.production', '.env.production.local', 'node_modules/.openeval-install.json']));
@@ -78,11 +79,16 @@ export function recordInstall(cwd = root) {
   fs.writeFileSync(path.join(cwd, 'node_modules/.openeval-install.json'), JSON.stringify({ fingerprint: installFingerprint(cwd), installedAt: new Date().toISOString() }));
 }
 const BUILD_MARKERS = ['BUILD_ID', 'build-manifest.json', 'required-server-files.json'];
+function buildMarkers(cwd) {
+  return fs.existsSync(path.join(cwd, 'scripts/build-telemetry-worker.mjs'))
+    ? [...BUILD_MARKERS, 'atlas-query.cjs', 'atlas-sync.cjs', 'openeval-worker.cjs', 'dashboard-worker.cjs', 'observation-worker.cjs', 'mining-worker.cjs']
+    : BUILD_MARKERS;
+}
 function buildOutputFingerprint(cwd, buildDir) {
-  return hashFiles(cwd, BUILD_MARKERS.map(name => path.join(buildDir, name)));
+  return hashFiles(cwd, buildMarkers(cwd).map(name => path.resolve(cwd, buildDir, name)));
 }
 export function buildIsCurrent(cwd = root, buildDir = process.env.OPENEVAL_BUILD_DIR || '.next') {
-  return BUILD_MARKERS.every(name => fs.existsSync(path.resolve(cwd, buildDir, name)))
+  return buildMarkers(cwd).every(name => fs.existsSync(path.resolve(cwd, buildDir, name)))
     && readStamp(path.resolve(cwd, buildDir, 'openeval-build.json'))?.fingerprint === buildFingerprint(cwd)
     && readStamp(path.resolve(cwd, buildDir, 'openeval-build.json'))?.outputFingerprint === buildOutputFingerprint(cwd, buildDir);
 }

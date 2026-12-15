@@ -1,3 +1,4 @@
+import type { ParseCheckpoint } from "./append-checkpoint";
 import path from "node:path";
 import { getPath, type FieldMapping } from "../adapters/generic";
 import { classifySentiment, isRephraseTracked, looksLikeApologyOrFailure, looksLikeTestsPassed, mcpServerFromTool, JUDGE_PROMPT_MARKER } from "../insights/signals";
@@ -5,7 +6,7 @@ import { estimateCostUsd } from "../pricing";
 import type { LiveMetricSources, LiveModelUsage, LiveQueueSummary, LiveSession, LiveUsageSegment } from "./types";
 import { MAX_TRACE_METADATA_ITEMS, NON_WS_RE, READ_LIKE_TOOL_HINTS, WRITE_TOOL_NAMES, appendUsageSegment, booleanOrNull, buildUsageSegments, buildWarnings, coalesceModel, coalesceString, decodeProjectDir, downsampleUsageSegments, ensureModelUsage, estimateModelUsageCost, extractFilePaths, increment, incrementRecord, jsonPreview, modelUsageVolume, numericOrNull, parseTimestamp, scoreQuality, summarizeToolDurations, topEntries } from "./util";
 
-export function parseLiveSession(file: string, lines: Iterable<string>, bytes: number, projectDir: string, mtime: number, fields?: FieldMapping, inferredModel?: string, decodeProject = true): LiveSession | null {
+export function parseLiveSession(file: string, lines: Iterable<string>, bytes: number, projectDir: string, mtime: number, fields?: FieldMapping, inferredModel?: string, decodeProject = true, checkpoint?: ParseCheckpoint): LiveSession | null {
   let model: string | null = null;
   let sessionId: string | null = null;
   let displayTitle: string | null = null;
@@ -14,16 +15,16 @@ export function parseLiveSession(file: string, lines: Iterable<string>, bytes: n
   // project names are already real relative paths and get corrupted by it.
   let project = decodeProject ? decodeProjectDir(projectDir) : projectDir;
   // Longitudinal markers + heuristic outcome signals.
-  const skillsUsed = new Set<string>();
-  const mcpServersUsed = new Set<string>();
+  let skillsUsed = new Set<string>();
+  let mcpServersUsed = new Set<string>();
   let subagentSpawns = 0;
   let cliVersion: string | null = null;
-  const writeCountByFile = new Map<string, number>();
+  let writeCountByFile = new Map<string, number>();
   let userPositive = 0, userNegative = 0, rephrases = 0;
   let lastUserText: string | null = null;
   // Carries lastUserText's token set between isRephraseTracked calls; must
   // only be touched by that call, in lockstep with lastUserText assignments.
-  const rephraseCache: { tokens: Set<string> | null } = { tokens: null };
+  let rephraseCache: { tokens: Set<string> | null } = { tokens: null };
   let lastAssistantText = "";
   let userTextTurns = 0;
   let firstTsMs = Infinity;
@@ -63,24 +64,24 @@ export function parseLiveSession(file: string, lines: Iterable<string>, bytes: n
   let sidechainMessages = 0;
   let gitBranch: string | null = null;
   let entrypoint: string | null = null;
-  const seenUuids = new Set<string>();
-  const parentUuids = new Set<string>();
-  const agentIds = new Set<string>();
-  const toolNameById = new Map<string, string>();
-  const toolModelById = new Map<string, string>();
-  const toolCallsByName = new Map<string, number>();
-  const toolStartByIdMs = new Map<string, number>();
-  const toolDurationMs = new Map<string, number[]>();
-  const toolErrorsByName = new Map<string, number>();
-  const queueSummary: LiveQueueSummary = { enqueue: 0, dequeue: 0, remove: 0, popAll: 0, preview: [] };
-  const touchedFiles = new Set<string>();
-  const permissionModes: Record<string, number> = {};
-  const modelUsageByModel = new Map<string, LiveModelUsage>();
+  let seenUuids = new Set<string>();
+  let parentUuids = new Set<string>();
+  let agentIds = new Set<string>();
+  let toolNameById = new Map<string, string>();
+  let toolModelById = new Map<string, string>();
+  let toolCallsByName = new Map<string, number>();
+  let toolStartByIdMs = new Map<string, number>();
+  let toolDurationMs = new Map<string, number[]>();
+  let toolErrorsByName = new Map<string, number>();
+  let queueSummary: LiveQueueSummary = { enqueue: 0, dequeue: 0, remove: 0, popAll: 0, preview: [] };
+  let touchedFiles = new Set<string>();
+  let permissionModes: Record<string, number> = {};
+  let modelUsageByModel = new Map<string, LiveModelUsage>();
   let readLikeOperations = 0;
   let writeLikeOperations = 0;
   let usageSegments: LiveUsageSegment[] = [];
 
-  const metricSources: LiveMetricSources = {
+  let metricSources: LiveMetricSources = {
     model: "missing",
     tokens: "missing",
     cost: "missing",
@@ -88,6 +89,40 @@ export function parseLiveSession(file: string, lines: Iterable<string>, bytes: n
     turns: "missing",
   };
 
+
+  // Resume the accumulator, never the finalized display summary. In particular
+  // open calls, duplicate IDs and cumulative usage survive the boundary.
+  const capture = () => ({
+    model, sessionId, displayTitle, lastPromptPreview, project, skillsUsed, mcpServersUsed, subagentSpawns,
+    cliVersion, writeCountByFile, userPositive, userNegative, rephrases, lastUserText, rephraseCache,
+    lastAssistantText, userTextTurns, firstTsMs, lastTsMs, tsCount, inputTokens, outputTokens,
+    cacheReadTokens, cacheCreateTokens, costUsd, toolCalls, toolErrors, numTurns, durationMs, stopReason,
+    isError, declaredTurnCount, turnInferenceSource, startedAt, lastEventAt, lineCount, malformedLineCount,
+    realRecordCount, nonRecordCount, thinkingBlocks, textBlocks, attachmentCount, queueOperationCount,
+    snapshotCount, hookErrors, messageCount, userType, sawResult, detailMetadataCapped, rootMessages,
+    sidechainMessages, gitBranch, entrypoint, seenUuids, parentUuids, agentIds, toolNameById, toolModelById,
+    toolCallsByName, toolStartByIdMs, toolDurationMs, toolErrorsByName, queueSummary, touchedFiles,
+    permissionModes, modelUsageByModel, readLikeOperations, writeLikeOperations, usageSegments,
+    metricSources
+  });
+  if (checkpoint?.state) {
+    ({
+    model, sessionId, displayTitle, lastPromptPreview, project, skillsUsed, mcpServersUsed, subagentSpawns,
+    cliVersion, writeCountByFile, userPositive, userNegative, rephrases, lastUserText, rephraseCache,
+    lastAssistantText, userTextTurns, firstTsMs, lastTsMs, tsCount, inputTokens, outputTokens,
+    cacheReadTokens, cacheCreateTokens, costUsd, toolCalls, toolErrors, numTurns, durationMs, stopReason,
+    isError, declaredTurnCount, turnInferenceSource, startedAt, lastEventAt, lineCount, malformedLineCount,
+    realRecordCount, nonRecordCount, thinkingBlocks, textBlocks, attachmentCount, queueOperationCount,
+    snapshotCount, hookErrors, messageCount, userType, sawResult, detailMetadataCapped, rootMessages,
+    sidechainMessages, gitBranch, entrypoint, seenUuids, parentUuids, agentIds, toolNameById, toolModelById,
+    toolCallsByName, toolStartByIdMs, toolDurationMs, toolErrorsByName, queueSummary, touchedFiles,
+    permissionModes, modelUsageByModel, readLikeOperations, writeLikeOperations, usageSegments,
+    metricSources
+    } = checkpoint.state as ReturnType<typeof capture>);
+    lastEventAt = Math.max(lastEventAt, mtime);
+  }
+  let hasTimestamp = !!checkpoint?.state;
+  let stableStart = true;
   try {
     pathBytes = bytes;
     for (const line of lines) {
@@ -111,6 +146,8 @@ export function parseLiveSession(file: string, lines: Iterable<string>, bytes: n
 
       const at = parseTimestamp(obj.timestamp) ?? parseTimestamp(obj.created_at) ?? null;
       if (at) {
+        if (!hasTimestamp && at > mtime) stableStart = false;
+        hasTimestamp = true;
         startedAt = Math.min(startedAt, at);
         lastEventAt = Math.max(lastEventAt, at);
         firstTsMs = Math.min(firstTsMs, at);
@@ -280,8 +317,8 @@ export function parseLiveSession(file: string, lines: Iterable<string>, bytes: n
         for (const b of obj.message.content) {
           if (b.type === "tool_result") {
             const startMs = typeof b.tool_use_id === "string" ? toolStartByIdMs.get(b.tool_use_id) : undefined;
-            if (startMs != null && at != null) {
-              const delta = Math.max(0, at - startMs);
+            if (startMs != null && startMs >= 0 && at != null && at >= startMs) {
+              const delta = at - startMs;
               const nm = toolNameById.get(b.tool_use_id as string) ?? "(unknown)";
               const list = toolDurationMs.get(nm) ?? [];
               list.push(delta);
@@ -372,6 +409,7 @@ export function parseLiveSession(file: string, lines: Iterable<string>, bytes: n
         if (genericError != null) isError = genericError;
       }
     }
+    if (checkpoint && hasTimestamp && stableStart) checkpoint.capture(capture());
   } catch (e) {
     // Filesystem errors (ENOENT mid-scan, EMFILE, EIO) are transient: rethrow
     // so summarizeWithCache skips the file WITHOUT caching, else the failure

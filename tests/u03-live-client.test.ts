@@ -286,7 +286,7 @@ test("full detail loader rejects paths outside the selected live source", () => 
 
 test("session drawer source contains focus trap, focus restore, scroll lock, and retry semantics", () => {
   const source = fs.readFileSync(path.join(process.cwd(), "components/live/SessionDrawer.tsx"), "utf8");
-  assert.match(source, /useFocusTrap\(dialogRef, true\)/);
+  assert.match(source, /useFocusTrap\(dialogRef, true, openerRef\)/);
   assert.match(source, /data-autofocus/);
   assert.match(source, /document\.body\.style\.overflow = "hidden"/);
   assert.match(source, /Retry detail/);

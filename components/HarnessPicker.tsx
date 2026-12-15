@@ -1,4 +1,5 @@
 "use client";
+import {identityColor} from "@/lib/identity-color";
 
 import { useEffect, useRef, useState } from "react";
 import clsx from "clsx";
@@ -6,6 +7,7 @@ import { Check, ChevronDown, Loader2, Search, Terminal, RefreshCw, AlertCircle, 
 import type { DiscoveredHarness } from "@/lib/adapters/discover";
 import { describeHarnessFailure } from "@/lib/adapters/diagnostics";
 import { cachedFetch, invalidateCache } from "@/lib/cached-fetch";
+import { useSearchablePicker } from "./useSearchablePicker";
 
 interface Props {
   id?: string;
@@ -27,9 +29,8 @@ const STATUS_BADGE: Record<string, { label: string; cls: string }> = {
 export default function HarnessPicker({ id, label, value, onChange, onDiscovered }: Props) {
   const [harnesses, setHarnesses] = useState<DiscoveredHarness[]>([]);
   const [defaultHarness, setDefaultHarness] = useState<string>("");
-  const [open, setOpen] = useState(false);
+  const { open, query, setQuery, close, toggle, onKeyDown, listId, triggerRef, searchRef, listRef, placement } = useSearchablePicker(id, 384);
   const [loading, setLoading] = useState(true);
-  const [query, setQuery] = useState("");
   const [error, setError] = useState<string | null>(null);
   const requestId = useRef(0);
 
@@ -63,18 +64,6 @@ export default function HarnessPicker({ id, label, value, onChange, onDiscovered
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { load(false); }, []);
 
-  useEffect(() => {
-    if (!open) return;
-    function closeOnEscape(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        setOpen(false);
-      }
-    }
-    window.addEventListener("keydown", closeOnEscape);
-    return () => window.removeEventListener("keydown", closeOnEscape);
-  }, [open]);
-
   const filtered = harnesses.filter((h) => {
     if (!query.trim()) return true;
     const q = query.toLowerCase();
@@ -85,25 +74,26 @@ export default function HarnessPicker({ id, label, value, onChange, onDiscovered
   const usingDefault = !value;
 
   return (
-    <div className="relative">
+    <div className="relative" onKeyDown={onKeyDown}>
       <button
         id={id}
+        ref={triggerRef}
         type="button"
-        onClick={() => setOpen(!open)}
+        onClick={toggle}
         aria-label={label}
         aria-haspopup="listbox"
         aria-expanded={open}
-        aria-controls={open ? `${id ?? "harness-picker"}-listbox` : undefined}
+        aria-controls={open ? listId : undefined}
         className="min-h-11 w-full flex items-center justify-between gap-2 rounded-md border border-bd bg-bg px-3 py-2 text-sm outline-none hover:bg-bg-elev focus:border-accent focus-visible:ring-2 focus-visible:ring-accent"
       >
         <span className="flex items-center gap-2 min-w-0">
           <Terminal className="size-4 text-fg-muted shrink-0" />
           {loading ? <Loader2 className="size-3.5 animate-spin text-fg-dim" /> : null}
           <span className={clsx("truncate", usingDefault && "text-fg-muted")}>
-            {selected ? selected.label : value || `Default${defaultHarness ? ` (${defaultHarness})` : ""}`}
+            {selected && <i className="inline-block size-2.5 mr-2 rounded-sm" style={{background:identityColor(selected.id)}}/>}{selected ? selected.label : value || `Default${defaultHarness ? ` (${defaultHarness})` : ""}`}
           </span>
           {selected?.version && (
-            <span className="text-[10px] text-fg-dim mono px-1.5 py-0.5 rounded bg-bg-elev shrink-0">{selected.version}</span>
+            <span className="hidden max-w-36 truncate text-[10px] text-fg-dim mono px-1.5 py-0.5 rounded bg-bg-elev shrink-0 sm:inline">{selected.version}</span>
           )}
           {selected && STATUS_BADGE[selected.status] && (
             <span className={clsx("text-[9px] uppercase tracking-[0.12em] mono px-1.5 py-0.5 rounded shrink-0", STATUS_BADGE[selected.status].cls)}>
@@ -116,13 +106,15 @@ export default function HarnessPicker({ id, label, value, onChange, onDiscovered
 
       {open && (
         <>
-          <div aria-hidden="true" className="fixed inset-0 z-10" onClick={() => setOpen(false)} />
-          <div id={`${id ?? "harness-picker"}-listbox`} role="listbox" aria-label={label ? `${label} options` : "Harness options"} className="absolute z-20 mt-1 w-full bg-bg-subtle border border-bd rounded-md shadow-xl max-h-96 overflow-hidden flex flex-col">
+          <div aria-hidden="true" className="fixed inset-0 z-10" onClick={close} />
+          <div className={clsx("absolute z-20 w-full bg-bg-subtle border border-bd rounded-md shadow-xl overflow-hidden flex flex-col", placement.above ? "bottom-full mb-1" : "top-full mt-1")} style={{ maxHeight: placement.maxHeight }}>
             <div className="p-2 border-b border-bd-subtle flex items-center gap-2">
               <div className="flex items-center gap-2 px-2 py-1.5 rounded-md bg-bg border border-bd-subtle flex-1">
                 <Search className="size-3 text-fg-dim" />
                 <input
                   autoFocus
+                  ref={searchRef}
+                  aria-label="Search harnesses"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder="Search harnesses…"
@@ -139,11 +131,12 @@ export default function HarnessPicker({ id, label, value, onChange, onDiscovered
                 <RefreshCw className={clsx("size-3.5", loading && "animate-spin")} />
               </button>
             </div>
-            <div className="overflow-y-auto flex-1">
+            <div ref={listRef} id={listId} role="listbox" aria-label={label ? `${label} options` : "Harness options"} className="overflow-y-auto flex-1">
               <button
                 role="option"
+                tabIndex={-1}
                 aria-selected={usingDefault}
-                onClick={() => { onChange(undefined); setOpen(false); }}
+                onClick={() => { onChange(undefined); close(); }}
                 className={clsx(
                       "min-h-10 w-full flex items-center justify-between px-3 py-2 text-left hover:bg-bg-elev focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent",
                   usingDefault && "bg-accent/10"
@@ -163,10 +156,11 @@ export default function HarnessPicker({ id, label, value, onChange, onDiscovered
                   <button
                     key={h.id}
                     role="option"
+                    tabIndex={-1}
                     aria-selected={value === h.id}
                     disabled={disabled}
                     title={disabled ? (h.detail || "Binary not found on PATH — install it or set the env override.") : undefined}
-                    onClick={() => { if (!disabled) { onChange(h.id); setOpen(false); } }}
+                    onClick={() => { if (!disabled) { onChange(h.id); close(); } }}
                     className={clsx(
                       "min-h-10 w-full flex items-center justify-between gap-2 px-3 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent",
                       disabled ? "opacity-50 cursor-not-allowed" : "hover:bg-bg-elev",
@@ -177,7 +171,7 @@ export default function HarnessPicker({ id, label, value, onChange, onDiscovered
                       <div className="text-sm truncate flex items-center gap-1.5">
                         {h.status === "available" ? <CheckCircle2 className="size-3 text-ok shrink-0" /> : null}
                         {h.status === "error" ? <AlertCircle className="size-3 text-err shrink-0" /> : null}
-                        {h.label}
+                        <i className="inline-block size-2.5 mr-2 rounded-sm" style={{background:identityColor(h.id)}}/>{h.label}
                       </div>
                       <div className="text-[10px] text-fg-dim mono truncate">
                         {h.id} · {h.bin || "not on PATH"}

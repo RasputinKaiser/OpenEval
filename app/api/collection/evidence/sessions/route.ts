@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
 import { apiError } from "@/lib/api-http";
 import { parseChartSelection } from "@/lib/chart-analysis";
-import { filterAnalysisSessions, isUnsupportedCollectionSelection } from "@/lib/collection/analysis";
-import { buildEvidenceSessionListPage, EVIDENCE_SESSION_DEFAULT_LIMIT, EVIDENCE_SESSION_MAX_LIMIT, filterEvidenceSessionMetadata } from "@/lib/collection/evidence-session-list";
-import { getCollectionSnapshot } from "@/lib/collection/snapshot-service";
+import { isUnsupportedCollectionSelection } from "@/lib/collection/analysis";
+import { EVIDENCE_SESSION_DEFAULT_LIMIT, EVIDENCE_SESSION_MAX_LIMIT } from "@/lib/collection/evidence-session-list";
+import { requestTelemetry } from "@/lib/collection/telemetry-worker";
 
 export const dynamic = "force-dynamic";
 const headers = { "Cache-Control": "private, no-store" };
@@ -37,14 +37,14 @@ export async function GET(request: Request) {
     requestedGeneration = value;
   }
   try {
-    const snapshot = await getCollectionSnapshot();
-    if (requestedGeneration !== undefined && requestedGeneration !== snapshot.generatedAtMs) {
-      return NextResponse.json({ error: "collection snapshot changed; restart evidence pagination", generatedAtMs: snapshot.generatedAtMs }, { status: 409, headers });
-    }
-    const selected = filterAnalysisSessions(snapshot.value.sessions, parsed.selection);
-    const matched = filterEvidenceSessionMetadata(selected, query);
-    const page = buildEvidenceSessionListPage(matched, { generation: snapshot.generatedAtMs, query }, { offset, limit });
-    return NextResponse.json(page, { headers });
+    const result=await requestTelemetry({
+      kind:"evidence",legacy:searchParams.get("legacy")==="1",selection:parsed.selection,
+      generation:requestedGeneration,refresh:searchParams.get("fresh")==="1",offset,limit,query:query
+    },request.signal);
+    const options={headers:{"Cache-Control":"private, no-store"}};
+    if("expired" in result)return NextResponse.json({error:"History changed. Refresh to restart pagination."},{...options,status:409});
+    if("incomplete" in result)return NextResponse.json({error:"History refresh incomplete. Retry shortly."},{...options,status:503});
+    return NextResponse.json(result.page,options);
   } catch (error) {
     return apiError(500, "Evidence session list unavailable", { detail: error instanceof Error ? error.message : String(error), headers });
   }

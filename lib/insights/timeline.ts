@@ -1,9 +1,10 @@
 import fs from "node:fs";
+import { buildEvidencePacket } from "./evidence";
 import type { LiveSession, MetricSource } from "../live";
 import type { StoredJudgment } from "../live-cache";
 import type { JudgeSelection } from "../grader/selection";
+import { judgeRevisionMatches } from "../judge-revision";
 import { scoreOutcome } from "./outcome";
-import { buildEvidencePacket } from "./evidence";
 
 export type OutcomeProvenance = "heuristic" | "judged" | "unavailable";
 export type EvidenceProvenance = "judged" | "heuristic" | "observed" | "measured" | "inferred" | "mixed" | "unavailable";
@@ -19,20 +20,17 @@ export interface MetricEvidence {
 export type MetricEvidenceSet = Record<ImpactMetric, MetricEvidence>;
 
 export interface SessionPoint {
+  heuristicOutcome?: number;
+  heuristicOutcomeHasSignal?: boolean;
+  pathBytes?: number;
+  lineCount?: number;
+  sourceId?:string;
   sessionId: string;
-  /** Source-qualified identity is optional for legacy direct callers. */
-  sourceId?: string;
   at: number;
   source: string;
   model: string | null;
   path: string | null;
-  /** Parser revision hints used to fence evidence-bound judge receipts. */
-  pathBytes?: number;
-  lineCount?: number;
   outcome: number;
-  /** Heuristic baseline retained even when a judge replaces `outcome`. */
-  heuristicOutcome?: number;
-  heuristicOutcomeHasSignal?: boolean;
   outcomeHasSignal: boolean;
   outcomeProvenance: OutcomeProvenance;
   outcomeReasons: string[];
@@ -44,10 +42,42 @@ export interface SessionPoint {
   toolCallsPerTurn: number;
   subagentSpawns: number;
   durationMin: number;
+  /** Explicit source-qualified duration evidence; undefined preserves legacy callers. */
+  durationAvailable?: boolean;
   skills: string[];
   mcpServers: string[];
   judgeSelection?: JudgeSelection;
   judgePromptVersion?: number | null;
+}
+
+/** Exact instrument identity persisted with an LLM-judged outcome. */
+export interface JudgeMethodIdentity {
+  source: string;
+  model: string;
+  reasoningEffort: string | null;
+  promptVersion: number;
+}
+
+/** Missing or partial receipt metadata is deliberately not assigned a method. */
+export function judgeMethodIdentity(point: SessionPoint): JudgeMethodIdentity | undefined {
+  const selection = point.judgeSelection as Partial<JudgeSelection> | undefined;
+  if (!selection
+    || typeof selection.source !== "string" || !selection.source.trim()
+    || typeof selection.model !== "string" || !selection.model.trim()
+    || !Object.prototype.hasOwnProperty.call(selection, "reasoningEffort")
+    || (selection.reasoningEffort !== null && typeof selection.reasoningEffort !== "string")
+    || (typeof selection.reasoningEffort === "string" && !selection.reasoningEffort.trim())
+    || !Number.isInteger(point.judgePromptVersion) || (point.judgePromptVersion ?? 0) < 1) return undefined;
+  return {
+    source: selection.source,
+    model: selection.model,
+    reasoningEffort: selection.reasoningEffort as string | null,
+    promptVersion: point.judgePromptVersion!,
+  };
+}
+
+export function judgeMethodKey(method: JudgeMethodIdentity): string {
+  return JSON.stringify([method.source, method.model, method.reasoningEffort, method.promptVersion]);
 }
 
 export type MarkerKind = "skill" | "mcp" | "subagent" | "model";
@@ -101,6 +131,9 @@ export function judgmentMatchesSession(session: LiveSession, judgment: StoredJud
   // Pre-revision receipts used 0 as an informational timestamp. Keep those
   // readable for backwards compatibility; new receipts always persist mtime.
   if (!session.path || judgment.sessionId !== session.sessionId) return false;
+  if (judgment.contentFingerprint || judgment.sizeBytes != null) {
+    if (!judgeRevisionMatches(session.path, judgment)) return false;
+  }
   if (judgment.mtimeMs <= 0 && !judgment.revision && !judgment.evidenceDigest && !judgment.sourceId) return true;
   const sessionSourceId = (session as LiveSession & { sourceId?: string }).sourceId;
   if (judgment.sourceId && judgment.sourceId !== sessionSourceId) return false;
@@ -169,14 +202,14 @@ const mode = <T>(xs: T[]): T | null => {
  * score (provenance "judged") — a judged verdict always counts as a signal.
  */
 export function toPoints(
-  sessions: Array<LiveSession & { sourceLabel?: string }>,
+  sessions: Array<LiveSession & { sourceLabel?: string;sourceId?:string }>,
   judgments?: Map<string, StoredJudgment>,
 ): SessionPoint[] {
   return sessions
     .map((s) => {
       const o = scoreOutcome(s);
       const candidate = s.path ? judgments?.get(s.path) : undefined;
-      const j = candidate && judgmentMatchesSession(s, candidate, { verifyDigest: false }) && Number.isFinite(candidate.score) && candidate.score >= 0 && candidate.score <= 1
+      const j = candidate && judgmentMatchesSession(s, candidate) && Number.isFinite(candidate.score) && candidate.score >= 0 && candidate.score <= 1
         ? candidate
         : undefined;
       const costSource = s.metricSources?.cost ?? "missing";
@@ -188,16 +221,16 @@ export function toPoints(
           : false;
       return {
         sessionId: s.sessionId,
-        ...(typeof (s as { sourceId?: unknown }).sourceId === "string" ? { sourceId: (s as unknown as { sourceId: string }).sourceId } : {}),
+        ...(s.sourceId?{sourceId:s.sourceId}:{}),
         at: s.startedAt,
         source: s.sourceLabel ?? "?",
         model: s.model,
         path: s.path ?? null,
-        pathBytes: Number.isFinite(s.pathBytes) ? s.pathBytes : undefined,
-        lineCount: Number.isFinite(s.lineCount) ? s.lineCount : undefined,
-        outcome: j ? j.score : o.score,
+        pathBytes: s.pathBytes,
+        lineCount: s.lineCount,
         heuristicOutcome: o.score,
         heuristicOutcomeHasSignal: o.hasSignal,
+        outcome: j ? j.score : o.score,
         outcomeHasSignal: j ? true : o.hasSignal,
         outcomeProvenance: (j ? "judged" : o.hasSignal ? "heuristic" : "unavailable") as OutcomeProvenance,
         outcomeReasons: j ? j.reasons : o.reasons,
@@ -210,6 +243,8 @@ export function toPoints(
         toolCallsPerTurn: Number.isFinite(s.toolCallsPerTurn) ? s.toolCallsPerTurn : 0,
         subagentSpawns: Number.isFinite(s.subagentSpawns) ? Math.max(0, s.subagentSpawns) : 0,
         durationMin: Number.isFinite(s.durationMs) && s.durationMs >= 0 ? s.durationMs / 60000 : 0,
+        durationAvailable: (s.metricSources?.duration === "measured" || s.metricSources?.duration === "inferred")
+          && Number.isFinite(s.durationMs) && s.durationMs >= 0,
         skills: s.skillsUsed ?? [],
         mcpServers: s.mcpServersUsed ?? [],
       };
@@ -334,6 +369,8 @@ export interface OutcomeSeriesEvidence {
   coverage: number;
   pool: OutcomePool;
   provenance: OutcomeProvenance | "mixed";
+  method?: JudgeMethodIdentity;
+  excludedMixedJudgeCount?: number;
 }
 
 const emptyEvidence = (): MetricEvidence => ({ n: 0, provenance: "unavailable" });
@@ -376,11 +413,17 @@ function observedEvidence(points: SessionPoint[], pick: (p: SessionPoint) => num
   return { values, evidence: values.length ? { n: values.length, provenance: "observed" } : emptyEvidence() };
 }
 
+function durationAvailable(point: SessionPoint): boolean {
+  if (point.durationAvailable !== undefined) return point.durationAvailable && Number.isFinite(point.durationMin) && point.durationMin >= 0;
+  return Number.isFinite(point.durationMin);
+}
+
 function makeEvidenceSet(points: SessionPoint[], outcomePool: SessionPoint[]): MetricEvidenceSet {
   const toolErrors = observedEvidence(points, (p) => p.toolErrorRate);
   const toolCalls = observedEvidence(points, (p) => p.toolCallsPerTurn);
   const costs = costEvidence(points);
-  const duration = observedEvidence(points, (p) => p.durationMin);
+  const durationPoints = points.filter(durationAvailable);
+  const duration = observedEvidence(durationPoints, (p) => p.durationMin);
   return {
     outcome: outcomeEvidence(outcomePool),
     toolErrorRate: toolErrors.evidence,
@@ -391,9 +434,10 @@ function makeEvidenceSet(points: SessionPoint[], outcomePool: SessionPoint[]): M
   };
 }
 
-function aggregate(points: SessionPoint[]): {
+function aggregate(points: SessionPoint[], outcomePointsOverride?: SessionPoint[]): {
   agg: MetricAgg;
   outcomePool: OutcomePool;
+  outcomePoints: SessionPoint[];
   outcomeSampleSize: number;
   signalCount: number;
   judgedCount: number;
@@ -404,13 +448,15 @@ function aggregate(points: SessionPoint[]): {
   const judged = points.filter((p) => p.outcomeProvenance === "judged");
   const withSignal = points.filter((p) => p.outcomeHasSignal);
   const useJudged = judged.length >= MIN_JUDGED_FOR_MEDIAN;
-  const outcomePool = useJudged ? judged : withSignal;
+  const outcomePoints = outcomePointsOverride ?? (useJudged ? judged : withSignal);
+  const selectedJudged = outcomePoints.length > 0 && outcomePoints.every((p) => p.outcomeProvenance === "judged");
   const toolErrors = observedEvidence(points, (p) => p.toolErrorRate);
   const toolCalls = observedEvidence(points, (p) => p.toolCallsPerTurn);
   const costs = costEvidence(points);
-  const duration = observedEvidence(points, (p) => p.durationMin);
+  const durationPoints = points.filter(durationAvailable);
+  const duration = observedEvidence(durationPoints, (p) => p.durationMin);
   const agg: MetricAgg = {
-    outcome: median(outcomePool.map((p) => p.outcome)),
+    outcome: median(outcomePoints.map((p) => p.outcome)),
     toolErrorRate: median(toolErrors.values),
     costUsd: median(costs.values),
     toolCallsPerTurn: median(toolCalls.values),
@@ -419,11 +465,12 @@ function aggregate(points: SessionPoint[]): {
   };
   return {
     agg,
-    outcomePool: useJudged ? "judged" : "signal",
-    outcomeSampleSize: outcomePool.length,
+    outcomePool: selectedJudged ? "judged" : "signal",
+    outcomePoints,
+    outcomeSampleSize: outcomePoints.length,
     signalCount: withSignal.length,
     judgedCount: judged.length,
-    evidence: makeEvidenceSet(points, outcomePool),
+    evidence: makeEvidenceSet(points, outcomePoints),
   };
 }
 
@@ -488,17 +535,60 @@ export function markerImpact(points: SessionPoint[], marker: Marker, window = 20
     before = [];
     after = [];
   }
-  const beforeSummary = aggregate(before);
-  const afterSummary = aggregate(after);
+  const minN = Number.isInteger(minSamples) && minSamples >= 1 ? minSamples : 5;
+  const beforeMethods = new Map<string, { method: JudgeMethodIdentity; points: SessionPoint[] }>();
+  const afterMethods = new Map<string, { method: JudgeMethodIdentity; points: SessionPoint[] }>();
+  for (const point of before) {
+    if (point.outcomeProvenance !== "judged") continue;
+    const method = judgeMethodIdentity(point);
+    if (!method) continue;
+    const key = judgeMethodKey(method);
+    const entry = beforeMethods.get(key) ?? { method, points: [] };
+    entry.points.push(point);
+    beforeMethods.set(key, entry);
+  }
+  for (const point of after) {
+    if (point.outcomeProvenance !== "judged") continue;
+    const method = judgeMethodIdentity(point);
+    if (!method) continue;
+    const key = judgeMethodKey(method);
+    const entry = afterMethods.get(key) ?? { method, points: [] };
+    entry.points.push(point);
+    afterMethods.set(key, entry);
+  }
+  // Prefer a shared, fully identified judge instrument only when both windows
+  // have enough of that exact method. This prevents backend/model/prompt shifts
+  // from becoming apparent outcome changes.
+  const commonMethod = [...beforeMethods.entries()]
+    .map(([key, entry]) => ({ key, ...entry, after: afterMethods.get(key)?.points ?? [] }))
+    .filter((entry) => entry.points.length >= MIN_JUDGED_FOR_MEDIAN && entry.after.length >= MIN_JUDGED_FOR_MEDIAN)
+    .sort((a, b) => b.points.length + b.after.length - a.points.length - a.after.length || a.key.localeCompare(b.key))[0];
+  const heuristicBefore = before.filter((p) => p.outcomeProvenance === "heuristic");
+  const heuristicAfter = after.filter((p) => p.outcomeProvenance === "heuristic");
+  const useHeuristicFallback = !commonMethod && heuristicBefore.length >= minN && heuristicAfter.length >= minN;
+  const beforeSummary = aggregate(before, commonMethod?.points ?? (useHeuristicFallback ? heuristicBefore : undefined));
+  const afterSummary = aggregate(after, commonMethod?.after ?? (useHeuristicFallback ? heuristicAfter : undefined));
   const { agg: a, outcomePool: poolBefore } = beforeSummary;
   const { agg: b, outcomePool: poolAfter } = afterSummary;
-  const minN = Number.isInteger(minSamples) && minSamples >= 1 ? minSamples : 5;
   const windowComparable = before.length > 0 && after.length > 0;
   const adoptionComparable = marker.observedIn !== "child"
     && (marker.topLevelSessionCount ?? marker.sessionCount) > 0
     && validBoundary;
   const beforeEvidence = beforeSummary.evidence;
   const afterEvidence = afterSummary.evidence;
+  const selectedInstrument = (outcomePoints: SessionPoint[]): string | null => {
+    if (!outcomePoints.length) return null;
+    if (outcomePoints.every((p) => p.outcomeProvenance === "heuristic")) return "heuristic";
+    if (!outcomePoints.every((p) => p.outcomeProvenance === "judged")) return null;
+    const keys = new Set(outcomePoints.map((p) => {
+      const method = judgeMethodIdentity(p);
+      return method ? judgeMethodKey(method) : null;
+    }));
+    return keys.size === 1 && !keys.has(null) ? [...keys][0] ?? null : null;
+  };
+  const beforeInstrument = selectedInstrument(beforeSummary.outcomePoints);
+  const afterInstrument = selectedInstrument(afterSummary.outcomePoints);
+  const sameOutcomeInstrument = beforeInstrument !== null && beforeInstrument === afterInstrument;
   const sameProvenance = (metric: ImpactMetric) => {
     const left = beforeEvidence[metric];
     const right = afterEvidence[metric];
@@ -508,7 +598,7 @@ export function markerImpact(points: SessionPoint[], marker: Marker, window = 20
       && left.provenance !== "unavailable";
   };
   const metricComparable: Record<ImpactMetric, boolean> = {
-    outcome: sameProvenance("outcome") && adoptionComparable,
+    outcome: sameProvenance("outcome") && sameOutcomeInstrument && adoptionComparable,
     toolErrorRate: sameProvenance("toolErrorRate") && windowComparable,
     costUsd: sameProvenance("costUsd") && windowComparable,
     toolCallsPerTurn: sameProvenance("toolCallsPerTurn") && windowComparable,
@@ -554,6 +644,9 @@ export function markerImpact(points: SessionPoint[], marker: Marker, window = 20
     || afterEvidence.outcome.provenance === "mixed") {
     confounds.push(`outcome evidence provenance differs (${beforeEvidence.outcome.provenance} before / ${afterEvidence.outcome.provenance} after)`);
   }
+  if (!sameOutcomeInstrument && beforeEvidence.outcome.n > 0 && afterEvidence.outcome.n > 0) {
+    confounds.push("outcome evidence uses mixed or unknown judge methods across the comparison windows");
+  }
   if (!outcomeComparable && beforeSummary.outcomeSampleSize > 0 && afterSummary.outcomeSampleSize > 0) {
     const reason = adoptionComparable ? "thin or mixed-provenance outcome evidence" : "outcome attribution unavailable";
     confounds.push(`${reason} (${beforeSummary.outcomeSampleSize} before / ${afterSummary.outcomeSampleSize} after usable scores)`);
@@ -581,14 +674,8 @@ export function markerImpact(points: SessionPoint[], marker: Marker, window = 20
     }
   }
 
-  const outcomeValuesBefore = (beforeSummary.outcomePool === "judged"
-    ? before.filter((p) => p.outcomeProvenance === "judged")
-    : before.filter((p) => p.outcomeHasSignal))
-    .filter((p) => Number.isFinite(p.outcome)).map((p) => p.outcome);
-  const outcomeValuesAfter = (afterSummary.outcomePool === "judged"
-    ? after.filter((p) => p.outcomeProvenance === "judged")
-    : after.filter((p) => p.outcomeHasSignal))
-    .filter((p) => Number.isFinite(p.outcome)).map((p) => p.outcome);
+  const outcomeValuesBefore = beforeSummary.outcomePoints.filter((p) => Number.isFinite(p.outcome)).map((p) => p.outcome);
+  const outcomeValuesAfter = afterSummary.outcomePoints.filter((p) => Number.isFinite(p.outcome)).map((p) => p.outcome);
   const pooledVariance = (left: number[], right: number[]): number => {
     const n = left.length + right.length;
     if (n < 3) return 0;
@@ -617,7 +704,8 @@ export function markerImpact(points: SessionPoint[], marker: Marker, window = 20
   const outcomeEvidencePresent = beforeEvidence.outcome.n > 0 && afterEvidence.outcome.n > 0;
   const outcomeProvenanceMixed = beforeEvidence.outcome.provenance === "mixed"
     || afterEvidence.outcome.provenance === "mixed"
-    || beforeEvidence.outcome.provenance !== afterEvidence.outcome.provenance;
+    || beforeEvidence.outcome.provenance !== afterEvidence.outcome.provenance
+    || !sameOutcomeInstrument;
   const comparability: MarkerImpact["comparability"] = !adoptionComparable
     ? marker.observedIn === "child" ? "child-only" : "unavailable"
     : !windowComparable || !outcomeEvidencePresent

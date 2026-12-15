@@ -202,6 +202,7 @@ export function SessionDrawer({
   redact,
   users,
   onClose,
+  openerRef,
   onNavigate,
   hasPrev,
   hasNext,
@@ -213,6 +214,7 @@ export function SessionDrawer({
   redact: boolean;
   users: ReadonlySet<string>;
   onClose: () => void;
+  openerRef?: React.RefObject<HTMLButtonElement | null>;
   /** Move the drawer to the adjacent session in the current visible order. */
   onNavigate?: (delta: 1 | -1) => void;
   hasPrev?: boolean;
@@ -231,7 +233,7 @@ export function SessionDrawer({
   const [closing, setClosing] = useState(false);
   const dialogRef = useRef<HTMLDivElement>(null);
   const detailRequestRef = useRef(0);
-  useFocusTrap(dialogRef, true);
+  useFocusTrap(dialogRef, true, openerRef);
   const detailsReady = detailSession?.path === listSession.path && detailSession?.sessionId === listSession.sessionId;
   const detailRefreshing = detailsReady && detailStatus === "loading";
   const detailRefreshFailed = detailsReady && (detailStatus === "error" || detailStatus === "unavailable");
@@ -307,51 +309,25 @@ export function SessionDrawer({
     return () => cancelAnimationFrame(id);
   }, []);
 
-  // Modal focus contract: on open, move focus into the dialog; on close, restore it to
-  // the element that opened the drawer; while open, keep Tab cycling inside the dialog.
-  const previouslyFocusedRef = useRef<HTMLElement | null>(null);
-  useEffect(() => {
-    previouslyFocusedRef.current = document.activeElement as HTMLElement | null;
-    const raf = requestAnimationFrame(() => {
-      const first = dialogRef.current?.querySelector<HTMLElement>(
-        "button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])",
-      );
-      first?.focus();
-    });
-    return () => {
-      cancelAnimationFrame(raf);
-      previouslyFocusedRef.current?.focus?.();
-    };
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const requestClose = useCallback(() => {
+    if (closeTimer.current !== null) return;
+    setClosing(true);
+    closeTimer.current = setTimeout(() => onCloseRef.current(), 180);
+  }, []);
+  useEffect(() => () => {
+    if (closeTimer.current !== null) clearTimeout(closeTimer.current);
   }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (isEditableTarget(e.target)) return;
+      if (e.defaultPrevented || e.isComposing) return;
       if (e.key === "Escape") {
-        if (closing) return;
-        setClosing(true);
-        setTimeout(() => onCloseRef.current(), 180);
+        e.preventDefault();
+        requestClose();
+      } else if (closing || isEditableTarget(e.target)) {
         return;
-      }
-      if (closing) return;
-      if (e.key === "Tab" && dialogRef.current) {
-        // Focus trap: cycle Tab within the dialog surface.
-        const focusables = dialogRef.current.querySelectorAll<HTMLElement>(
-          "button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])",
-        );
-        if (focusables.length === 0) return;
-        const first = focusables[0];
-        const last = focusables[focusables.length - 1];
-        if (e.shiftKey && document.activeElement === first) {
-          e.preventDefault();
-          last.focus();
-        } else if (!e.shiftKey && document.activeElement === last) {
-          e.preventDefault();
-          first.focus();
-        }
-        return;
-      }
-      if (e.key === "ArrowDown" || e.key === "ArrowRight") {
+      } else if (e.key === "ArrowDown" || e.key === "ArrowRight") {
         e.preventDefault();
         onNavigateRef.current?.(1);
       } else if (e.key === "ArrowUp" || e.key === "ArrowLeft") {
@@ -361,13 +337,7 @@ export function SessionDrawer({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [closing]);
-
-  const requestClose = () => {
-    if (closing) return;
-    setClosing(true);
-    setTimeout(() => onCloseRef.current(), 180);
-  };
+  }, [closing, requestClose]);
 
   // Tracks which transcript the current `turns` belong to, so a poll-driven
   // refresh of the SAME session updates in place instead of flashing the
@@ -468,6 +438,7 @@ export function SessionDrawer({
                 </button>
               </div>
             )}
+            {transcriptHref && <a href={transcriptHref.replace("/collection/session?", "/collection/replay?")} className="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-bd px-3 text-xs text-accent-soft hover:bg-bg-elev">Replay session</a>}
             {transcriptHref && (
               <a
                 href={transcriptHref}
@@ -638,8 +609,8 @@ export function SessionDrawer({
                       <div key={tool.name} className="grid grid-cols-[minmax(0,1fr)_36px_36px_36px_36px_24px] items-center gap-1 py-2 text-[11px] sm:grid-cols-[minmax(0,1fr)_56px_56px_56px_56px_28px] sm:gap-2 sm:py-1.5 sm:text-xs">
                         <span className="truncate mono text-[11px] text-fg" title={tool.name}>{tool.name}</span>
                         <span className="mono tabular-nums text-right text-fg-muted">{tool.calls}</span>
-                        <span className="mono tabular-nums text-right text-fg-muted">{dur ? fmtMs(dur.p50Ms) : "—"}</span>
-                        <span className="mono tabular-nums text-right text-fg-muted">{dur ? fmtMs(dur.p95Ms) : "—"}</span>
+                        <span className="mono tabular-nums text-right text-fg-muted">{dur ? <span title={dur.percentileSamples ? `First ${dur.percentileSamples} of ${dur.count} timings` : undefined}>{dur.percentileSamples ? "~" : ""}{fmtMs(dur.p50Ms)}</span> : "—"}</span>
+                        <span className="mono tabular-nums text-right text-fg-muted">{dur ? <span title={dur.percentileSamples ? `First ${dur.percentileSamples} of ${dur.count} timings` : undefined}>{dur.percentileSamples ? "~" : ""}{fmtMs(dur.p95Ms)}</span> : "—"}</span>
                         <span className="mono tabular-nums text-right text-fg-dim">{dur ? fmtMs(dur.maxMs) : "—"}</span>
                         <span className={clsx("mono tabular-nums text-right", tool.errors > 0 ? "text-err" : "text-fg-dim")}>{tool.errors}</span>
                       </div>

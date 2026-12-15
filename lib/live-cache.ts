@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import Database from "better-sqlite3";
 import path from "node:path";
 import fs from "node:fs";
@@ -11,13 +12,16 @@ import type { JudgeSelection } from "./grader/selection";
  * Session files are append-only and large (hundreds of MB); parsing the full
  * history cold takes ~20s and the in-memory cache dies with the process. This
  * SQLite cache survives restarts, so uncapped full-history scans (Collection
- * totals, the Timeline) are cheap after the first pass. The whole file is
- * disposable — deleting it just forces a re-parse.
+ * totals, the Timeline) are cheap after the first pass. Preserve the file. It also contains judgments and
+ * summaries for archived sessions whose sources may have been pruned.
  *
  * Bump PARSER_VERSION whenever parseLiveSession's output changes shape or
  * semantics; stale-version rows are ignored and overwritten.
  */
-export const PARSER_VERSION = 25; // v25: lossless compound windows, full transcript text, native agent source projections
+// Summary v27 tracks late maxima beyond the bounded per-tool percentile sample.
+// Replay event identities and the semantic transcript format remain at v26.
+export const PARSER_VERSION = 27;
+export const TRANSCRIPT_PARSER_VERSION = 26; // v26: ordered compound blocks and source-provenanced replay; v25: lossless replay record positions and cursor continuation; v24: tolerant flat/wrapped/redacted reasoning normalization; v23: Codex custom/tool-search call coverage
 
 /** Bump whenever transcript-to-search text extraction semantics change. */
 export const FTS_INDEX_VERSION = 6; // v6: bounded reasoning/thinking evidence plus source-aware pending invalidation
@@ -54,12 +58,16 @@ function openCacheDb(): Database.Database {
   conn.pragma("busy_timeout = 5000");
   try { conn.pragma("journal_mode = WAL"); } catch {}
   conn.pragma("synchronous = NORMAL");
+  conn.pragma("mmap_size = 268435456");
   // Bound sidecar growth without forcing fsync-per-row. The auto-checkpoint
   // threshold is pages (~4 MiB at SQLite's default 4 KiB page size); the
   // journal limit keeps a reset WAL from lingering as a large sparse file.
   conn.pragma("wal_autocheckpoint = 1000");
   conn.pragma("journal_size_limit = 8388608");
   conn.exec(SCHEMA);
+  // Pruned file discovery only needs paths. Keep the large session JSON
+  // overflow pages off the query path, including for case-insensitive LIKE.
+  conn.exec("CREATE INDEX IF NOT EXISTS cached_history_paths ON session_cache(file COLLATE NOCASE,file) WHERE session_json IS NOT NULL");
   // Additive migration: pre-v20 rows only keyed by file/stat. Their empty
   // context is a safe one-time miss for context-aware reads and is overwritten
   // after the first re-parse; no destructive table rebuild is needed.
@@ -67,6 +75,8 @@ function openCacheDb(): Database.Database {
   // Additive migration for DBs created before prompt versioning existed.
   try { conn.exec("ALTER TABLE outcome_judgments ADD COLUMN prompt_version INTEGER"); } catch {}
   try { conn.exec("ALTER TABLE outcome_judgments ADD COLUMN selection_json TEXT"); } catch {}
+  try { conn.exec("ALTER TABLE outcome_judgments ADD COLUMN size_bytes INTEGER"); } catch {}
+  try { conn.exec("ALTER TABLE outcome_judgments ADD COLUMN content_fingerprint TEXT"); } catch {}
   try { conn.exec("ALTER TABLE outcome_judgments ADD COLUMN evidence_digest TEXT"); } catch {}
   try { conn.exec("ALTER TABLE outcome_judgments ADD COLUMN evidence_version TEXT"); } catch {}
   try { conn.exec("ALTER TABLE outcome_judgments ADD COLUMN revision TEXT"); } catch {}
@@ -143,7 +153,22 @@ function isPlausibleCachedSession(s: unknown): boolean {
   return true;
 }
 
+// Derived tool counts only. Keep at most one revision for each Hermes ledger.
+export function cachedToolMix(file: string, revision: string): string | undefined {
+  try {
+    const value = getCacheDb()?.prepare("SELECT counts FROM hermes_tool_mix WHERE file=? AND revision=?").pluck().get(file, revision);
+    return typeof value === "string" ? value : undefined;
+  } catch { return undefined; }
+}
+
+export function saveToolMix(file: string, revision: string, counts: string) {
+  try {
+    getCacheDb()?.prepare("INSERT OR REPLACE INTO hermes_tool_mix(file,revision,counts) VALUES (?,?,?)").run(file, revision, counts);
+  } catch { /* A derived cache failure must not hide a readable ledger. */ }
+}
+
 const SCHEMA = `
+CREATE TABLE IF NOT EXISTS hermes_tool_mix(file TEXT PRIMARY KEY, revision TEXT NOT NULL, counts TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS session_cache (
   file TEXT PRIMARY KEY,
   mtime_ms REAL NOT NULL,
@@ -156,6 +181,8 @@ CREATE TABLE IF NOT EXISTS outcome_judgments (
   file TEXT PRIMARY KEY,
   session_id TEXT,
   mtime_ms REAL NOT NULL,
+  size_bytes INTEGER,
+  content_fingerprint TEXT,
   score REAL NOT NULL,
   reasons_json TEXT NOT NULL,
   judge TEXT NOT NULL,
@@ -171,6 +198,10 @@ CREATE TABLE IF NOT EXISTS outcome_judgments (
   evidence_ids_json TEXT,
   contradiction_ids_json TEXT,
   dimensions_json TEXT
+);
+CREATE TABLE IF NOT EXISTS insufficient_judgments (
+  file TEXT PRIMARY KEY,
+  review_json TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS judge_receipts (
   receipt_id TEXT PRIMARY KEY,
@@ -334,20 +365,54 @@ export function listCachedFilesUnder(prefixes: string[]): string[] {
   }
 }
 
+// Reuse immutable archived parses across successive collection generations.
+// Hash the actual SQLite value so an in-place edit cannot reuse stale fields.
+// Bound both object count and the amount of serialized input represented.
+const archivedRows = new Map<string, { digest:string; session:LiveSession; bytes:number }>();
+let archivedBytes = 0;
+function forgetArchiveRow(file:string) {
+  archivedBytes -= archivedRows.get(file)?.bytes ?? 0;
+  archivedRows.delete(file);
+}
+
 /** Hydrate specific cached sessions by primary key (post-filter companion to listCachedFilesUnder). */
-export function getCachedSessionRows(files: string[]): Array<{ file: string; session: LiveSession; parserVersion: number }> {
+export function getCachedSessionRows(files: string[], reuse = true): Array<{ file: string; session: LiveSession; parserVersion: number }> {
   const conn = getCacheDb();
   if (!conn || files.length === 0) return [];
   const out: Array<{ file: string; session: LiveSession; parserVersion: number }> = [];
-  for (const file of files) {
-    try {
-      const row = stmt(conn, "SELECT session_json, parser_version FROM session_cache WHERE file = ?")
-        .get(file) as { session_json: string | null; parser_version: number } | undefined;
-      if (!row || row.session_json == null) continue;
-      const session = JSON.parse(row.session_json) as LiveSession;
-      if (isPlausibleCachedSession(session)) out.push({ file, session, parserVersion: row.parser_version });
-    } catch {}
-  }
+  // One consistent SQLite snapshot per batch. A disposable dashboard worker
+  // has no second generation to reuse, so avoid hashing and retaining every row.
+  const read = stmt(conn, "SELECT session_json, parser_version FROM session_cache WHERE file = ?");
+  const batch = () => {
+    for (const file of files) {
+      try {
+        const row = read.get(file) as { session_json: string | null; parser_version: number } | undefined;
+        if (!row || row.session_json == null) { forgetArchiveRow(file); continue; }
+        if (!reuse) {
+          const session = JSON.parse(row.session_json) as LiveSession;
+          if (isPlausibleCachedSession(session)) out.push({file,session,parserVersion:row.parser_version});
+          continue;
+        }
+        const digest = createHash("sha256").update(row.session_json).digest("base64");
+        const hit = archivedRows.get(file);
+        if (hit?.digest === digest) {
+          out.push({file, session:hit.session, parserVersion:row.parser_version});
+          continue;
+        }
+        forgetArchiveRow(file);
+        const session = JSON.parse(row.session_json) as LiveSession;
+        if (!isPlausibleCachedSession(session)) continue;
+        out.push({file, session, parserVersion:row.parser_version});
+        const bytes = Buffer.byteLength(row.session_json);
+        if (bytes <= 256 * 1024 && archivedRows.size < 4096 && archivedBytes + bytes <= 48 * 1024 * 1024) {
+          archivedRows.set(file, {digest,session,bytes});
+          archivedBytes += bytes;
+        }
+      } catch {}
+    }
+  };
+  if (conn.inTransaction || files.length === 1) batch();
+  else conn.transaction(batch)();
   return out;
 }
 
@@ -355,6 +420,9 @@ export interface StoredJudgment {
   file: string;
   sessionId: string | null;
   mtimeMs: number;
+  sizeBytes?: number;
+  /** Bounded head/middle/tail identity, not a full-file integrity hash. */
+  contentFingerprint?: string;
   score: number; // 0..1
   reasons: string[];
   judge: string; // "harness/model" that produced it
@@ -397,6 +465,33 @@ export interface StoredJudgeReceipt {
   createdAt: number;
 }
 
+/** A valid provider review whose source evidence cannot establish a score. */
+export type InsufficientJudgment = Omit<StoredJudgment, "score"> & { score: null };
+
+export function loadInsufficientJudgments(): Map<string, InsufficientJudgment> {
+  const out = new Map<string, InsufficientJudgment>();
+  const conn = getCacheDb();
+  if (!conn) return out;
+  try {
+    for (const row of conn.prepare("SELECT file, review_json FROM insufficient_judgments").all() as Array<{ file: string; review_json: string }>) {
+      try { const review = JSON.parse(row.review_json); if (review.score === null) out.set(row.file, review); } catch {}
+    }
+  } catch {}
+  return out;
+}
+
+export function saveInsufficientJudgment(review: InsufficientJudgment, opts: { leaseId?: string | null } = {}): boolean {
+  const conn = getCacheDb();
+  if (!conn) return false;
+  try {
+    return conn.transaction(() => {
+      if (opts.leaseId != null && !judgeJobLeaseOwnedOnConnection(conn, opts.leaseId)) return false;
+      return conn.prepare("INSERT INTO insufficient_judgments (file, review_json) VALUES (?, ?) ON CONFLICT(file) DO UPDATE SET review_json = excluded.review_json")
+        .run(review.file, JSON.stringify(review)).changes === 1;
+    }).immediate();
+  } catch { return false; }
+}
+
 function safeParseSelection(value: string): JudgeSelection | undefined {
   try {
     const parsed = JSON.parse(value) as Partial<JudgeSelection>;
@@ -413,7 +508,7 @@ export function loadJudgments(): Map<string, StoredJudgment> {
   try {
     const rows = conn.prepare("SELECT * FROM outcome_judgments").all() as Array<{
       file: string; session_id: string | null; mtime_ms: number; score: number;
-      reasons_json: string; judge: string; judged_at: number; prompt_version: number | null; selection_json: string | null;
+      reasons_json: string; judge: string; judged_at: number; prompt_version: number | null; selection_json: string | null; size_bytes: number | null; content_fingerprint: string | null;
       evidence_digest?: string | null; evidence_version?: string | null; revision?: string | null; source_id?: string | null;
       verdict_status?: string | null; confidence?: string | null; evidence_ids_json?: string | null; contradiction_ids_json?: string | null;
     }>;
@@ -424,6 +519,8 @@ export function loadJudgments(): Map<string, StoredJudgment> {
         file: r.file,
         sessionId: r.session_id,
         mtimeMs: r.mtime_ms,
+        ...(r.size_bytes != null ? { sizeBytes: r.size_bytes } : {}),
+        ...(r.content_fingerprint ? { contentFingerprint: r.content_fingerprint } : {}),
         score: r.score,
         reasons,
         judge: r.judge,
@@ -626,27 +723,31 @@ export function saveJudgment(j: StoredJudgment, opts: { leaseId?: string | null 
   try {
     const write = () => {
       if (opts.leaseId != null && !judgeJobLeaseOwnedOnConnection(conn, opts.leaseId)) return false;
-      return conn
+      const saved = conn
         .prepare(
           `INSERT INTO outcome_judgments
-             (file, session_id, mtime_ms, score, reasons_json, judge, judged_at, prompt_version, selection_json,
+             (file, session_id, mtime_ms, score, reasons_json, judge, judged_at, prompt_version, selection_json, size_bytes, content_fingerprint,
               evidence_digest, evidence_version, revision, source_id, verdict_status, confidence, evidence_ids_json, contradiction_ids_json)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(file) DO UPDATE SET session_id = excluded.session_id, mtime_ms = excluded.mtime_ms,
              score = excluded.score, reasons_json = excluded.reasons_json, judge = excluded.judge,
              judged_at = excluded.judged_at, prompt_version = excluded.prompt_version, selection_json = excluded.selection_json,
-             evidence_digest = excluded.evidence_digest, evidence_version = excluded.evidence_version, revision = excluded.revision,
+             size_bytes = excluded.size_bytes, content_fingerprint = excluded.content_fingerprint, evidence_digest = excluded.evidence_digest, evidence_version = excluded.evidence_version, revision = excluded.revision,
              source_id = excluded.source_id, verdict_status = excluded.verdict_status, confidence = excluded.confidence,
              evidence_ids_json = excluded.evidence_ids_json, contradiction_ids_json = excluded.contradiction_ids_json`,
         )
         .run(
           j.file, j.sessionId, j.mtimeMs, j.score, JSON.stringify(j.reasons), j.judge, j.judgedAt, j.promptVersion ?? null,
-          j.selection ? JSON.stringify(j.selection) : null, j.evidenceDigest ?? null, j.evidenceVersion ?? null, j.revision ?? null,
+          j.selection ? JSON.stringify(j.selection) : null, j.sizeBytes ?? null, j.contentFingerprint ?? null, j.evidenceDigest ?? null, j.evidenceVersion ?? null, j.revision ?? null,
           j.sourceId ?? null, j.verdictStatus ?? "pass", j.confidence ?? null, JSON.stringify(j.evidenceIds ?? []), JSON.stringify(j.contradictionEvidenceIds ?? []),
         )
         .changes === 1;
+      if (saved) conn.prepare("DELETE FROM insufficient_judgments WHERE file = ?").run(j.file);
+      return saved;
     };
-    return opts.leaseId == null ? write() : conn.transaction(write)() === true;
+    // Reserve the writer before reading the fence: a concurrent heartbeat
+    // must not invalidate a deferred read snapshot when we upsert the receipt.
+    return conn.transaction(write).immediate() === true;
   } catch {
     return false;
   }
@@ -936,7 +1037,9 @@ export function claimJudgeJob(job: StoredJudgeJob, opts: { takeoverLeaseId?: str
       );
       return result.changes === 1;
     });
-    return tx() === true;
+    // Heartbeats write from another connection. Acquire the writer before
+    // reading the current lease so takeover cannot hit a read-upgrade race.
+    return tx.immediate() === true;
   } catch {
     return false;
   }
@@ -1058,6 +1161,7 @@ export interface FtsDoc {
 }
 
 export interface FtsHit {
+  sessionId?:string;
   file: string;
   sourceId: string;
   project: string;
@@ -1102,9 +1206,9 @@ export function ftsIndexedFiles(): Map<string, { mtimeMs: number; size: number; 
 }
 
 /** (Re-)index one file's extracted text. Replaces any previous rows for the file. */
-export function ftsUpsert(doc: FtsDoc, mtimeMs: number, size: number, contentFingerprint?: string): void {
+export function ftsUpsert(doc: FtsDoc, mtimeMs: number, size: number, contentFingerprint?: string): boolean {
   const conn = getCacheDb();
-  if (!conn) return;
+  if (!conn) return false;
   try {
     const previous = conn.prepare("SELECT mtime_ms, size, index_version, content_fingerprint, source_id, fts_rowid FROM fts_meta WHERE file = ?").get(doc.file) as
       | { mtime_ms: number; size: number; index_version: number; content_fingerprint: string | null; source_id: string | null; fts_rowid: number | null }
@@ -1121,7 +1225,7 @@ export function ftsUpsert(doc: FtsDoc, mtimeMs: number, size: number, contentFin
         ? !previous.content_fingerprint
         : previous.content_fingerprint === contentFingerprint) &&
       conn.prepare("SELECT 1 FROM session_fts WHERE rowid = ?").get(previous.fts_rowid)
-    ) return;
+    ) return true;
 
     // Enforce the excerpt bound at the durable-storage boundary as well as in
     // the producer. Head+tail preserves both task framing and final outcomes.
@@ -1151,7 +1255,8 @@ export function ftsUpsert(doc: FtsDoc, mtimeMs: number, size: number, contentFin
         .run(doc.file, mtimeMs, size, Date.now(), Number(inserted.lastInsertRowid), FTS_INDEX_VERSION, contentFingerprint ?? "", doc.sourceId);
     });
     tx();
-  } catch {}
+    return true;
+  } catch { return false; }
 }
 
 /**
@@ -1172,18 +1277,19 @@ export function toFtsMatch(q: string): string {
     .join(" ");
 }
 
-export function ftsSearch(q: string, limit = 50): FtsHit[] {
+export function ftsSearch(q: string, limit = 50, excludeLegacy = false): FtsHit[] {
   const conn = getCacheDb();
   const match = toFtsMatch(q);
   if (!conn || !match) return [];
   const safeLimit = Number.isFinite(limit) ? Math.max(1, Math.min(Math.trunc(limit), 200)) : 50;
   try {
+    const ledger=conn.prepare("SELECT 1 FROM sqlite_master WHERE name='ledger_search'").get();
     const rows = conn
       .prepare(
         `SELECT file, source_id, project, title, at,
                 snippet(session_fts, 0, '«', '»', ' … ', 14) AS snip_user,
                 snippet(session_fts, 1, '«', '»', ' … ', 14) AS snip_assistant
-         FROM session_fts WHERE session_fts MATCH ? ORDER BY rank LIMIT ?`,
+         FROM session_fts WHERE session_fts MATCH ? ${ledger?"AND (source_id NOT IN (SELECT DISTINCT json_extract(substr(file,8),'$[0]') FROM ledger_search) OR file IN (SELECT file FROM ledger_search))":""} ${excludeLegacy?"AND source_id <> 'ncode'":""} ORDER BY rank LIMIT ?`,
       )
       .all(match, safeLimit) as Array<{
       file: string; source_id: string; project: string; title: string; at: number;
@@ -1192,6 +1298,7 @@ export function ftsSearch(q: string, limit = 50): FtsHit[] {
     return rows.map((r) => ({
       file: r.file,
       sourceId: r.source_id,
+      ...(r.file.startsWith("ledger:")?{sessionId:JSON.parse(r.file.slice(7))[1]}:{}),
       project: r.project,
       title: r.title,
       at: Number(r.at) || 0,
@@ -1205,6 +1312,8 @@ export function ftsSearch(q: string, limit = 50): FtsHit[] {
 
 /** Test hook: point the cache at a scratch connection (schema applied), or reset with null. */
 export function _setCacheDbForTest(conn: Database.Database | null): void {
+  archivedRows.clear();
+  archivedBytes = 0;
   if (conn) conn.exec(SCHEMA);
   db = conn;
   dbFailed = false;
@@ -1213,4 +1322,69 @@ export function _setCacheDbForTest(conn: Database.Database | null): void {
   // lazily on owner mismatch, but dropping them now releases the old handles.
   stmtOwner = null;
   stmtCache = new Map();
+}
+
+// One revision per cached file, including pruned rows. Triggers run in the
+// writer's transaction, including writes from another process. A new journal
+// gets a fresh epoch so a replaced database cannot reuse an old projection.
+let journalConnection: Database.Database | undefined;
+export function telemetryRevisions() {
+  const conn=getCacheDb();
+  if (!conn) return null;
+  try {
+    if (conn!==journalConnection) {
+      conn.transaction(()=>{
+        conn.exec(`
+          CREATE TABLE IF NOT EXISTS telemetry_changes(file TEXT PRIMARY KEY, token TEXT NOT NULL);
+          CREATE TABLE IF NOT EXISTS telemetry_epoch(id INTEGER PRIMARY KEY, token TEXT NOT NULL);
+          INSERT OR IGNORE INTO telemetry_epoch VALUES(1,hex(randomblob(16)));
+          CREATE TRIGGER IF NOT EXISTS telemetry_insert AFTER INSERT ON session_cache BEGIN
+            INSERT INTO telemetry_changes VALUES(new.file,hex(randomblob(16))) ON CONFLICT(file) DO UPDATE SET token=excluded.token;
+          END;
+          CREATE TRIGGER IF NOT EXISTS telemetry_update AFTER UPDATE ON session_cache BEGIN
+            DELETE FROM telemetry_changes WHERE file=old.file;
+            INSERT INTO telemetry_changes VALUES(new.file,hex(randomblob(16))) ON CONFLICT(file) DO UPDATE SET token=excluded.token;
+          END;
+          CREATE TRIGGER IF NOT EXISTS telemetry_delete AFTER DELETE ON session_cache BEGIN
+            DELETE FROM telemetry_changes WHERE file=old.file;
+          END;
+        `);
+        if (!conn.prepare("SELECT 1 FROM telemetry_changes LIMIT 1").get()) {
+          conn.exec("INSERT INTO telemetry_changes SELECT file,hex(randomblob(16)) FROM session_cache");
+        }
+      })();
+      journalConnection=conn;
+    }
+    const epoch=conn.prepare("SELECT token FROM telemetry_epoch WHERE id=1").pluck().get() as string;
+    const rows=conn.prepare("SELECT file,token FROM telemetry_changes ORDER BY file").all() as {file:string;token:string}[];
+    return {epoch,rows};
+  } catch { return null; }
+}
+
+// Ledger documents have session identities, not physical transcript paths.
+// Keep these out of session_cache so they never become archived file summaries.
+export function syncLedgerDocument(doc:FtsDoc,metadata:object,revision:string){
+  const conn=getCacheDb();
+  if(!conn || !doc.file.startsWith("ledger:"))return false;
+  conn.exec("CREATE TABLE IF NOT EXISTS ledger_search(file TEXT PRIMARY KEY, session_json TEXT, mtime_ms INTEGER)");
+  return conn.transaction(()=>{
+    if(!ftsUpsert(doc,doc.at,doc.userText.length+doc.assistantText.length,revision))return false;
+    conn.prepare("INSERT OR REPLACE INTO ledger_search VALUES(?,?,?)").run(doc.file,JSON.stringify(metadata),doc.at);
+    return true;
+  })();
+}
+export function removeLedgerDocument(file:string){
+  const conn=getCacheDb();
+  if(!conn || !file.startsWith("ledger:"))return;
+  conn.transaction(()=>{
+    conn.prepare("DELETE FROM session_fts WHERE rowid IN (SELECT fts_rowid FROM fts_meta WHERE file=?) AND file=?").run(file,file);
+    conn.prepare("DELETE FROM fts_meta WHERE file=?").run(file);
+    if(conn.prepare("SELECT 1 FROM sqlite_master WHERE name='ledger_search'").get())conn.prepare("DELETE FROM ledger_search WHERE file=?").run(file);
+  })();
+}
+
+export function ledgerSearchCount(){
+  const conn=getCacheDb();
+  if(!conn || !conn.prepare("SELECT 1 FROM sqlite_master WHERE name='ledger_search'").get())return 0;
+  return Number(conn.prepare("SELECT count(*) FROM ledger_search").pluck().get());
 }

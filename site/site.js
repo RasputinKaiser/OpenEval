@@ -165,3 +165,32 @@ playButton.addEventListener('click', () => {
   stopButton.focus();
 });
 stopButton.addEventListener('click', () => { stopDemo(); playButton.focus(); });
+
+// Playback and downloads still work with JavaScript disabled.
+const film = document.querySelector('#tour');
+const filmJumps = document.querySelector('.film-jumps');
+if (film && filmJumps) {
+  const chapters = [...filmJumps.querySelectorAll('[data-seek]')];
+  filmJumps.hidden = false;
+  let requestedTime = null;
+  function seekWhenReady() {
+    if (requestedTime == null || film.readyState === 0) return;
+    film.currentTime = requestedTime;
+    requestedTime = null;
+  }
+  film.addEventListener('loadedmetadata', seekWhenReady);
+  for (const chapter of chapters) {
+    chapter.addEventListener('click', async () => {
+      requestedTime = Number(chapter.dataset.seek);
+      seekWhenReady();
+      try { await film.play(); } catch { film.focus(); }
+    });
+  }
+  film.addEventListener('timeupdate', () => {
+    const current = chapters.filter(item => Number(item.dataset.seek) <= film.currentTime).at(-1);
+    for (const item of chapters) {
+      if (current === item && !film.ended) item.setAttribute('aria-current', 'true');
+      else item.removeAttribute('aria-current');
+    }
+  });
+}

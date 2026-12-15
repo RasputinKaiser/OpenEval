@@ -1,3 +1,4 @@
+import { storageCapacity } from "./storage-capacity";
 import Database from "better-sqlite3";
 import fs from "node:fs";
 import path from "node:path";
@@ -373,7 +374,7 @@ export interface DbStats {
 export type StorageInventoryStatus = "measured" | "missing" | "partial";
 
 export interface StorageInventoryEntry {
-  id: "eval-db" | "live-cache" | "transcripts" | "workdirs" | "reports" | "settings";
+  id: "eval-db" | "live-cache" | "transcripts" | "workdirs" | "reports" | "settings" | "archive" | "replay" | "telemetry";
   label: string;
   path: string;
   bytes: number;
@@ -384,6 +385,7 @@ export interface StorageInventoryEntry {
 }
 
 export interface StorageInventory {
+  capacity: ReturnType<typeof storageCapacity>;
   generatedAt: number;
   totalBytes: number;
   complete: boolean;
@@ -406,6 +408,21 @@ const STORAGE_INVENTORY_DEPTH_CAP = 64;
 
 const INVENTORY_TARGETS: InventoryTarget[] = [
   {
+    id: "archive", label: "Transcript archive", kind: "directory",
+    path: path.join(ROOT, "data", "transcript-archive"),
+    retention: "Preserved source copies. Filesystem clones can share disk blocks, so logical size does not predict space recoverable by deletion.",
+  },
+  {
+    id: "replay", label: "Replay index", kind: "files",
+    path: path.join(ROOT, "data", "replay.db"),
+    retention: "Event previews and recording positions. Some may be the only remaining evidence for pruned sources.",
+  },
+  {
+    id: "telemetry", label: "Saved telemetry views", kind: "directory",
+    path: path.join(ROOT, "data", "telemetry-views"),
+    retention: "Up to 16 recent reports, limited to 512 KiB each. Older reports expire automatically.",
+  },
+  {
     id: "eval-db",
     label: "Evaluation database",
     path: DB_PATH,
@@ -417,7 +434,7 @@ const INVENTORY_TARGETS: InventoryTarget[] = [
     label: "Live parsed cache",
     path: path.join(ROOT, "data", "live-cache.db"),
     kind: "files",
-    retention: "Rebuildable parsed summaries; removing the cache would force a re-parse, not remove raw transcripts.",
+    retention: "Includes search excerpts, saved judgments and archived summaries that may outlive their original files.",
   },
   {
     id: "transcripts",
@@ -585,6 +602,7 @@ export function getStorageInventory(): StorageInventory {
   });
   return {
     generatedAt: Date.now(),
+    capacity: storageCapacity(),
     totalBytes: entries.reduce((sum, entry) => sum + entry.bytes, 0),
     complete: entries.every((entry) => entry.status !== "partial"),
     entries,
@@ -688,6 +706,33 @@ export function listRunCases(runId: string, conn?: Database.Database): RunCaseRe
   return rows.map(rowToRunCase);
 }
 
+export function* iterateRunCases(runId: string): Generator<RunCaseRecord> {
+  const query = getDb().prepare("SELECT * FROM run_cases WHERE run_id = ? ORDER BY seq ASC");
+  for (const row of query.iterate(runId)) yield rowToRunCase(row);
+}
+
+/** Prefer shared graded sample IDs, breaking ties in caller order (newest first).
+ * This is a selection hint only. Compare checks the actual saved definitions. */
+export function suggestComparisonRun(target: string, candidates: string[]): string | undefined {
+  if (!candidates.length) return undefined;
+  const rows = getDb().prepare(`
+    SELECT run_id, COUNT(*) AS overlap FROM (
+      SELECT DISTINCT c.run_id, c.case_id, COALESCE(c.sample, 0)
+      FROM run_cases c
+      WHERE c.run_id IN (${candidates.map(() => "?").join(",")})
+        AND c.status IN ('passed', 'failed')
+        AND EXISTS (
+          SELECT 1 FROM run_cases t
+          WHERE t.run_id = ? AND t.case_id = c.case_id
+            AND COALESCE(t.sample, 0) = COALESCE(c.sample, 0)
+            AND t.status IN ('passed', 'failed')
+        )
+    ) GROUP BY run_id
+  `).all(...candidates, target) as { run_id: string; overlap: number }[];
+  const counts = new Map(rows.map((row) => [row.run_id, row.overlap]));
+  return candidates.reduce((best, id) => (counts.get(id) ?? 0) > (counts.get(best) ?? 0) ? id : best);
+}
+
 export interface RunCaseSummary {
   case_id: string;
   category: string | null;
@@ -748,7 +793,7 @@ export function getRunCaseSummariesBatch(runIds: string[]): Map<string, RunCaseS
 }
 
 export function getRunCaseByCaseId(runId: string, caseId: string): RunCaseRecord | null {
-  const rows = getDb().prepare(`SELECT * FROM run_cases WHERE run_id = ? AND (case_id = ? OR id = ?) ORDER BY seq ASC LIMIT 1`).all(runId, caseId, caseId) as any[];
+  const rows = getDb().prepare(`SELECT * FROM run_cases WHERE run_id = ? AND (case_id = ? OR id = ?) ORDER BY (id = ?) DESC, seq ASC LIMIT 1`).all(runId, caseId, caseId, caseId) as any[];
   return rows.length ? rowToRunCase(rows[0]) : null;
 }
 

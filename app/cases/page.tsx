@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ArrowRight, FileText, Sparkles } from "lucide-react";
+import { caseHistory } from "@/lib/run-history";
 import { loadCases } from "@/lib/cases";
 import CasesClient from "@/components/CasesClient";
 import PageHeader from "@/components/PageHeader";
@@ -35,7 +36,7 @@ export default async function CasesPage(props: { searchParams: Promise<{ categor
         </div>
       </section>
 
-      <CasesClient cases={all} activeCategory={filterCat} />
+      <CasesClient history={caseHistory(all)} cases={all} activeCategory={filterCat} />
     </div>
   );
 }

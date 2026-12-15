@@ -1,6 +1,4 @@
-function Bar({ className }: { className: string }) {
-  return <div aria-hidden="true" className={`shimmer rounded ${className}`} />;
-}
+import { Bar } from "@/components/shimmer";
 
 /** Mirrors the session transcript viewer: back link, file header, then a
  * column of turn cards. */

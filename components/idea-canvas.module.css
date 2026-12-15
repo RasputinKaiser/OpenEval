@@ -1,0 +1,199 @@
+.canvas {
+  width: min(900px, 95vw);
+  margin: auto;
+  border: 1px solid var(--color-bd);
+  border-radius: 16px;
+  max-height: 88dvh;
+  background: var(--color-bg);
+  color: var(--color-fg);
+  padding: 0;
+  overscroll-behavior: contain;
+}
+.canvas::backdrop {
+  background: rgb(4 6 11 / 0.72);
+}
+.paper {
+  --inset: clamp(14px, 3vw, 32px);
+  overflow-wrap: anywhere;
+}
+.paper header,
+.step,
+.step div,
+.paper button,
+.paper a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.paper header,
+.step {
+  justify-content: space-between;
+}
+.paper header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 18px var(--inset);
+  border-bottom: 1px solid var(--color-bd);
+  background: var(--color-bg);
+}
+.paper h2 {
+  font-size:var(--type-section);
+  letter-spacing: -0.03em;
+  font-weight: 600;
+}
+.paper header p,
+.paper footer,
+.match {
+  font-size:var(--type-dense);
+  color: var(--color-fg-muted);
+  line-height: 1.55;
+}
+.paper footer {
+  border-top: 1px solid var(--color-bd);
+  padding: 15px var(--inset);
+}
+.paper button {
+  justify-content: center;
+  min-width: 40px;
+  min-height: 40px;
+  border-radius: 50%;
+  color: var(--color-fg);
+}
+.paper button:enabled:hover {
+  background: var(--color-bg-elev);
+}
+.paper button:disabled {
+  opacity: 0.36;
+}
+.lanes {
+  --names: 112px;
+  display: grid;
+  grid-template-columns: var(--names);
+  grid-auto-columns: minmax(44px, 1fr);
+  grid-auto-rows: 52px;
+  align-items: center;
+  position: relative;
+  padding: 14px var(--inset);
+  isolation: isolate;
+  background: var(--color-bg-subtle);
+  border-bottom: 1px solid var(--color-bd);
+  overflow: auto;
+}
+.lanes svg {
+  position: absolute;
+  left: calc(var(--names) + var(--inset));
+  width: calc(100% - 2 * var(--inset) - var(--names));
+  top: 14px;
+  height: calc(100% - 28px);
+  z-index: -1;
+}
+.source {
+  font-size:var(--type-dense);
+  font-weight:600;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.source:before,
+.step strong:before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--source);
+}
+.lanes button {
+  justify-self: center;
+  font:600 var(--type-control)/1.5 var(--type-ui);font-variant-numeric:tabular-nums;
+  background: var(--color-bg);
+  border: 2px solid var(--source);
+}
+.lanes button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--source) 24%, var(--color-bg));
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--source) 15%, transparent);
+}
+.body {
+  padding: 16px var(--inset) 22px;
+}
+.step {
+  flex-wrap: wrap;
+  font-size:var(--type-control);
+  font-variant-numeric: tabular-nums;
+}
+.columns {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  margin-top: 18px;
+  gap: 28px;
+}
+.columns section {
+  min-width: 0;
+}
+.columns section + section {
+  border-left: 1px solid var(--color-bd);
+  padding-left: 26px;
+}
+.columns h3 {
+  font-size:var(--type-prose);
+  letter-spacing: -0.02em;
+  font-weight: 600;
+  margin-bottom: 9px;
+}
+.columns h4 {
+  font-weight:600;
+  font-size:var(--type-dense);
+  margin: 12px 0 5px;
+}
+.columns p {
+  font-size:var(--type-body);
+  line-height: 1.65;
+  max-width: 68ch;
+}
+.columns section + section p {
+  font-size:var(--type-control);
+}
+.paper a {
+  min-height: 38px;
+  font-size:var(--type-control);
+  color: var(--color-accent-soft);
+  width: fit-content;
+}
+.paper a:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.paper a svg {
+  flex: none;
+}
+@media (max-width: 650px) {
+  .lanes {
+    --names: 76px;
+    grid-auto-columns: minmax(0, 1fr);
+  }
+  .lanes button, .paper header button, .step button {
+    min-width:44px;
+    min-height:44px;
+  }
+  .source {
+    font-size:var(--type-meta);
+  }
+  .columns {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+  .columns section + section {
+    padding: 14px 0 0;
+    border-left: 0;
+    border-top: 1px solid var(--color-bd);
+  }
+  .paper a {
+    min-height: 44px;
+  }
+}
+@media (max-width: 395px) {
+  .lanes { --names:0px; }
+  .source { visibility:hidden; }
+}

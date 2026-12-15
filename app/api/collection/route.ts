@@ -1,7 +1,9 @@
+import {quickDashboard} from "@/lib/collection/quick-dashboard";
+import {saveDashboard} from "@/lib/collection/dashboard";
 import { NextResponse } from "next/server";
 import { collectionSessionIdentity, type CollectionSessionItem } from "@/lib/collection/aggregate";
 import { discoverAll } from "@/lib/collection/discover";
-import { getCollectionSnapshot } from "@/lib/collection/snapshot-service";
+import { collectionScope, getCollectionSnapshot } from "@/lib/collection/snapshot-service";
 import { internalError } from "@/lib/api-http";
 
 export const dynamic = "force-dynamic";
@@ -98,7 +100,7 @@ export async function GET(request: Request) {
     // mid-walk would slide the session window under the cursor and corrupt
     // pagination. The snapshot service keeps the window atomic while a stale
     // refresh runs in the background.
-    const snapshot = await getCollectionSnapshot();
+    const snapshot = collectionScope(await getCollectionSnapshot(),searchParams.get("legacy")!=="0");
     const data = snapshot.value.aggregate;
     if (cursor.g !== undefined && cursor.g !== snapshot.generatedAtMs) {
       return NextResponse.json(
@@ -143,15 +145,22 @@ export async function GET(request: Request) {
     if (Number.isFinite(n) && n >= 0) budgetMs = Math.min(n, 600_000);
   }
 
+  if(budgetMs===undefined&&limit===80&&searchParams.get("quick")==="1"&&searchParams.has("rollup")){
+    const result=await quickDashboard(searchParams.get("legacy")!=="0",searchParams.get("refresh")==="1")
+    return NextResponse.json(result,{headers:{"Cache-Control":"private, no-store"}})
+  }
+
   // A caller-supplied budget is an explicit bounded refresh and is awaited so
   // its partial flag is visible. Ordinary stale refreshes are asynchronous:
   // the last-good snapshot is returned immediately with metadata below.
-  const snapshot = await getCollectionSnapshot({ budgetMs });
+  const snapshot = collectionScope(await getCollectionSnapshot({ budgetMs }),searchParams.get("legacy")!=="0");
+  if(searchParams.has("rollup")) saveDashboard(snapshot,searchParams.get("legacy")!=="0");
   const full = snapshot.value.aggregate;
   const sessions = full.sessions.slice(0, limit);
   return NextResponse.json(
     {
       ...full,
+      ...(searchParams.has("rollup")?{rollup:snapshot.value.rollup}:{}),
       generatedAtMs: snapshot.generatedAtMs,
       stale: snapshot.stale,
       refreshing: snapshot.refreshing,

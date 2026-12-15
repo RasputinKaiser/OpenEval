@@ -284,6 +284,7 @@ export async function executeCase(
       stopReason: null,
       sessionId: null,
       model: modelOverride || runnerCfg.model || null,
+      modelSource: modelOverride || runnerCfg.model ? "requested" : "missing",
       isError: true,
       rawJson: null,
       tokenSegments: [],

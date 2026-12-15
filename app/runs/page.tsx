@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Activity, Plus } from "lucide-react";
+import { runHistory } from "@/lib/run-history";
 import { countRuns, listRuns } from "@/lib/db";
 import { loadCases } from "@/lib/cases";
 import RunsClient from "@/components/RunsClient";
@@ -9,11 +10,12 @@ import EvaluateOverview from "@/components/EvaluateOverview";
 
 export const dynamic = "force-dynamic";
 
-export default async function Page() {
-  const runs = listRuns(50);
+export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const runs = listRuns(1);
+  const history = runHistory(await searchParams);
   const cases = await loadCases();
   return (
-    <div className="p-4 sm:p-6 lg:p-8 w-full">
+    <div className="p-4 sm:p-6 lg:p-8 max-w-6xl mx-auto">
       <PageHeader
         icon={Activity}
         title="Runs"
@@ -25,14 +27,6 @@ export default async function Page() {
         }
       />
       <EvaluateNav />
-      {runs.length === 0 ? (
-        <div className="card p-8 text-center text-sm text-fg-muted">
-          No runs yet. <Link href="/runs/new" className="text-accent-soft hover:underline">Start one</Link>.
-        </div>
-      ) : (
-        <RunsClient runs={runs} />
-      )}
-      <details className="mt-6"><summary className="cursor-pointer text-xs text-fg-muted mb-3">Evaluation overview and shortcuts</summary>
       <EvaluateOverview
         totalRuns={countRuns()}
         caseCount={cases.length}
@@ -40,7 +34,13 @@ export default async function Page() {
         latestRunName={runs[0]?.name ?? null}
         latestRunSummary={runs[0]?.summary ?? null}
       />
-      </details>
+      {runs.length === 0 ? (
+        <div className="card p-8 text-center text-sm text-fg-muted">
+          No runs yet. <Link href="/runs/new" className="text-accent-soft hover:underline">Start one</Link>.
+        </div>
+      ) : (
+        <RunsClient history={history} />
+      )}
     </div>
   );
 }

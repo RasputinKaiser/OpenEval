@@ -147,3 +147,16 @@ test('search matches only redacted text and cannot disclose hidden username or s
   assert.equal(body.matches.length, 1); assert.match(body.matches[0].windowCursor, /^v2\./);
   assert.doesNotMatch(body.matches[0].excerpt, /hidden-person|qqqq/);
 });
+
+test("the search cursor rejects a conflicting session or source even when only one is supplied", async () => {
+  _setCollectionSourceDefsForTest([{ id: "scoped", label: "Fixture", roots: [root], format: "jsonl-dir", parseable: true }]);
+  fs.writeFileSync(path.join(root, "scoped.jsonl"), [
+    JSON.stringify({ type: "system", sessionId: "scoped" }),
+    JSON.stringify({ type: "user", message: { content: "blue lantern" } }),
+  ].join("\n"));
+  const result = await (await get({ sourceId: "scoped", sessionId: "scoped", q: "lantern" })).json();
+  const cursor = result.matches[0].windowCursor;
+  assert.equal((await get({ cursor, sourceId: "elsewhere" })).status, 400);
+  assert.equal((await get({ cursor, sessionId: "elsewhere" })).status, 400);
+  assert.equal((await get({ cursor })).status, 200);
+});

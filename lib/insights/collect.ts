@@ -1,14 +1,16 @@
+import { judgeQueueMetadata } from "./judge-queue";
+import { loadJudgeReceipts, loadLegacyJudgeHistory } from "../live-cache";
 import { collectSourceSessions, type LiveSession } from "../live";
+import { judgeRevisionMatches } from "../judge-revision";
 import { allCollectionSources, defToSpec } from "../collection/sources";
 import { JUDGE_PROMPT_VERSION, loadCurrentJudgments } from "./judge";
-import { loadJudgeReceipts, loadJudgments, loadLegacyJudgeHistory } from "../live-cache";
+import { loadJudgments, loadInsufficientJudgments } from "../live-cache";
 import {
   toPoints, detectMarkers, metricSeries, markerImpact,
   type Marker, type MarkerImpact, type SeriesPoint, type SessionPoint, type OutcomeProvenance, type OutcomeSeriesEvidence,
+  type JudgeMethodIdentity, judgeMethodIdentity, judgeMethodKey,
 } from "./timeline";
 import { detectChangePoints, type ChangePoint } from "./changepoints";
-import { judgeQueueMetadata } from "./judge-queue";
-import { sampleEvenly } from "../chart-analysis";
 
 export interface JudgeSelectionDistribution {
   source: string;
@@ -26,12 +28,23 @@ export interface JudgeComparability {
   denominator: number;
   /** All judgment receipts matched to the current top-level session population. */
   receiptDenominator: number;
+  unknownReceiptCount?: number;
   /** Matched receipts produced under a prompt contract other than the current one. */
   staleReceiptCount: number;
-  /** Historical receipts retained for audit, including unknown/no-score rows. */
-  historicalReceiptCount?: number;
-  /** Current-source receipts that deliberately have no numeric score. */
-  unknownReceiptCount?: number;
+  /** Current-prompt receipts that include the complete judge instrument identity. */
+  currentMethodCount?: number;
+  /** Receipts whose saved transcript revision differs from the current file revision. */
+  revisionMismatchCount?: number;
+  /** Completed current-contract reviews that deliberately produced no score. */
+  insufficientEvidenceCount?: number;
+}
+
+export interface MonthlyOutcomeCoverage {
+  at: number;
+  total: number;
+  judged: number;
+  heuristic: number;
+  unavailable: number;
 }
 
 export interface TimelineReport {
@@ -62,76 +75,51 @@ export interface TimelineReport {
   impacts: MarkerImpact[];
   changePoints: ChangePoint[]; // automatic shifts, marker-attributed where possible
   outcomeSeries: SeriesPoint[]; // downsampled for a sparkline
-  /** Per-session cost-vs-outcome scatter (signal sessions only). */
-  outcomeScatter: {
-    c: number;
-    o: number;
-    /** Outcome provenance; kept separate from costSource. */
-    p: OutcomeProvenance;
-    costSource?: string;
-    sourceId?: string;
-    sessionId?: string;
-    at?: number;
-  }[];
-  outcomeScatterEvidence: OutcomeScatterEvidence;
+  /** Per-session cost-vs-outcome scatter (signal sessions only; no identifiers). */
+  outcomeScatter: { c: number; o: number; p: OutcomeProvenance; methodKey?: string }[];
+  outcomeScatterEvidence: {
+    n: number;
+    denominator: number;
+    coverage: number;
+    plotted?: number;
+    sampling?: "all" | "even-chronological";
+  };
   /** Exact source denominator and provenance for the downsampled outcome chart. */
   outcomeSeriesEvidence?: OutcomeSeriesEvidence;
+  /** UTC-month signal coverage for the full top-level session population. */
+  coverageByMonth?: MonthlyOutcomeCoverage[];
   judgeSelectionDistribution?: JudgeSelectionDistribution[];
   judgeComparability?: JudgeComparability;
 }
 
-export interface OutcomeScatterSummary {
-  n: number;
-  medianCostUsd: number | null;
-  medianOutcome: number | null;
-  provenance: OutcomeProvenance | "mixed";
-}
-
-export interface OutcomeScatterEvidence {
-  /** Legacy alias for the full eligible population. */
-  n: number;
-  denominator: number;
-  coverage: number;
-  eligible?: number;
-  plotted?: number;
-  omittedZero?: number;
-  omittedMissing?: number;
-  /** These summaries use all eligible rows before chart sampling. */
-  cheaper?: OutcomeScatterSummary;
-  dearer?: OutcomeScatterSummary;
-  summary?: { cheaper: OutcomeScatterSummary; dearer: OutcomeScatterSummary };
-}
-
 function downsample<T>(xs: T[], max: number): T[] {
   if (xs.length <= max) return xs;
-  const step = xs.length / max;
+  if (max <= 1) return [xs[0]];
   const out: T[] = [];
-  for (let i = 0; i < max; i++) out.push(xs[Math.floor(i * step)]);
+  for (let i = 0; i < max; i++) out.push(xs[Math.round(i * (xs.length - 1) / (max - 1))]);
   return out;
 }
 
-function finiteMedian(values: number[]): number | null {
-  const finite = values.filter(Number.isFinite).sort((a, b) => a - b);
-  if (!finite.length) return null;
-  const middle = Math.floor(finite.length / 2);
-  return finite.length % 2 ? finite[middle] : (finite[middle - 1] + finite[middle]) / 2;
-}
-
-function scatterSummary(points: SessionPoint[]): OutcomeScatterSummary {
-  const medianCostUsd = finiteMedian(points.map((point) => point.costUsd));
-  const medianOutcome = finiteMedian(points.map((point) => point.outcome));
-  const judged = points.filter((point) => point.outcomeProvenance === "judged").length;
-  const heuristic = points.filter((point) => point.outcomeProvenance === "heuristic").length;
-  return {
-    n: points.length,
-    medianCostUsd,
-    medianOutcome,
-    provenance: judged === 0 && heuristic === 0 ? "unavailable" : judged > 0 && heuristic > 0 ? "mixed" : judged > 0 ? "judged" : "heuristic",
-  };
+function monthCoverage(points: SessionPoint[]): MonthlyOutcomeCoverage[] {
+  const buckets = new Map<number, MonthlyOutcomeCoverage>();
+  for (const point of points) {
+    const date = new Date(point.at);
+    const at = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1);
+    let bucket = buckets.get(at);
+    if (!bucket) {
+      bucket = { at, total: 0, judged: 0, heuristic: 0, unavailable: 0 };
+      buckets.set(at, bucket);
+    }
+    bucket.total++;
+    if (point.outcomeProvenance === "judged") bucket.judged++;
+    else if (point.outcomeProvenance === "heuristic") bucket.heuristic++;
+    else bucket.unavailable++;
+  }
+  return [...buckets.values()].sort((a, b) => a.at - b.at);
 }
 
 /** Session shape the timeline needs: a parsed session tagged with its source. */
-export type TimelineSession = LiveSession & { sourceLabel: string; sourceId?: string };
+export type TimelineSession = LiveSession & { sourceLabel: string };
 
 const isChildSession = (session: TimelineSession): boolean => Boolean(session.isSubagent || session.parentSessionId);
 
@@ -192,7 +180,7 @@ export function collectAllPoints(sessionsIn?: TimelineSession[], limitPerSource 
     for (const def of allCollectionSources()) {
       if (!def.parseable) continue;
       for (const s of collectSourceSessions(defToSpec(def), limitPerSource, { includeArchived: true })) {
-        sessions.push({ ...s, sourceLabel: def.label, sourceId: def.id });
+        sessions.push({ ...s, sourceLabel: def.label });
       }
     }
   }
@@ -236,31 +224,51 @@ export function buildTimeline(sessionsIn?: TimelineSession[]): TimelineReport {
   };
   const judged = withSignal.filter((p) => p.outcomeProvenance === "judged");
   const heuristic = withSignal.filter((p) => p.outcomeProvenance === "heuristic");
-  const judgedHalves = halves(judged);
   const heuristicHalves = halves(heuristic);
-  const fallbackProvenance: OutcomeProvenance | "mixed" = judged.length && heuristic.length
-    ? "mixed"
-    : judged.length
-      ? "judged"
-      : heuristic.length
-        ? "heuristic"
-        : "unavailable";
-  const hasJudgedSeries = judgedHalves.first.length >= MIN_OVERALL_SAMPLES && judgedHalves.second.length >= MIN_OVERALL_SAMPLES;
-  const selected = hasJudgedSeries
-    ? { ...judgedHalves, provenance: "judged" as const }
+  const currentMethods = new Map<string, { method: JudgeMethodIdentity; points: SessionPoint[]; first: SessionPoint[]; second: SessionPoint[] }>();
+  const signalSplit = Math.floor(withSignal.length / 2);
+  withSignal.forEach((point, index) => {
+    if (point.outcomeProvenance !== "judged") return;
+    const method = judgeMethodIdentity(point);
+    if (!method || method.promptVersion !== JUDGE_PROMPT_VERSION) return;
+    const key = judgeMethodKey(method);
+    const entry = currentMethods.get(key) ?? { method, points: [], first: [], second: [] };
+    entry.points.push(point);
+    (index < signalSplit ? entry.first : entry.second).push(point);
+    currentMethods.set(key, entry);
+  });
+  const qualifiedMethod = [...currentMethods.entries()]
+    .map(([key, entry]) => ({ key, ...entry }))
+    .filter((entry) => entry.first.length >= MIN_OVERALL_SAMPLES && entry.second.length >= MIN_OVERALL_SAMPLES)
+    .sort((a, b) => b.points.length - a.points.length || a.key.localeCompare(b.key))[0];
+  const currentMethodPoints = [...currentMethods.values()].reduce((count, entry) => count + entry.points.length, 0);
+  const allJudgedShareKnownMethod = judged.length > 0
+    && currentMethods.size === 1
+    && currentMethodPoints === judged.length;
+  const fallbackProvenance: OutcomeProvenance | "mixed" = judged.length
+    ? heuristic.length || !allJudgedShareKnownMethod ? "mixed" : "judged"
+    : heuristic.length ? "heuristic" : "unavailable";
+  const selected = qualifiedMethod
+    ? { first: qualifiedMethod.first, second: qualifiedMethod.second, provenance: "judged" as const, method: qualifiedMethod.method }
     : heuristicHalves.first.length >= MIN_OVERALL_SAMPLES && heuristicHalves.second.length >= MIN_OVERALL_SAMPLES
-      ? { ...heuristicHalves, provenance: "heuristic" as const }
-      : { ...halves(withSignal), provenance: fallbackProvenance };
+      ? { ...heuristicHalves, provenance: "heuristic" as const, method: undefined }
+      : { ...halves(withSignal), provenance: fallbackProvenance, method: allJudgedShareKnownMethod ? [...currentMethods.values()][0]?.method : undefined };
   const firstHalf = selected.first;
   const secondHalf = selected.second;
   const seriesPoints = [...firstHalf, ...secondHalf];
-  const seriesPool: OutcomeSeriesEvidence["pool"] = hasJudgedSeries ? "judged" : "signal";
+  const seriesPool: OutcomeSeriesEvidence["pool"] = selected.provenance === "judged" ? "judged" : "signal";
   const firstHalfOutcome = med(firstHalf.map((p) => p.outcome));
   const secondHalfOutcome = med(secondHalf.map((p) => p.outcome));
   const overallComparable = firstHalf.length >= MIN_OVERALL_SAMPLES
     && secondHalf.length >= MIN_OVERALL_SAMPLES
     && selected.provenance !== "mixed"
     && selected.provenance !== "unavailable";
+  const seriesMethod = selected.provenance === "judged" ? selected.method : undefined;
+  const excludedMixedJudgeCount = seriesMethod
+    ? judged.length - (currentMethods.get(judgeMethodKey(seriesMethod))?.points.length ?? 0)
+    : selected.provenance === "heuristic" || selected.provenance === "mixed"
+      ? judged.length
+      : 0;
 
   // Impact for adopted skills/plugins/subagents (a model marker's "impact" is
   // trivially confounded by being the model), with enough usage and surrounding
@@ -278,23 +286,16 @@ export function buildTimeline(sessionsIn?: TimelineSession[]): TimelineReport {
   const heuristicSignalSessions = withSignal.length - judgedSessions;
   const noSignalSessions = points.length - withSignal.length;
 
-  // Scatter eligibility is decided over the complete signal population before
-  // sampling. A measured $0 is explicit zero evidence; missing and inferred
-  // zero costs remain unavailable so they cannot masquerade as free sessions.
-  const scatterSignal = withSignal.filter((p) => Number.isFinite(p.outcome));
-  const omittedMissing = points.filter((p) => !p.outcomeHasSignal || !Number.isFinite(p.outcome) || p.costAvailable !== true || !Number.isFinite(p.costUsd)).length;
-  const omittedZero = points.filter((p) => p.outcomeHasSignal && Number.isFinite(p.outcome) && p.costAvailable === true && p.costUsd === 0).length;
-  const scatterEligible = scatterSignal.filter((p) => p.costAvailable === true && Number.isFinite(p.costUsd) && p.costUsd > 0);
-  const scatterPlotted = sampleEvenly(scatterEligible, 400);
-  const scatterCostMedian = finiteMedian(scatterEligible.map((p) => p.costUsd));
-  const cheaper = scatterCostMedian === null ? [] : scatterEligible.filter((p) => p.costUsd <= scatterCostMedian);
-  const dearer = scatterCostMedian === null ? [] : scatterEligible.filter((p) => p.costUsd > scatterCostMedian);
-
   // Score points deliberately use current-prompt judgments above. The receipt
   // view is broader: retain every persisted judgment that matches a current
   // top-level session, including stale/legacy prompt versions, without letting
   // those rows replace the comparable score.
   const persistedJudgments = loadJudgments();
+  const insufficientReviews = loadInsufficientJudgments();
+  const insufficientEvidenceCount = points.filter(point => {
+    const review = point.path ? insufficientReviews.get(point.path) : undefined;
+    return review?.promptVersion === JUDGE_PROMPT_VERSION && judgeRevisionMatches(review.file, review);
+  }).length;
   const historical = loadJudgeReceipts();
   const pointByPath = new Map(points.flatMap(point => point.path ? [[point.path, point] as const] : []));
   const matchesIdentity = (record: { file: string; sessionId: string | null; sourceId?: string | null }) => {
@@ -302,7 +303,7 @@ export function buildTimeline(sessionsIn?: TimelineSession[]): TimelineReport {
     return Boolean(point && record.sessionId === point.sessionId && (!record.sourceId || record.sourceId === point.sourceId));
   };
   const historicalReceipts = historical.filter(matchesIdentity);
-  const legacy = [...loadLegacyJudgeHistory(), ...persistedJudgments.values()].filter(matchesIdentity);
+  const legacy = [...loadLegacyJudgeHistory(), ...persistedJudgments.values(), ...insufficientReviews.values()].filter(matchesIdentity);
   const uniqueLegacy = new Map(legacy.map(judgment => [`${judgment.file}\0${judgment.sessionId}\0${judgment.judgedAt}\0${judgment.judge}`, judgment]));
   const receiptKeys = new Set(historicalReceipts.map(receipt => `${receipt.file}\0${receipt.sessionId}\0${receipt.createdAt}\0${receipt.judge}`));
   const receipts = [...historicalReceipts, ...[...uniqueLegacy].filter(([key]) => !receiptKeys.has(key)).map(([, judgment]) => judgment)];
@@ -319,26 +320,67 @@ export function buildTimeline(sessionsIn?: TimelineSession[]): TimelineReport {
     else distribution.set(key, { source, model, reasoningEffort, promptVersion, count: 1 });
   }
   const judgeSelectionDistribution = [...distribution.values()].sort((a, b) => b.count - a.count || a.source.localeCompare(b.source));
-  const mixed = judgeSelectionDistribution.length > 1;
-  const revisionPaths = new Set(receipts.filter(receipt => receipt.revision).map(receipt => receipt.file));
-  const revisionPoints = points.filter(point => point.path && revisionPaths.has(point.path));
-  const metadata = judgeQueueMetadata(revisionPoints);
-  const staleReceiptCount = receipts.filter(judgment => judgment.promptVersion !== JUDGE_PROMPT_VERSION
-    || (Boolean(judgment.evidenceVersion) && judgment.evidenceVersion !== "evidence-packet.v1")
-    || (judgment.revision && metadata.get(judgment.file)?.revision !== judgment.revision)).length;
-  const unknownReceiptCount = receipts.filter((judgment) => "outcome" in judgment && judgment.outcome === "insufficient_evidence").length;
+  const receiptMethod = (judgment: (typeof receipts)[number]) => judgeMethodIdentity({
+    judgeSelection: judgment.selection,
+    judgePromptVersion: judgment.promptVersion,
+  } as SessionPoint);
+  const incompleteReceiptCount = receipts.filter((judgment) => !receiptMethod(judgment)).length;
+  const mixed = judgeSelectionDistribution.length > 1 || incompleteReceiptCount > 0;
+  const revisionPaths = new Set(receipts.filter(r => r.revision).map(r => r.file));
+  const revisions = judgeQueueMetadata(points.filter(p => p.path && revisionPaths.has(p.path)));
+  const matchesRevision = (r: (typeof receipts)[number]) => {
+    if (r.revision) {
+      const current = revisions.get(r.file)?.revision;
+      if (!current || (r.revision !== current && r.revision !== current.split(":").slice(0, 4).join(":"))) return false;
+    }
+    return "mtimeMs" in r ? judgeRevisionMatches(r.file, r) : Boolean(r.revision);
+  };
+  const staleReceiptCount = receipts.filter(r => r.promptVersion !== JUDGE_PROMPT_VERSION ||
+    (r.evidenceVersion && r.evidenceVersion !== "evidence-packet.v1") || !matchesRevision(r)).length;
+  const unknownReceiptCount = receipts.filter(r => r.score === null).length;
+  const currentMethodCount = receipts.filter(r => r.score !== null &&
+    r.promptVersion === JUDGE_PROMPT_VERSION && Boolean(receiptMethod(r)) && matchesRevision(r)).length;
+  const comparableMethodDenominator = Math.max(0, ...[...currentMethods.values()]
+    .filter((entry) => entry.first.length > 0 && entry.second.length > 0)
+    .map((entry) => entry.points.length));
+  const revisionMismatchCount = receipts.filter((judgment) => {
+    return !matchesRevision(judgment);
+  }).length;
   const judgeComparability: JudgeComparability = {
-    homogeneous: judgeSelectionDistribution.length <= 1,
+    homogeneous: !mixed && judgeSelectionDistribution.length <= 1,
     mixed,
-    denominator: judgedSessions,
+    denominator: comparableMethodDenominator,
     receiptDenominator: receipts.length,
-    staleReceiptCount,
-    historicalReceiptCount: historicalReceipts.length,
     unknownReceiptCount,
+    staleReceiptCount,
+    currentMethodCount,
+    revisionMismatchCount,
+    insufficientEvidenceCount,
     warning: mixed
-      ? "This judged population mixes backend, model, or prompt-version receipts; do not collapse it into one comparable denominator."
+      ? "This judged population mixes or omits backend, model, reasoning, or prompt-version metadata; do not collapse it into one comparable denominator."
       : null,
   };
+  const scatterSource = withSignal.filter((p) =>
+    p.costAvailable !== false && Number.isFinite(p.costUsd) && p.costUsd > 0 && Number.isFinite(p.outcome));
+  const outcomeScatter = downsample(scatterSource, 400).map((p) => {
+    const method = p.outcomeProvenance === "judged" ? judgeMethodIdentity(p) : undefined;
+    return {
+      c: p.costUsd,
+      o: p.outcome,
+      p: p.outcomeProvenance,
+      ...(method ? { methodKey: judgeMethodKey(method) } : {}),
+    };
+  });
+  const selectedJudgeKey = seriesMethod ? judgeMethodKey(seriesMethod) : undefined;
+  const changePointPoints = points.map((point) => {
+    const includeOutcome = selected.provenance === "judged"
+      ? point.outcomeProvenance === "judged"
+        && Boolean(selectedJudgeKey)
+        && judgeMethodIdentity(point) !== undefined
+        && judgeMethodKey(judgeMethodIdentity(point)!) === selectedJudgeKey
+      : selected.provenance === "heuristic" && point.outcomeProvenance === "heuristic";
+    return includeOutcome ? point : { ...point, outcomeHasSignal: false };
+  });
 
   return {
     totalSessions: points.length,
@@ -362,28 +404,15 @@ export function buildTimeline(sessionsIn?: TimelineSession[]): TimelineReport {
     },
     markers,
     impacts,
-    changePoints: detectChangePoints(points, markers),
+    changePoints: detectChangePoints(changePointPoints, markers),
     outcomeSeries: downsample(metricSeries(seriesPoints, (p) => p.outcome, 15), 80),
-    outcomeScatter: scatterPlotted.map((p) => ({
-      c: p.costUsd,
-      o: p.outcome,
-      p: p.outcomeProvenance,
-      costSource: p.costSource,
-      ...(p.sourceId === undefined ? {} : { sourceId: p.sourceId }),
-      ...(p.sessionId ? { sessionId: p.sessionId } : {}),
-      at: p.at,
-    })),
+    outcomeScatter,
     outcomeScatterEvidence: {
-      n: scatterEligible.length,
+      n: scatterSource.length,
       denominator: points.length,
-      coverage: points.length ? scatterEligible.length / points.length : 0,
-      eligible: scatterEligible.length,
-      plotted: scatterPlotted.length,
-      omittedZero,
-      omittedMissing,
-      cheaper: scatterSummary(cheaper),
-      dearer: scatterSummary(dearer),
-      summary: { cheaper: scatterSummary(cheaper), dearer: scatterSummary(dearer) },
+      coverage: points.length ? scatterSource.length / points.length : 0,
+      plotted: outcomeScatter.length,
+      sampling: scatterSource.length > outcomeScatter.length ? "even-chronological" : "all",
     },
     outcomeSeriesEvidence: {
       n: seriesPoints.length,
@@ -391,7 +420,10 @@ export function buildTimeline(sessionsIn?: TimelineSession[]): TimelineReport {
       coverage: points.length ? seriesPoints.length / points.length : 0,
       pool: seriesPool,
       provenance: selected.provenance,
+      ...(seriesMethod ? { method: seriesMethod } : {}),
+      excludedMixedJudgeCount,
     },
+    coverageByMonth: monthCoverage(points),
     judgeSelectionDistribution,
     judgeComparability,
   };

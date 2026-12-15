@@ -10,7 +10,7 @@
  * DEFAULT_RATE fallback. Unknown named models keep a visibly flagged fallback
  * estimate instead of becoming a misleading $0.
  */
-import { lookupOpenRouterPricing, openRouterCatalogIds, openRouterSnapshotFetchedAt } from "./pricing-catalog";
+import { reloadPricingSnapshot, lookupOpenRouterPricing, openRouterCatalogIds, openRouterSnapshotFetchedAt } from "./pricing-catalog";
 
 export interface TokenRate {
   input: number;
@@ -21,7 +21,7 @@ export interface TokenRate {
 
 export type RateConfidence = "listed" | "family" | "fallback";
 
-export const PRICING_LIST_DATE = "2026-07-30";
+export const PRICING_LIST_DATE = "2026-12-10";
 
 /**
  * Freshness the UI should display: the live catalog snapshot's fetch date when
@@ -37,7 +37,7 @@ export function pricingProvenanceDate(): string {
   }
   return PRICING_LIST_DATE;
 }
-export const PRICING_SOURCE = "OpenRouter /api/v1/models";
+export const PRICING_SOURCE = "OpenRouter catalog and bundled provider rates";
 
 /** Conservative open-model fallback for any named-but-unlisted model. */
 export const DEFAULT_RATE: TokenRate = { input: 1, output: 3, cacheRead: 0.1, cacheWrite: 1.25 };
@@ -46,91 +46,84 @@ interface ListedRate {
   sourceModel: string;
   aliases: string[];
   rate: TokenRate;
+  historical?: true;
 }
 
 export interface ListedPricingCatalogEntry {
   sourceModel: string;
   rate: TokenRate;
+  historical?: true;
 }
 
 /** Exact ids/aliases whose public list-rate identity is known. */
 const LISTED_RATES: ListedRate[] = [
+  { sourceModel: "anthropic/claude-fable-5.2", aliases: ["claude-fable-5-2"], rate: { input: 8, output: 40, cacheRead: 0.2, cacheWrite: 10 } },
+  { sourceModel: "anthropic/claude-fable-5.1", aliases: ["claude-fable-5-1"], rate: { input: 10, output: 50, cacheRead: 0.25, cacheWrite: 12.5 } },
+  { sourceModel: "anthropic/claude-opus-5.5", aliases: ["claude-opus-5-5"], rate: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 } },
+  { sourceModel: "anthropic/claude-opus-5", aliases: ["claude-opus-5"], rate: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 } },
+  { sourceModel: "anthropic/claude-sonnet-5.5", aliases: ["claude-sonnet-5-5"], rate: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 } },
+  { sourceModel: "anthropic/claude-haiku-5.5", aliases: ["claude-haiku-5-5"], rate: { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 } },
   { sourceModel: "anthropic/claude-fable-5", aliases: ["claude-fable-5", "anthropic/claude-fable-5"], rate: { input: 10, output: 50, cacheRead: 1, cacheWrite: 12.5 } },
   { sourceModel: "anthropic/claude-opus-4.8", aliases: ["claude-opus-4-8", "anthropic/claude-opus-4.8"], rate: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 } },
   { sourceModel: "anthropic/claude-sonnet-5", aliases: ["claude-sonnet-5", "anthropic/claude-sonnet-5"], rate: { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 } },
   { sourceModel: "anthropic/claude-sonnet-4.6", aliases: ["claude-sonnet-4-6", "anthropic/claude-sonnet-4.6"], rate: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 } },
   { sourceModel: "anthropic/claude-haiku-4.5", aliases: ["claude-haiku-4-5", "anthropic/claude-haiku-4.5"], rate: { input: 1, output: 5, cacheRead: 0.1, cacheWrite: 1.25 } },
 
-  { sourceModel: "openai/gpt-5.6-sol", aliases: ["gpt-5.6-sol", "openai/gpt-5.6-sol"], rate: { input: 5, output: 30, cacheRead: 0.5, cacheWrite: 6.25 } },
-  { sourceModel: "openai/gpt-5.6-luna", aliases: ["gpt-5.6-luna", "openai/gpt-5.6-luna"], rate: { input: 0.1, output: 0.6, cacheRead: 0.01, cacheWrite: 0.125 } },
-  { sourceModel: "openai/gpt-5.6-terra", aliases: ["gpt-5.6-terra", "openai/gpt-5.6-terra"], rate: { input: 2.5, output: 15, cacheRead: 0.25, cacheWrite: 3.125 } },
+  // Standard short-context API equivalent, 30-minute cache writes.
+  // https://developers.openai.com/api/docs/models/gpt-6.3-astra
+  { sourceModel: "openai/gpt-6.3-astra", aliases: ["gpt-6.3-astra"], rate: { input: 8, output: 40, cacheRead: 0.4, cacheWrite: 10 } },
+  { sourceModel: "openai/gpt-6.2-astra", aliases: ["gpt-6.2-astra"], rate: { input: 8, output: 40, cacheRead: 0.4, cacheWrite: 10 } },
+  { sourceModel: "openai/gpt-6.2-sol", aliases: ["gpt-6.2-sol"], rate: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 } },
+  { sourceModel: "openai/gpt-6.1-terra", aliases: ["gpt-6.1-terra"], rate: { input: 1, output: 5, cacheRead: 0.05, cacheWrite: 1.25 } },
+  { sourceModel: "openai/gpt-6.1-sol", aliases: ["gpt-6.1-sol"], rate: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 } },
+  { sourceModel: "openai/gpt-6-astra", aliases: ["gpt-6-astra"], rate: { input: 10, output: 50, cacheRead: 1, cacheWrite: 12.5 } },
+  { sourceModel: "openai/gpt-6-sol", aliases: ["gpt-6-sol"], rate: { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 } },
+  { sourceModel: "openai/gpt-6-luna", aliases: ["gpt-6-luna"], rate: { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 } },
+  { sourceModel: "openai/gpt-5.6-sol", aliases: ["gpt-5.6-sol", "openai/gpt-5.6-sol"], rate: { input: 5.5, output: 33, cacheRead: 0.55, cacheWrite: 6.875 } },
+  { sourceModel: "openai/gpt-5.6-luna", aliases: ["gpt-5.6-luna", "openai/gpt-5.6-luna"], rate: { input: 0.2, output: 1.2, cacheRead: 0.02, cacheWrite: 0.25 } },
+  { sourceModel: "openai/gpt-5.6-terra", aliases: ["gpt-5.6-terra", "openai/gpt-5.6-terra"], rate: { input: 2, output: 12, cacheRead: 0.2, cacheWrite: 2.5 } },
   { sourceModel: "openai/gpt-5.5", aliases: ["gpt-5.5", "openai/gpt-5.5"], rate: { input: 5, output: 30, cacheRead: 0.5, cacheWrite: 5 } },
   { sourceModel: "openai/gpt-5.4", aliases: ["gpt-5.4", "openai/gpt-5.4"], rate: { input: 2.5, output: 15, cacheRead: 0.25, cacheWrite: 2.5 } },
   { sourceModel: "openai/gpt-5.4-mini", aliases: ["gpt-5.4-mini", "openai/gpt-5.4-mini"], rate: { input: 0.75, output: 4.5, cacheRead: 0.075, cacheWrite: 0.75 } },
   { sourceModel: "openai/gpt-5.3-codex", aliases: ["gpt-5.3-codex", "openai/gpt-5.3-codex"], rate: { input: 1.75, output: 14, cacheRead: 0.175, cacheWrite: 1.75 } },
   { sourceModel: "openai/gpt-5.1-codex-max", aliases: ["gpt-5.1-codex-max", "openai/gpt-5.1-codex-max"], rate: { input: 1.25, output: 10, cacheRead: 0.125, cacheWrite: 1.25 } },
-  { sourceModel: "openai/gpt-5.1-codex", aliases: ["gpt-5.1-codex", "openai/gpt-5.1-codex"], rate: { input: 1.25, output: 10, cacheRead: 0.125, cacheWrite: 1.25 } },
-  { sourceModel: "openai/gpt-5-codex", aliases: ["gpt-5-codex", "openai/gpt-5-codex"], rate: { input: 1.25, output: 10, cacheRead: 0.125, cacheWrite: 1.25 } },
+  { sourceModel: "openai/gpt-5.1-codex", aliases: ["gpt-5.1-codex", "openai/gpt-5.1-codex"], rate: { input: 1.25, output: 10, cacheRead: 0.13, cacheWrite: 1.25 } },
   { sourceModel: "openai/gpt-5", aliases: ["gpt-5", "openai/gpt-5"], rate: { input: 1.25, output: 10, cacheRead: 0.125, cacheWrite: 1.25 } },
-  { sourceModel: "openai/o4-mini", aliases: ["o4-mini", "openai/o4-mini"], rate: { input: 1.1, output: 4.4, cacheRead: 0.275, cacheWrite: 1.1 } },
+  { sourceModel: "z-ai/glm-5.2", aliases: [], rate: { input: 0.007, output: 5.8, cacheRead: 0.006, cacheWrite: 0.007 } },
+  { sourceModel: "deepseek/deepseek-v4-pro", aliases: [], rate: { input: 0.72515, output: 1.5228, cacheRead: 0.21, cacheWrite: 0.72515 } },
+  { sourceModel: "deepseek/deepseek-v4-flash", aliases: [], rate: { input: 0.09, output: 0.18, cacheRead: 0.018, cacheWrite: 0.09 } },
+  { sourceModel: "moonshotai/kimi-k2.7-code", aliases: [], rate: { input: 0.63, output: 3.5, cacheRead: 0.15, cacheWrite: 0.63 } },
+  { sourceModel: "openrouter/free", aliases: [], rate: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } },
 
-  { sourceModel: "stealth/ox-alpha", aliases: ["ox-alpha", "stealth/ox-alpha"], rate: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } },
-
-  { sourceModel: "z-ai/glm-5.2", aliases: ["z-ai/glm-5.2"], rate: { input: 0.952, output: 2.992, cacheRead: 0.1768, cacheWrite: 0.952 } },
-  { sourceModel: "deepseek/deepseek-v4-pro", aliases: ["deepseek/deepseek-v4-pro"], rate: { input: 0.435, output: 0.87, cacheRead: 0.003625, cacheWrite: 0.435 } },
-  { sourceModel: "deepseek/deepseek-v4-flash", aliases: ["deepseek/deepseek-v4-flash"], rate: { input: 0.098, output: 0.196, cacheRead: 0.02, cacheWrite: 0.098 } },
-  { sourceModel: "moonshotai/kimi-k2.7-code", aliases: ["moonshotai/kimi-k2.7-code"], rate: { input: 0.719, output: 3.49, cacheRead: 0.149, cacheWrite: 0.719 } },
+  // Last known rates retained for transcripts of models delisted by OpenRouter.
+  { sourceModel: "openai/gpt-5-codex", aliases: ["gpt-5-codex"], historical: true, rate: { input: 1.25, output: 10, cacheRead: 0.125, cacheWrite: 1.25 } },
+  { sourceModel: "openai/o4-mini", aliases: ["o4-mini"], historical: true, rate: { input: 1.1, output: 4.4, cacheRead: 0.275, cacheWrite: 1.1 } },
+  { sourceModel: "stealth/ox-alpha", aliases: ["ox-alpha"], historical: true, rate: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } },
 ];
 
 const LISTED_BY_ALIAS = new Map<string, ListedRate>();
 for (const entry of LISTED_RATES) {
+  LISTED_BY_ALIAS.set(entry.sourceModel, entry);
   for (const alias of entry.aliases) LISTED_BY_ALIAS.set(alias, entry);
 }
 
-/**
- * Tier-A rates: OpenRouter's live catalog (see ./pricing-catalog). An exact
- * catalog id — or a resolvable alias of one, e.g. `glm-5.3-flash` →
- * `z-ai/glm-5.3-flash`, `stepfun/step-3.7-flash:free` → `stepfun/step-3.7-flash`
- * — is a LISTED rate even when the list price is $0 (free tiers are real
- * prices). Alias resolution order: exact id, hf: prefix strip, :free suffix
- * strip/add, bare-leaf → vendor/<leaf> match preferring :free when the
- * display id said free.
- */
+function catalogEntry(id: string) {
+  const exact = lookupOpenRouterPricing(id);
+  if (exact || id.includes("/")) return exact;
+  const matches = openRouterCatalogIds().filter((key) => key.endsWith(`/${id}`));
+  return matches.length === 1 ? lookupOpenRouterPricing(matches[0]) : null;
+}
+
+/** Preserve provider and variant qualifiers when resolving a current rate. */
 function catalogRate(id: string): ModelRate | null {
-  let entry = lookupOpenRouterPricing(id);
-  if (!entry) {
-    let lower = id.toLowerCase();
-    if (lower.startsWith("hf:")) {
-      lower = lower.slice(3);
-      entry = lookupOpenRouterPricing(lower);
-    }
-    if (!entry) {
-      const candidates: string[] = [];
-      if (lower.endsWith(":free")) {
-        const base = lower.slice(0, -5);
-        candidates.push(base);
-      } else {
-        candidates.push(`${lower}:free`);
-      }
-      const leaf = lower.split("/").pop()!.split(":")[0];
-      for (const key of openRouterCatalogIds()) {
-        const keyLeaf = key.split("/").pop()!.split(":")[0];
-        if (keyLeaf === leaf) {
-          if (lower.endsWith(":free") && key.endsWith(":free")) candidates.unshift(key);
-          else if (!lower.endsWith(":free") && !key.endsWith(":free")) candidates.push(key);
-        }
-      }
-      for (const candidate of candidates) {
-        const hit = lookupOpenRouterPricing(candidate);
-        if (hit) { entry = hit; break; }
-      }
-    }
+  let entry = catalogEntry(id);
+  let exact = true;
+  if (!entry && id.endsWith(":free")) {
+    entry = catalogEntry(id.slice(0, -5));
+    exact = false;
   }
   if (!entry) return null;
   const p = entry.pricing;
-  // Defense in depth: seed/manual entry paths bypass parseEntry, so the rate
-  // consumer re-checks for the -1 dynamic-pricing sentinel.
-  if (p.prompt < 0 || p.completion < 0) return null;
   return {
     rate: {
       input: p.prompt * 1_000_000,
@@ -138,15 +131,15 @@ function catalogRate(id: string): ModelRate | null {
       cacheRead: (p.input_cache_read ?? p.prompt * 0.1) * 1_000_000,
       cacheWrite: (p.input_cache_write ?? p.prompt) * 1_000_000,
     },
-    exact: true,
-    confidence: "listed",
+    exact,
+    confidence: exact ? "listed" : "family",
     sourceModel: entry.id,
   };
 }
 
 /** Public list-rate ids used by the reproducible catalog drift check. */
 export function listedPricingCatalog(): ListedPricingCatalogEntry[] {
-  return LISTED_RATES.map((entry) => ({ sourceModel: entry.sourceModel, rate: { ...entry.rate } }));
+  return LISTED_RATES.map(({ sourceModel, rate, historical }) => ({ sourceModel, rate: { ...rate }, historical }));
 }
 
 /** Remove machine-specific model-store prefixes while preserving identity. */
@@ -185,7 +178,11 @@ export function isPlaceholderModel(model: string | null | undefined): boolean {
 }
 
 function familyRate(id: string): ListedRate | null {
-  const from = (sourceModel: string) => LISTED_RATES.find((entry) => entry.sourceModel === sourceModel) ?? null;
+  const from = (sourceModel: string) => LISTED_BY_ALIAS.get(sourceModel) ?? null;
+  if (id === "fable") return from("anthropic/claude-fable-5.2");
+  if (id === "opus") return from("anthropic/claude-opus-5.5");
+  if (id === "sonnet" || id === "sonnet[1m]") return from("anthropic/claude-sonnet-5.5");
+  if (id === "haiku") return from("anthropic/claude-haiku-5.5");
   if (id.startsWith("hf:zai-org/glm-5.2") || id === "glm 5.2 (1m)") return from("z-ai/glm-5.2");
   if (id.startsWith("hf:moonshotai/kimi-k2.7-code")) return from("moonshotai/kimi-k2.7-code");
   if (id === "deepseek-ai/deepseek-v4-pro" || id === "deepseek-v4-pro") return from("deepseek/deepseek-v4-pro");
@@ -204,10 +201,14 @@ function resolveRateForModelInfo(model: string): ModelRate | null {
   const display = displayModelId(model);
   if (!display) return null;
   const id = display.toLowerCase();
-  // Tier A: live OpenRouter catalog rates (includes $0 free tiers).
-  const catalog = catalogRate(id);
-  if (catalog) return catalog;
   const listed = LISTED_BY_ALIAS.get(id);
+  const snapshotDate = openRouterSnapshotFetchedAt()?.slice(0, 10);
+  // Older snapshots still cover other IDs, but the newer bundled rates take
+  // precedence for models explicitly checked in this release.
+  if (!listed || !snapshotDate || snapshotDate >= (listed.sourceModel==="openai/gpt-6.3-astra"?"2026-12-12":PRICING_LIST_DATE)) {
+    const catalog = catalogRate(listed?.sourceModel ?? id.replace(/^hf:/, ""));
+    if (catalog) return catalog;
+  }
   if (listed) return { rate: listed.rate, exact: true, confidence: "listed", sourceModel: listed.sourceModel };
   const family = familyRate(id);
   if (family) return { rate: family.rate, exact: false, confidence: "family", sourceModel: family.sourceModel };
@@ -226,6 +227,7 @@ const rateMemo = new Map<string, ModelRate | null>();
 /** Resolve a rate for a real model id. Placeholder/sentinel ids stay unpriced. */
 export function rateForModelInfo(model: string | null | undefined): ModelRate | null {
   if (model == null) return null;
+  reloadPricingSnapshot();
   const cached = rateMemo.get(model);
   if (cached !== undefined) return cached;
   const resolved = resolveRateForModelInfo(model);

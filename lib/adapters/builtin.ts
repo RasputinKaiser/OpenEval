@@ -1,4 +1,5 @@
 import type { HarnessDescriptorInput } from "./schema";
+import { CURRENT_CLAUDE_MODELS, CURRENT_CODEX_MODELS } from "../model-catalog";
 
 /**
  * Bundled harness descriptors. These use the exact same schema as user
@@ -24,12 +25,7 @@ export const BUILTIN_DESCRIPTORS: HarnessDescriptorInput[] = [
     // flag that OpenEval can safely pass to a headless run.
     prompt: { mode: "arg" },
     models: {
-      aliases: [
-        { id: "opus", label: "Opus", family: "opus", capabilities: { visionInput: true, visualCodeOutput: true } },
-        { id: "sonnet", label: "Sonnet", family: "sonnet", capabilities: { visionInput: true, visualCodeOutput: true } },
-        { id: "sonnet[1m]", label: "Sonnet 1M", family: "sonnet", capabilities: { visionInput: true, visualCodeOutput: true } },
-        { id: "haiku", label: "Haiku", family: "haiku", capabilities: { visionInput: true, visualCodeOutput: true } },
-      ],
+      aliases: CURRENT_CLAUDE_MODELS,
     },
     liveTrace: {
       format: "claude-projects",
@@ -53,6 +49,7 @@ export const BUILTIN_DESCRIPTORS: HarnessDescriptorInput[] = [
     },
     modelFlag: "-m",
     imageFlag: "-i",
+    models: { aliases: CURRENT_CODEX_MODELS },
     prompt: { mode: "arg" },
     // `codex --help` exposes `-i/--image` for both interactive and `exec`
     // modes. Cost is intentionally false because JSONL output does not report

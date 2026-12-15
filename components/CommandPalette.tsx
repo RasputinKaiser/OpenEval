@@ -1,11 +1,13 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import {SECTIONS} from "./Sidebar";
+import {historyDestinations} from "./history-destinations";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import clsx from "clsx";
 import { useFocusTrap } from "@/lib/use-focus-trap";
-import { Search, ArrowRight, Activity, Radio, FileText, Plus, Trophy, GitCompareArrows, Plug, ShieldCheck, LayoutDashboard, Boxes, TrendingUp, Settings, X } from "lucide-react";
+import { Search, ArrowRight, Activity, FileText, Boxes, TrendingUp, X } from "lucide-react";
 
 interface CommandItem {
   id: string;
@@ -32,19 +34,39 @@ export interface PaletteCase {
   tags?: string[];
 }
 
+const aliases:Record<string,string> = {
+  "/": "home overview",
+  "/runs": "evaluations history",
+  "/telemetry": "usage cost tokens slow tools errors project",
+  "/activity": "time tool failures",
+  "/mining": "errors repetition patterns retries harnesses",
+  "/search": "find transcript commands",
+  "/diagnostics": "storage performance memory",
+  "/live": "sessions traces",
+  "/cases": "test library",
+  "/runs/new": "start create",
+  "/runs/leaderboard": "harness ranking compare",
+  "/runs/compare": "diff",
+  "/harnesses": "cli adapters",
+  "/accuracy": "audit coverage",
+  "/collection": "harnesses sessions archive search transcripts",
+  "/atlas": "projects workspace project biographies rediscover",
+  "/passages": "search conversations growing logs semantic transcripts",
+  "/investigate": "investigation workspace source replay",
+
+  "/collection/timeline": "adoption skills plugins outcome judge",
+  "/settings": "config preferences",
+};
+// Desktop and mobile destinations also drive the palette. Add deep links
+// once, preserving route-specific hints and aliases in the search index.
+const destinations = SECTIONS.flatMap(section=>section.items);
 const NAV_ITEMS: CommandItem[] = [
-  { id: "nav-home", label: "Dashboard", icon: LayoutDashboard, href: "/", group: "Navigation", keywords: "home overview" },
-  { id: "nav-runs", label: "Runs", icon: Activity, href: "/runs", group: "Navigation", keywords: "evaluations history" },
-  { id: "nav-live", label: "Live", icon: Radio, href: "/live", group: "Navigation", keywords: "sessions traces" },
-  { id: "nav-cases", label: "Cases", icon: FileText, href: "/cases", group: "Navigation", keywords: "test library" },
-  { id: "nav-new", label: "New Run", icon: Plus, href: "/runs/new", group: "Navigation", keywords: "start create" },
-  { id: "nav-leaderboard", label: "Leaderboard", icon: Trophy, href: "/runs/leaderboard", group: "Navigation", keywords: "harness ranking compare" },
-  { id: "nav-compare", label: "Compare", icon: GitCompareArrows, href: "/runs/compare", group: "Navigation", keywords: "diff" },
-  { id: "nav-harnesses", label: "Harnesses", icon: Plug, href: "/harnesses", group: "Navigation", keywords: "cli adapters" },
-  { id: "nav-accuracy", label: "Accuracy", icon: ShieldCheck, href: "/accuracy", group: "Navigation", keywords: "audit coverage" },
-  { id: "nav-collection", label: "Collection", icon: Boxes, href: "/collection", group: "Navigation", keywords: "harnesses sessions archive search transcripts" },
-  { id: "nav-timeline", label: "Timeline & comparisons", icon: TrendingUp, href: "/collection/timeline", group: "Navigation", keywords: "adoption skills plugins outcome judge" },
-  { id: "nav-settings", label: "Settings", icon: Settings, href: "/settings", group: "Navigation", keywords: "config preferences" },
+  ...destinations.map(({href,label,icon})=>{
+    const hint=historyDestinations.find(row=>row[0]===href)?.[2];
+    return {id:"nav-"+href,label,icon,hint,href:href==="/" ? "/?dashboard=1":href,group:"Navigation" as const,keywords:[hint,aliases[href]].filter(Boolean).join(" ")};
+  }),
+  ...historyDestinations.filter(([href])=>!destinations.some(item=>item.href===href)).map(([href,label,hint])=>({id:"destination-"+href,label,hint,href,icon:Boxes,group:"Navigation" as const,keywords:hint})),
+  { id: "nav-all-time", label: "All history by tokens", icon: TrendingUp, href: "/telemetry?days=all&order=tokens", group: "Actions" },
 ];
 
 function fuzzyScore(query: string, text: string, keywords?: string): number {
@@ -137,7 +159,7 @@ export default function CommandPalette({ runs, cases = [] }: { runs: PaletteRun[
       ? [{
         id: "session-search",
         label: `Search all session evidence for “${query.trim()}”`,
-        hint: "Collection · full text",
+        hint: "Collection · indexed excerpts",
         icon: Search,
         href: `/collection?q=${encodeURIComponent(query.trim())}`,
         group: "Sessions" as const,
@@ -202,7 +224,7 @@ export default function CommandPalette({ runs, cases = [] }: { runs: PaletteRun[
   let runningIdx = 0;
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-start justify-center pt-[15vh]">
+    <div className="fixed inset-0 z-[180] flex items-start justify-center pt-[15vh]">
       <div aria-hidden="true" className="absolute inset-0 bg-black/50 transition-opacity duration-150" onClick={() => setOpen(false)} />
       <div
         ref={dialogRef}
@@ -272,7 +294,7 @@ export default function CommandPalette({ runs, cases = [] }: { runs: PaletteRun[
                   >
                     <Icon aria-hidden="true" className="size-4 shrink-0 text-fg-muted" />
                     <span className="flex-1 truncate">{item.label}</span>
-                    {item.hint && <span className="text-[10px] mono text-fg-dim">{item.hint}</span>}
+                    {item.hint && <span className="max-w-[48%] text-xs leading-5 text-fg-muted">{item.hint}</span>}
                     {active && <ArrowRight aria-hidden="true" className="size-3 text-accent-soft shrink-0" />}
                   </Link>
                 );
@@ -284,7 +306,7 @@ export default function CommandPalette({ runs, cases = [] }: { runs: PaletteRun[
           )}
         </div>
         <div className="border-t border-bd-subtle px-4 py-2 text-[10px] leading-4 text-fg-dim">
-          Pages: all routes · Runs: latest 10 · Cases: metadata index · Sessions: full-text search opens Collection
+          ↑ ↓ to move · Enter to open · Esc to close · Session search uses indexed excerpts
         </div>
       </div>
     </div>

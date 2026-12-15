@@ -1,35 +1,31 @@
 import TimelineClient from "@/components/TimelineClient";
-import type { TimelineReport } from "@/lib/insights/collect";
-import { getTimelineSnapshot } from "@/lib/collection/snapshot-service";
+import { observationLanding } from "@/lib/collection/observation-service";
 
 export const dynamic = "force-dynamic";
-
 export default async function TimelinePage() {
-  let data: TimelineReport & {
-    generatedAtMs?: number;
-    stale?: boolean;
-    refreshing?: boolean;
-    refreshError?: string;
-  };
-  let error: string | undefined;
-  try {
-    const snapshot = await getTimelineSnapshot();
-    data = {
-      ...snapshot.value,
-      generatedAtMs: snapshot.generatedAtMs,
-      stale: snapshot.stale,
-      refreshing: snapshot.refreshing,
-      ...(snapshot.refreshError ? { refreshError: snapshot.refreshError } : {}),
-    };
-  } catch (e) {
-    error = e instanceof Error ? e.message : String(e);
-    data = {
-      totalSessions: 0, signalSessions: 0, judgedSessions: 0, heuristicSignalSessions: 0, noSignalSessions: 0,
-      signalCoverage: 0, judgedCoverage: 0, dateStart: null, dateEnd: null,
-      overall: { firstHalfOutcome: 0, secondHalfOutcome: 0, trend: 0 },
-      markers: [], impacts: [], changePoints: [], outcomeSeries: [],
-      outcomeScatter: [], outcomeScatterEvidence: { n: 0, denominator: 0, coverage: 0 },
-    };
-  }
-  return <TimelineClient data={data} error={error} />;
+  const { timeline, saved, timelineError } = await observationLanding();
+  if (!timeline)
+    return (
+      <section className="p-6">
+        <h1 className="text-2xl font-semibold">Timeline</h1>
+        <p role="alert" className="my-4">
+          {timelineError || "No report is available."}
+        </p>
+        <a className="underline" href="/collection/timeline">
+          Retry Timeline
+        </a>
+      </section>
+    );
+  const snapshot = { ...timeline, stale: timeline.stale || saved };
+  return (
+    <TimelineClient
+      data={{
+        ...timeline,
+        generatedAtMs: snapshot.generatedAtMs,
+        stale: snapshot.stale,
+        refreshing: snapshot.refreshing,
+        refreshError: snapshot.refreshError,
+      }}
+    />
+  );
 }

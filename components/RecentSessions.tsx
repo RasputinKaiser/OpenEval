@@ -3,23 +3,33 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import clsx from "clsx";
-import { ArrowUpRight, ArrowUpDown } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpRight, ArrowUpDown } from "lucide-react";
 import type { AllSourcesResult } from "@/lib/collection/aggregate";
 import { fmtDateTime, fmtDuration, fmtNum, fmtNumFull, fmtRel, fmtStableDateTime } from "@/lib/format";
 import { compactDisplayPath } from "@/lib/redaction";
 import { useRedactedShow } from "@/lib/use-redaction";
 
 type SortKey = "recent" | "tokens" | "duration";
+type SortDirection = "asc" | "desc";
 
 /**
  * Dashboard recent-sessions list — client-side so titles and project paths obey the
  * app-wide redaction preference, and so harness filtering + sorting stay instant
  * (no fetch): the dashboard slice is already in memory.
  */
-export default function RecentSessions({ sessions, referenceTimeMs }: { sessions: AllSourcesResult["sessions"]; referenceTimeMs?: number }) {
+export default function RecentSessions({
+  sessions,
+  referenceTimeMs,
+  totalSessions,
+}: {
+  sessions: AllSourcesResult["sessions"];
+  referenceTimeMs?: number;
+  totalSessions?: number;
+}) {
   const [nowMs, setNowMs] = useState<number | null>(referenceTimeMs ?? null);
   const [harnessFilter, setHarnessFilter] = useState<string | null>(null);
   const [sortKey, setSortKey] = useState<SortKey>("recent");
+  const [sortDirection, setSortDirection] = useState<SortDirection>("desc");
   const harvestFrom = useMemo(() => sessions.flatMap((s) => [s.project, s.path]), [sessions]);
   const { redact, show } = useRedactedShow(harvestFrom);
 
@@ -38,11 +48,18 @@ export default function RecentSessions({ sessions, referenceTimeMs }: { sessions
   const visible = useMemo(() => {
     const filtered = harnessFilter ? sessions.filter((s) => s.sourceLabel === harnessFilter) : sessions;
     const sorted = [...filtered];
-    if (sortKey === "tokens") sorted.sort((a, b) => (b.inputTokens + b.outputTokens) - (a.inputTokens + a.outputTokens));
-    if (sortKey === "duration") sorted.sort((a, b) => b.durationMs - a.durationMs);
-    // "recent" keeps the server order (already lastEventAt DESC).
+    const direction = sortDirection === "desc" ? -1 : 1;
+    if (sortKey === "tokens") sorted.sort((a, b) => direction * ((a.inputTokens + a.outputTokens) - (b.inputTokens + b.outputTokens)));
+    if (sortKey === "duration") sorted.sort((a, b) => direction * (a.durationMs - b.durationMs));
+    if (sortKey === "recent" && sortDirection === "asc") sorted.reverse();
+    // "recent" keeps the server order (already lastEventAt DESC) by default.
     return sorted;
-  }, [sessions, harnessFilter, sortKey]);
+  }, [sessions, harnessFilter, sortKey, sortDirection]);
+
+  const totalCount = Math.max(sessions.length, totalSessions ?? sessions.length);
+  const resultSummary = harnessFilter
+    ? `Showing ${fmtNum(visible.length)} of ${fmtNum(totalCount)} sessions · ${harnessFilter}`
+    : `Showing ${fmtNum(visible.length)} of ${fmtNum(totalCount)} sessions`;
 
   if (sessions.length === 0) {
     return (
@@ -58,31 +75,63 @@ export default function RecentSessions({ sessions, referenceTimeMs }: { sessions
 
   const chipCls = (active: boolean) =>
     clsx(
-      "inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+      "inline-flex min-h-9 items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
       active ? "border-accent/50 bg-accent/10 text-accent-soft" : "border-bd text-fg-muted hover:bg-bg-elev hover:text-fg",
     );
 
   return (
     <div>
       {/* Harness filter + sort — instant, client-side, URL-free (dashboard glance scope). */}
-      {harnesses.length > 1 && (
-        <div className="mb-2 flex flex-wrap items-center gap-1.5">
-          <button type="button" onClick={() => setHarnessFilter(null)} className={chipCls(harnessFilter === null)} aria-pressed={harnessFilter === null}>
-            All · {sessions.length}
-          </button>
-          {harnesses.map(([label, count]) => (
-            <button key={label} type="button" onClick={() => setHarnessFilter(label)} className={chipCls(harnessFilter === label)} aria-pressed={harnessFilter === label}>
-              {label} · {count}
-            </button>
-          ))}
-          <span className="ml-auto flex items-center gap-1">
-            <ArrowUpDown aria-hidden="true" className="size-3 text-fg-dim" />
-            {([["recent", "Recent"], ["tokens", "Tokens"], ["duration", "Duration"]] as Array<[SortKey, string]>).map(([key, label]) => (
-              <button key={key} type="button" onClick={() => setSortKey(key)} className={chipCls(sortKey === key)} aria-pressed={sortKey === key}>
-                {label}
+      {sessions.length > 1 && (
+        <div className="mb-2 space-y-1.5">
+          {harnesses.length > 1 && (
+            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter sessions by harness">
+              <button type="button" onClick={() => setHarnessFilter(null)} className={chipCls(harnessFilter === null)} aria-pressed={harnessFilter === null}>
+                All · {sessions.length}
               </button>
-            ))}
-          </span>
+              {harnesses.map(([label, count]) => (
+                <button key={label} type="button" onClick={() => setHarnessFilter(label)} className={chipCls(harnessFilter === label)} aria-pressed={harnessFilter === label}>
+                  {label} · {count}
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-[11px] text-fg-dim" aria-live="polite">{resultSummary}</p>
+            {harnessFilter && (
+              <button
+                type="button"
+                onClick={() => setHarnessFilter(null)}
+                className="min-h-8 rounded-full border border-bd px-2.5 py-1 text-[11px] text-fg-muted transition-colors hover:bg-bg-elev hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              >
+                Clear filter
+              </button>
+            )}
+            <div className="ml-auto flex items-center gap-1" role="group" aria-label="Sort recent sessions">
+              <ArrowUpDown aria-hidden="true" className="size-3 text-fg-dim" />
+              {([["recent", "Recent"], ["tokens", "Tokens"], ["duration", "Duration"]] as Array<[SortKey, string]>).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => {
+                    if (sortKey === key) {
+                      setSortDirection((current) => current === "desc" ? "asc" : "desc");
+                    } else {
+                      setSortKey(key);
+                      setSortDirection("desc");
+                    }
+                  }}
+                  className={chipCls(sortKey === key)}
+                  aria-pressed={sortKey === key}
+                  aria-label={`Sort by ${label.toLowerCase()} ${sortKey === key ? (sortDirection === "desc" ? "descending" : "ascending") : "descending"}`}
+                  title={`${label} · ${sortKey === key && sortDirection === "asc" ? "ascending" : "descending"}. Click active sort to reverse.`}
+                >
+                  {label}
+                  {sortKey === key && (sortDirection === "desc" ? <ArrowDown aria-hidden="true" className="size-3" /> : <ArrowUp aria-hidden="true" className="size-3" />)}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
       )}
     <div className="divide-y divide-bd/50">
@@ -102,6 +151,7 @@ export default function RecentSessions({ sessions, referenceTimeMs }: { sessions
             <div
               className="hidden sm:grid place-items-center shrink-0"
               title={`Data quality ${Math.round(s.dataQuality)}%`}
+              role="img"
               aria-label={`Data quality ${Math.round(s.dataQuality)}%`}
             >
               <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">

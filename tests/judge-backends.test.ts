@@ -3,7 +3,15 @@ import assert from "node:assert/strict";
 import Database from "better-sqlite3";
 import fs from "node:fs";
 import path from "node:path";
-import { defaultJudgeModel, defaultJudgeReasoningEffort, resolveJudge, validJudgeScore } from "../lib/grader/judge";
+import {
+  defaultJudgeModel,
+  defaultJudgeReasoningEffort,
+  parseRubricJudgeVerdict,
+  resolveJudge,
+  runJudgeBackend,
+  validJudgeScore,
+} from "../lib/grader/judge";
+import { DETERMINISTIC_JUDGE_SOURCE } from "../lib/grader/selection";
 import { saveAppSettings } from "../lib/settings";
 import {
   _setCacheDbForTest,
@@ -76,8 +84,8 @@ test("resolveJudge: explicit JUDGE_HARNESS=openrouter still gets the free defaul
   withEnv({ JUDGE_HARNESS: "openrouter" }, () => {
     const r = resolveJudge();
     assert.equal(r.harness, "openrouter");
-    assert.equal(r.model, "tencent/hy3:free");
-    assert.equal(r.judgeName, "openrouter/tencent/hy3:free");
+    assert.equal(r.model, "openrouter/free");
+    assert.equal(r.judgeName, "openrouter/openrouter/free");
   });
 });
 
@@ -85,7 +93,7 @@ test("resolveJudge: an OpenRouter key does not displace the Codex subscription d
   withEnv({ OPENROUTER_API_KEY: "sk-test" }, () => {
     const r = resolveJudge();
     assert.equal(r.harness, "codex");
-    assert.equal(r.model, "gpt-5.6-luna");
+    assert.equal(r.model, "gpt-6-luna");
     assert.equal(r.reasoningEffort, "high");
   });
 });
@@ -113,9 +121,9 @@ test("resolveJudge: with no env at all, falls back to codex with a pinned model"
   withEnv({}, () => {
     const r = resolveJudge();
     assert.equal(r.harness, "codex");
-    assert.equal(r.model, "gpt-5.6-luna");
+    assert.equal(r.model, "gpt-6-luna");
     assert.equal(r.reasoningEffort, "high");
-    assert.equal(r.judgeName, "codex/gpt-5.6-luna (high)");
+    assert.equal(r.judgeName, "codex/gpt-6-luna (high)");
   });
 });
 
@@ -139,11 +147,44 @@ test("resolveJudge: JUDGE_MODEL overrides the default model without changing the
 });
 
 test("explicit judge harness overrides retain safe per-harness model defaults", () => {
-  assert.equal(defaultJudgeModel("codex"), "gpt-5.6-luna");
+  assert.equal(defaultJudgeModel("codex"), "gpt-6-luna");
   assert.equal(defaultJudgeReasoningEffort("codex"), "high");
-  assert.equal(defaultJudgeModel("openrouter"), "tencent/hy3:free");
+  assert.equal(defaultJudgeModel("openrouter"), "openrouter/free");
   assert.equal(defaultJudgeReasoningEffort("openrouter"), undefined);
   assert.equal(defaultJudgeModel("custom"), undefined);
+});
+
+test("deterministic backend emits the session reasons-array contract", async () => {
+  const result = await runJudgeBackend({
+    harness: DETERMINISTIC_JUDGE_SOURCE,
+    prompt: 'You are grading whether an AI coding-agent session achieved the goal. Reply with JSON: {"score": 0..1, "reasons": [string]}.',
+    timeoutMs: 100,
+  });
+  assert.equal(result.ok, true);
+  const verdict = JSON.parse(result.text) as { score?: unknown; reasons?: unknown; passed?: unknown; reason?: unknown };
+  assert.equal(typeof verdict.score, "number");
+  assert.deepEqual(verdict.reasons, ["deterministic judge stub"]);
+  assert.equal("passed" in verdict, false);
+  assert.equal("reason" in verdict, false);
+});
+
+test("deterministic backend keeps the strict rubric verdict contract", async () => {
+  const result = await runJudgeBackend({
+    harness: DETERMINISTIC_JUDGE_SOURCE,
+    prompt: 'Evaluate this rubric and reply with {"passed": boolean, "score": 0..1, "reason": string}.',
+    timeoutMs: 100,
+  });
+  assert.equal(result.ok, true);
+  const verdict = JSON.parse(result.text) as { passed?: unknown; score?: unknown; reason?: unknown; reasons?: unknown };
+  assert.equal(typeof verdict.passed, "boolean");
+  assert.equal(typeof verdict.score, "number");
+  assert.equal(verdict.reason, "deterministic judge stub");
+  assert.equal("reasons" in verdict, false);
+  assert.deepEqual(parseRubricJudgeVerdict(result.text).verdict, {
+    passed: verdict.passed,
+    score: verdict.score,
+    reason: verdict.reason,
+  });
 });
 
 // ---- judge_failures ledger (in-memory sqlite via the test hook) ----
@@ -200,38 +241,49 @@ test("loadJudgeFailures round-trips file, attempts, error, and timestamp", () =>
 });
 
 test("judgeSkipSet honors current judgments, permanent failures, and the retry cap", () => {
-  withMemoryCacheDb(() => {
-    saveJudgment({
-      file: "/tmp/judged.jsonl",
-      sessionId: "s-judged",
-      mtimeMs: 123,
-      score: 0.8,
-      reasons: ["done"],
-      judge: "openrouter/tencent/hy3:free",
-      judgedAt: Date.now(),
-      promptVersion: JUDGE_PROMPT_VERSION,
-    });
-    saveJudgment({
-      file: "/tmp/old-prompt.jsonl",
-      sessionId: "s-old",
-      mtimeMs: 123,
-      score: 0.2,
-      reasons: ["old instrument"],
-      judge: "codex/gpt-5.5",
-      judgedAt: Date.now(),
-      promptVersion: JUDGE_PROMPT_VERSION - 1,
-    });
-    recordJudgeFailure("/tmp/one-failure.jsonl", "transient");
-    recordJudgeFailure("/tmp/capped.jsonl", "dead", { permanent: true });
-    for (let i = 0; i < MAX_JUDGE_ATTEMPTS; i++) recordJudgeFailure("/tmp/over-cap.jsonl", "dead");
+  const fixtureRoot = process.env.OPENEVAL_DATA_ROOT ?? ".test-data";
+  fs.mkdirSync(fixtureRoot, { recursive: true });
+  const fixtureDir = fs.mkdtempSync(path.join(fixtureRoot, "judge-skip-"));
+  const judgedFile = path.join(fixtureDir, "judged.jsonl");
+  fs.writeFileSync(judgedFile, '{"messages":[]}');
+  const revision = fs.statSync(judgedFile);
+  try {
+    withMemoryCacheDb(() => {
+      saveJudgment({
+        file: judgedFile,
+        sessionId: "s-judged",
+        mtimeMs: revision.mtimeMs,
+        sizeBytes: revision.size,
+        score: 0.8,
+        reasons: ["done"],
+        judge: "openrouter/tencent/hy3:free",
+        judgedAt: Date.now(),
+        promptVersion: JUDGE_PROMPT_VERSION,
+      });
+      saveJudgment({
+        file: "/tmp/old-prompt.jsonl",
+        sessionId: "s-old",
+        mtimeMs: 123,
+        score: 0.2,
+        reasons: ["old instrument"],
+        judge: "codex/gpt-5.5",
+        judgedAt: Date.now(),
+        promptVersion: JUDGE_PROMPT_VERSION - 1,
+      });
+      recordJudgeFailure("/tmp/one-failure.jsonl", "transient");
+      recordJudgeFailure("/tmp/capped.jsonl", "dead", { permanent: true });
+      for (let i = 0; i < MAX_JUDGE_ATTEMPTS; i++) recordJudgeFailure("/tmp/over-cap.jsonl", "dead");
 
-    const skip = judgeSkipSet();
-    assert.ok(skip.has("/tmp/judged.jsonl"), "judged file skipped");
-    assert.ok(skip.has("/tmp/capped.jsonl"), "permanent failure skipped");
-    assert.ok(skip.has("/tmp/over-cap.jsonl"), "a transient failure at the retry cap is skipped");
-    assert.equal(skip.has("/tmp/one-failure.jsonl"), false, "single transient failure is retried");
-    assert.equal(skip.has("/tmp/old-prompt.jsonl"), false, "old prompt verdict is queued for re-judging");
-    assert.equal(skip.size, 3);
-    assert.equal(loadCurrentJudgments().size, 1);
-  });
+      const skip = judgeSkipSet();
+      assert.ok(skip.has(judgedFile), "judged file skipped");
+      assert.ok(skip.has("/tmp/capped.jsonl"), "permanent failure skipped");
+      assert.ok(skip.has("/tmp/over-cap.jsonl"), "a transient failure at the retry cap is skipped");
+      assert.equal(skip.has("/tmp/one-failure.jsonl"), false, "single transient failure is retried");
+      assert.equal(skip.has("/tmp/old-prompt.jsonl"), false, "old prompt verdict is queued for re-judging");
+      assert.equal(skip.size, 3);
+      assert.equal(loadCurrentJudgments().size, 1);
+    });
+  } finally {
+    fs.rmSync(fixtureDir, { recursive: true, force: true });
+  }
 });

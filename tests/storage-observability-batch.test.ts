@@ -29,9 +29,19 @@ test("storage inventory measures known local areas and retains provenance", asyn
   const db = await import("../lib/db");
   db.getDbStats();
 
+  fs.mkdirSync(path.join(dataDir,"transcript-archive"),{recursive:true});
+  fs.mkdirSync(path.join(dataDir,"telemetry-views"),{recursive:true});
+  fs.writeFileSync(path.join(dataDir,"transcript-archive","catalog.jsonl"),"{}");
+  fs.writeFileSync(path.join(dataDir,"telemetry-views","latest.json"),"{}");
+  fs.writeFileSync(path.join(dataDir,"replay.db"),"example");
   const inventory = db.getStorageInventory();
   const entries = new Map(inventory.entries.map((entry) => [entry.id, entry]));
   assert.equal(inventory.complete, true);
+  assert.equal(entries.get("archive")?.bytes,2);
+  assert.equal(entries.get("telemetry")?.bytes,2);
+  assert.equal(entries.get("replay")?.bytes,7);
+  assert.ok(inventory.capacity && inventory.capacity.availableBytes >= 0);
+  assert.equal(inventory.capacity.reserveBytes, 2*1024**3);
   assert.ok(inventory.generatedAt > 0);
   assert.equal(entries.get("transcripts")?.bytes, fs.statSync(transcriptPath).size);
   assert.equal(entries.get("transcripts")?.files, 1);

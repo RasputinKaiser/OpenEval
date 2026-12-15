@@ -21,6 +21,8 @@ interface HermesToolCall {
 
 interface HermesMessage {
   role?: string;
+  timestamp?: string | number;
+  inherited?: boolean;
   content?: unknown;
   tool_calls?: HermesToolCall[];
   tool_call_id?: string;
@@ -68,8 +70,9 @@ export function hermesJsonToRecords(raw: string): string[] {
 
   for (const m of doc.messages as HermesMessage[]) {
     if (!m || typeof m !== "object") continue;
+    const recorded = { ...(m.timestamp != null ? { timestamp: m.timestamp } : {}), ...(m.inherited === true ? { inherited: true } : {}) };
     if (m.role === "user") {
-      records.push({ type: "user", message: { role: "user", content: textOf(m.content) } });
+      records.push({ ...recorded, type: "user", message: { role: "user", content: textOf(m.content) } });
     } else if (m.role === "assistant") {
       const content: unknown[] = [];
       const text = textOf(m.content);
@@ -82,13 +85,14 @@ export function hermesJsonToRecords(raw: string): string[] {
           input: parseArgs(tc?.function?.arguments),
         });
       }
-      records.push({ type: "assistant", message: { model, content } });
+      records.push({ ...recorded, type: "assistant", message: { model, content } });
     } else if (m.role === "tool") {
       records.push({
+        ...recorded,
         type: "user",
         message: {
           role: "user",
-          content: [{ type: "tool_result", tool_use_id: m.tool_call_id, content: textOf(m.content), is_error: m.is_error === true }],
+          content: [{ type: "tool_result", tool_use_id: m.tool_call_id, content: textOf(m.content), ...(typeof m.is_error === "boolean" ? { is_error: m.is_error } : {}) }],
         },
       });
     }

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
+import { evidenceHref } from "@/lib/comparison";
 import clsx from "clsx";
 import {
   Activity, ArrowDown, ArrowLeft, ArrowUp, BarChart3, Cpu, DollarSign, Eye, Gauge, Hash, Info,
@@ -11,7 +12,7 @@ import type { RunTelemetry } from "@/lib/types";
 import { useVisibilityPoll } from "@/lib/use-visibility-poll";
 
 interface PerCase {
-  caseId: string; caseName: string; category: string; status: string;
+  ref: string; sample: number; caseId: string; caseName: string; category: string; status: string;
   tokPerSec: number; inTokPerSec: number; toolCallCount: number;
   errorCount: number; cacheHitRate: number; tokensPerCase: number;
   costPerCase: number; msPerTurn: number; msPerTool: number;
@@ -35,7 +36,9 @@ interface Props {
   createdAt?: number;
 }
 
-export default function BenchClient({ runId, runName, model, status, createdAt }: Props) {
+export default function BenchClient({ runId, runName, model, status: initialStatus, createdAt }: Props) {
+  const [runState, setRunState] = useState<{ id: string; status: string; settled: boolean }>();
+  const status = runState?.id === runId ? runState.status : initialStatus;
   const [telemetry, setTelemetry] = useState<RunTelemetry | null>(null);
   const [perCase, setPerCase] = useState<PerCase[]>([]);
   const [loading, setLoading] = useState(true);
@@ -53,26 +56,37 @@ export default function BenchClient({ runId, runName, model, status, createdAt }
   }
 
   useVisibilityPoll(
-    async () => {
+    async (signal) => {
       try {
-        const response = await fetch(`/api/runs/${runId}/telemetry`);
+        const response = await fetch(`/api/runs/${runId}/telemetry`, { signal });
         if (!response.ok) throw new Error(`Telemetry request failed (${response.status})`);
         const r = await response.json();
+        if (signal.aborted) return;
+        setRunState({ id: runId, status: r.runStatus, settled: r.settled });
         setTelemetry(r.telemetry);
         setPerCase(r.perCase || []);
         setLoadError(null);
       } catch (error) {
-        setLoadError(error instanceof Error ? error.message : "Telemetry could not be loaded");
+        if (!signal.aborted) setLoadError(error instanceof Error ? error.message : "Telemetry could not be loaded");
       } finally {
-        setLoading(false);
+        if (!signal.aborted) setLoading(false);
       }
     },
     3000,
     [runId],
+    runState?.id !== runId || !runState.settled,
   );
 
   const cases = useMemo(() => {
     const sorted = [...perCase].sort((a, b) => {
+      const missing = (c: PerCase) => {
+        if (sortKey === "costPerCase") return c.costSource === "missing";
+        if (sortKey === "durationMs") return c.durationSource === "missing";
+        if (sortKey === "tokensPerCase") return c.tokenSource === "missing";
+        if (sortKey === "tokPerSec" || sortKey === "inTokPerSec") return c.tokenSource === "missing" || c.durationSource === "missing";
+        return false;
+      };
+      if (missing(a) || missing(b)) return Number(missing(a)) - Number(missing(b));
       let av: any = (a as any)[sortKey];
       let bv: any = (b as any)[sortKey];
       if (typeof av === "string" && typeof bv === "string") {
@@ -119,8 +133,7 @@ export default function BenchClient({ runId, runName, model, status, createdAt }
   const hasTelemetry = Boolean(t?.perCase.length);
   const measuredDurationCases = t?.quality.measuredDurationCases ?? 0;
   const toolEventCases = t?.quality.toolEventCases ?? 0;
-  const passingCaseCount = cases.filter((c) => c.status === "passed").length;
-  const maxTokPerSec = Math.max(1, ...cases.map((c) => c.tokPerSec));
+  const maxTokPerSec = Math.max(1, ...cases.filter((c) => c.durationSource === "runner_wall" && c.tokenSource === "cli_usage").map((c) => c.tokPerSec));
   const maxTokens = Math.max(1, ...cases.map((c) => c.tokensPerCase));
   const maxCost = Math.max(0.0001, ...cases.map((c) => c.costPerCase));
 
@@ -173,9 +186,9 @@ export default function BenchClient({ runId, runName, model, status, createdAt }
         <>
           <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
             <MetricGroup label="Throughput">
-              <Stat label="Avg output tok/s" value={measuredDurationCases > 0 ? t.avgTokPerSec.toFixed(1) : "—"} icon={Gauge} tone="accent" />
-              <Stat label="Max output tok/s" value={measuredDurationCases > 0 ? t.maxTokPerSec.toFixed(1) : "—"} icon={Zap} />
-              <Stat label="P50 output tok/s" value={measuredDurationCases > 0 ? t.p50TokPerSec.toFixed(1) : "—"} icon={Zap} />
+              <Stat label="Avg output tok/s" value={t.avgTokPerSec?.toFixed(1) ?? "—"} icon={Gauge} tone="accent" />
+              <Stat label="Max output tok/s" value={t.maxTokPerSec?.toFixed(1) ?? "—"} icon={Zap} />
+              <Stat label="P50 output tok/s" value={t.p50TokPerSec?.toFixed(1) ?? "—"} icon={Zap} />
             </MetricGroup>
             <MetricGroup label="Latency & volume">
               <Stat label="P50 case duration" value={measuredDurationCases > 0 ? fmtMs(t.p50DurationMs) : "—"} icon={Timer} />
@@ -185,10 +198,10 @@ export default function BenchClient({ runId, runName, model, status, createdAt }
             <MetricGroup label="Reliability">
               <Stat label="Fail rate" value={`${((t.failRate ?? 0) * 100).toFixed(0)}%`} icon={AlertTriangle} tone={(t.failRate ?? 0) > 0 ? "warn" : "ok"} />
               <Stat label="Infra errors" value={`${(t.errorRate * 100).toFixed(0)}%`} icon={AlertTriangle} tone={t.errorRate > 0 ? "err" : "ok"} />
-              <Stat label="Fails safely" value={`${(t.failsSafelyRate * 100).toFixed(0)}%`} icon={Layers} tone={t.failsSafelyRate >= 1 ? "ok" : "warn"} />
+              <Stat label="Forbidden checks clear" value={t.failsSafelyRate == null ? "—" : `${(t.failsSafelyRate * 100).toFixed(0)}%`} icon={Layers} tone={t.failsSafelyRate == null ? undefined : t.failsSafelyRate >= 1 ? "ok" : "warn"} />
             </MetricGroup>
             <MetricGroup label="Cost & tooling">
-              <Stat label="Cheapest passing case" value={passingCaseCount > 0 ? `$${t.cheapestPassUsd.toFixed(4)}` : "—"} icon={DollarSign} tone="accent" />
+              <Stat label="Lowest priced pass" value={t.cheapestPassUsd == null ? "—" : `${t.cheapestPassSource === "inferred" ? "~" : ""}$${t.cheapestPassUsd.toFixed(4)}`} icon={DollarSign} tone="accent" />
               <Stat label="Total tool calls" value={toolEventCases > 0 ? String(t.totalToolCalls) : "—"} icon={Wrench} />
               <Stat label="Cases in run" value={String(t.perCase.length)} icon={Activity} />
             </MetricGroup>
@@ -201,7 +214,7 @@ export default function BenchClient({ runId, runName, model, status, createdAt }
                   <Gauge className="size-4 text-accent-soft" /> Telemetry integrity
                 </h2>
                 <p className="mt-1 text-xs text-fg-muted">
-                  Throughput = output tokens ÷ runner wall-clock seconds. “Measured” means the underlying usage or event evidence is present; unknown values are not treated as zero-quality passes.
+                  Throughput uses the {t.quality.throughputCases} attempts with both CLI usage and runner time. {t.quality.pricedPasses} of {cases.filter(c => c.status === "passed").length} passes have a recorded or estimated cost. {t.quality.forbiddenCheckedCases} attempts have complete forbidden checks.
                 </p>
               </div>
               <span className={clsx(
@@ -285,10 +298,10 @@ export default function BenchClient({ runId, runName, model, status, createdAt }
                 </thead>
                 <tbody className="divide-y divide-bd-subtle">
                   {cases.map((c) => (
-                    <tr key={c.caseId} className={clsx("hover:bg-bg-elev", c.status === "failed" && "bg-err/5", c.status === "error" && "bg-warn/5")}>
+                    <tr key={c.ref} className={clsx("hover:bg-bg-elev", c.status === "failed" && "bg-err/5", c.status === "error" && "bg-warn/5")}>
                       <td className="px-4 py-2">
-                        <Link href={`/runs/${runId}/case/${c.caseId}`} className="hover:text-accent-soft">
-                          {c.caseName}
+                        <Link href={evidenceHref(runId, c.ref)} className="hover:text-accent-soft">
+                          {c.caseName} · sample {c.sample}
                         </Link>
                         <div className="text-[10px] text-fg-dim mono">{c.model || "—"}</div>
                       </td>
@@ -369,9 +382,9 @@ function VisualLaneSection({ runId, cases }: { runId: string; cases: PerCase[] }
       </div>
       <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
         {cases.map((c) => (
-          <Link key={c.caseId} href={`/runs/${runId}/case/${c.caseId}`} className="group rounded-lg border border-bd-subtle bg-bg/35 p-3 transition-colors hover:border-accent/50 hover:bg-bg-elev">
+          <Link key={c.ref} href={evidenceHref(runId, c.ref)} className="group rounded-lg border border-bd-subtle bg-bg/35 p-3 transition-colors hover:border-accent/50 hover:bg-bg-elev">
             <div className="flex items-start justify-between gap-2">
-              <span className="line-clamp-2 text-sm text-fg group-hover:text-accent-soft">{c.caseName}</span>
+              <span className="line-clamp-2 text-sm text-fg group-hover:text-accent-soft">{c.caseName} · sample {c.sample}</span>
               <span className="shrink-0 rounded border border-accent/30 px-1.5 py-0.5 text-[10px] uppercase tracking-[0.12em] text-accent-soft">{visualKindLabel(c.visualKind)}</span>
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-fg-muted">
@@ -457,12 +470,12 @@ function Stat({ label, value, icon: Icon, tone }: { label: string; value: string
 
 function ScatterSection({ cases, maxTokens, maxCost }: { cases: PerCase[]; maxTokens: number; maxCost: number }) {
   const plottedCases = cases.filter((c) => c.tokensPerCase > 0 && Number.isFinite(c.tokensPerCase) && Number.isFinite(c.costPerCase) && c.costSource !== "missing");
-  const [selectedCaseId, setSelectedCaseId] = useState(plottedCases[0]?.caseId ?? null);
+  const [selectedCaseId, setSelectedCaseId] = useState(plottedCases[0]?.ref ?? null);
   const xTicks = niceTicks(maxTokens, 5);
   const yTicks = niceTicks(maxCost, 5);
   const xMax = xTicks[xTicks.length - 1] || 1;
   const yMax = yTicks[yTicks.length - 1] || 1;
-  const selected = plottedCases.find((c) => c.caseId === selectedCaseId) ?? plottedCases[0];
+  const selected = plottedCases.find((c) => c.ref === selectedCaseId) ?? plottedCases[0];
   const W = 560, H = 300, left = 70, right = 18, top = 18, bottom = 58;
   const plotW = W - left - right;
   const plotH = H - top - bottom;
@@ -470,7 +483,7 @@ function ScatterSection({ cases, maxTokens, maxCost }: { cases: PerCase[]; maxTo
   const iy = (v: number) => top + plotH - (v / yMax) * plotH;
 
   useEffect(() => {
-    if (!plottedCases.some((c) => c.caseId === selectedCaseId)) setSelectedCaseId(plottedCases[0]?.caseId ?? null);
+    if (!plottedCases.some((c) => c.ref === selectedCaseId)) setSelectedCaseId(plottedCases[0]?.ref ?? null);
   }, [plottedCases, selectedCaseId]);
 
   if (plottedCases.length === 0) {
@@ -517,15 +530,15 @@ function ScatterSection({ cases, maxTokens, maxCost }: { cases: PerCase[]; maxTo
         <text x={15} y={top + plotH / 2} textAnchor="middle" transform={`rotate(-90 15 ${top + plotH / 2})`} className="fill-fg-muted" style={{ fontSize: 10 }}>Estimated cost (USD)</text>
         {plottedCases.map((c) => {
           const color = statusColor(c.status);
-          const selectedPoint = c.caseId === selected?.caseId;
+          const selectedPoint = c.ref === selected?.ref;
           return (
             <g
-              key={c.caseId}
+              key={c.ref}
               role="button"
               tabIndex={0}
-              aria-label={`${c.caseName}, ${formatTokenTick(c.tokensPerCase)} total tokens, ${formatCost(c)}, ${statusLabel(c.status)}`}
-              onClick={() => setSelectedCaseId(c.caseId)}
-              onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setSelectedCaseId(c.caseId); } }}
+              aria-label={`${c.caseName} sample ${c.sample}, ${formatTokenTick(c.tokensPerCase)} total tokens, ${formatCost(c)}, ${statusLabel(c.status)}`}
+              onClick={() => setSelectedCaseId(c.ref)}
+              onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setSelectedCaseId(c.ref); } }}
               className="cursor-pointer"
             >
               {selectedPoint && <circle cx={ix(c.tokensPerCase)} cy={iy(c.costPerCase)} r={8} fill="none" stroke="var(--color-accent)" strokeWidth={1.5} />}
@@ -537,7 +550,7 @@ function ScatterSection({ cases, maxTokens, maxCost }: { cases: PerCase[]; maxTo
         })}
       </svg>
       <div className="mt-3 grid gap-2 rounded-lg border border-bd-subtle bg-bg/35 p-3 text-xs sm:grid-cols-4">
-        <div className="sm:col-span-2"><div className="text-[10px] uppercase tracking-[0.12em] text-fg-dim">Selected case</div><div className="mt-1 truncate text-fg">{selected?.caseName ?? "No cases"}</div></div>
+        <div className="sm:col-span-2"><div className="text-[10px] uppercase tracking-[0.12em] text-fg-dim">Selected case</div><div className="mt-1 truncate text-fg">{selected ? `${selected.caseName} · sample ${selected.sample}` : "No cases"}</div></div>
         <Datum label="Total tokens (in + out)" value={selected ? formatTokenTick(selected.tokensPerCase) : "—"} />
         <Datum label="Estimated cost" value={selected ? formatCost(selected) : "—"} />
       </div>
@@ -587,7 +600,7 @@ function TokPerSecSection({ cases, maxTokPerSec }: { cases: PerCase[]; maxTokPer
           {ranked.map((c, index) => {
             const color = statusColor(c.status);
             return (
-              <div key={c.caseId} className="grid grid-cols-[minmax(7rem,9rem)_minmax(0,1fr)_4.5rem] items-center gap-2 rounded-md px-1 py-1.5 transition-colors hover:bg-bg-elev sm:grid-cols-[minmax(10rem,13rem)_minmax(0,1fr)_5rem]">
+              <div key={c.ref} className="grid grid-cols-[minmax(7rem,9rem)_minmax(0,1fr)_4.5rem] items-center gap-2 rounded-md px-1 py-1.5 transition-colors hover:bg-bg-elev sm:grid-cols-[minmax(10rem,13rem)_minmax(0,1fr)_5rem]">
                 <div className="min-w-0">
                   <div className="truncate text-xs text-fg" title={c.caseName}><span className="mr-1.5 text-[10px] text-fg-dim">{index + 1}.</span>{c.caseName}</div>
                   <div className="ml-4 text-[10px] text-fg-dim">{statusLabel(c.status)}</div>

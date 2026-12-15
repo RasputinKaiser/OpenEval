@@ -2,7 +2,7 @@ import { displayModelId, rateForModelInfo } from "../pricing";
 import type { LiveAggregate, LiveQueueSummary, LiveScanCoverage, LiveSession, LiveTraceSource, LiveUsageSummary } from "./types";
 import { countSessionWarnings, emptyParseWarningCounts } from "./warning-taxonomy";
 import { resolveLiveSource } from "./sources";
-import { availableSessionCost, listedZeroUsage, attributedModelUsage, increment, metricMissing, modelUsageCosts, modelUsageVolume, topEntries } from "./util";
+import { availableSessionCost, attributedModelUsage, increment, metricMissing, modelUsageCosts, modelUsageVolume, topEntries } from "./util";
 
 function emptyUsageSummary(): LiveUsageSummary {
   return {
@@ -143,15 +143,17 @@ export function aggregate(
     if (s.metricSources.tokens === "missing") sessionsWithMissingTokens++;
     if (s.metricSources.cost === "measured") sessionsWithMeasuredCost++;
     if (s.metricSources.cost === "inferred") sessionsWithInferredCost++;
-    if (s.metricSources.cost === "measured" || s.metricSources.cost === "inferred") sessionsWithCostEvidence++;
+    const costAvailable = availableSessionCost(s) !== null;
+    if (costAvailable) sessionsWithCostEvidence++;
     if (s.metricSources.duration === "measured") sessionsWithMeasuredDuration++;
     if (s.metricSources.duration === "inferred") sessionsWithInferredDuration++;
     if (s.isSubagent) subagentSessions++;
     if (s.metricSources.model === "measured") sessionsWithMeasuredModel++;
     if (s.metricSources.model === "missing") sessionsWithMissingModel++;
     if (s.metricSources.model === "inferred") sessionsWithInferredModel++;
-    if (availableSessionCost(s) !== null) sessionsWithPricedUsage++;
-    if (s.metricSources.cost === "inferred" && availableSessionCost(s) !== null) {
+    if (costAvailable && s.costUsd > 0) sessionsWithPricedUsage++;
+    else if (costAvailable && s.metricSources.cost === "inferred") sessionsWithPricedUsage++;
+    if (s.metricSources.cost === "inferred" && (s.costUsd > 0 || cachedRateInfo(s.model)?.confidence === "listed")) {
       // A listed $0 (free tier) is real rate evidence — attribute confidence,
       // don't let it dissolve into unpriced fallback territory.
       const confidence = cachedRateInfo(s.model)?.confidence;
@@ -205,13 +207,12 @@ export function aggregate(
       cur.totalDur += s.durationMs;
       cur.totalQuality += s.dataQuality;
       if (metricMissing(s.metricSources.tokens)) cur.missingTokens++;
-      const rowPriced = !metricMissing(s.metricSources.cost) && Number.isFinite(rowCost) && rowCost >= 0 && (rowCost > 0 || s.metricSources.cost === "measured" || (!metricMissing(s.metricSources.tokens) && listedZeroUsage(row)));
-      if (!rowPriced) cur.missingCost++;
-      // A listed $0 is still a price: free-tier sessions carry a real catalog
-      // rate that simply costs nothing. They are priced evidence, not gaps —
-      // otherwise every OpenRouter :free model reads as an unpriced fallback.
       const rowRateConfidence = cachedRateInfo(row.model)?.confidence;
-      if (rowPriced) cur.pricedSessions++;
+      const hasUsage = modelUsageVolume(row) > 0;
+      const inferredCost = s.metricSources.cost === "inferred";
+      const priced = costAvailable && ((s.metricSources.cost === "measured" && s.costUsd === 0 && modelRows.length === 1) || rowCost > 0 || (inferredCost && hasUsage && rowRateConfidence === "listed"));
+      if (priced) cur.pricedSessions++;
+      if (metricMissing(s.metricSources.cost) || (inferredCost && hasUsage && !priced)) cur.missingCost++;
       // A measured $0 is still a recorded cost. Do not turn a valid free run
       // into an unavailable model-row provenance marker merely because its
       // numeric value is zero.
@@ -220,7 +221,7 @@ export function aggregate(
         else cur.measuredCostSessions++;
       }
       if (s.metricSources.model === "inferred") cur.inferredModelSessions++;
-      if (s.metricSources.cost === "inferred" && rowPriced && modelUsageVolume(row) > 0) {
+      if (inferredCost && hasUsage && priced) {
         // Confidence attribution includes listed-$0 free tiers: the rate is a
         // real catalog price, so the estimate is provenance-grade even at $0.
         if (rowRateConfidence === "listed") cur.listedRateSessions++;

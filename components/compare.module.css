@@ -1,0 +1,106 @@
+.wrap {
+  border-block: 1px solid var(--color-bd);
+  margin: 16px 0;
+  padding: 10px 0;
+  font-size:var(--type-control);
+  --a: var(--color-accent-soft);
+  --b: light-dark(#087464, #55cbb7);
+  font-variant-numeric: tabular-nums;
+}
+.wrap summary {
+  cursor: pointer;
+  min-height: 40px;
+  padding: 8px 0;
+  font-size:var(--type-body);
+  font-weight:600;
+}
+.wrap p,
+.wrap summary span {
+  font-size:var(--type-dense);
+  font-weight: 400;
+  color: color-mix(in srgb, var(--color-fg) 33%, var(--color-fg-muted));
+}
+.wrap summary span {
+  display: inline-block;
+  margin-left: 16px;
+}
+.pickers,
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  align-items: center;
+  margin: 12px 0;
+}
+.wrap label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 245px;
+  min-width: 0;
+}
+.wrap select {
+  min-width: 0;
+  flex: 1;
+  border: 1px solid var(--color-bd);
+  padding: 8px;
+  background: var(--color-bg-subtle);
+  border-radius: 7px;
+}
+.wrap a,
+.controls button {
+  color: var(--a);
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+}
+.wrap i {
+  background: var(--a);
+  display: block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+.pickers label + label i,
+.plot i + i {
+  background: var(--b);
+}
+.plot {
+  height: 152px;
+  display: flex;
+  border-bottom: 1px solid var(--color-bd);
+  background: repeating-linear-gradient(
+    to top,
+    transparent 0 37px,
+    var(--color-bd-subtle) 37px 38px
+  );
+}
+.plot button {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: end;
+  justify-content: center;
+  gap: 1px;
+}
+.plot button:hover {
+  background: var(--color-bg-elev);
+}
+.plot i {
+  width: 39%;
+  max-width: 50px;
+  border-radius: 2px 2px 0 0;
+}
+.controls input {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--a);
+}
+.axis {
+  display: flex;
+  justify-content: space-between;
+  gap: 5px;
+  padding-top: 6px;
+  font:var(--type-meta)/1.5 var(--type-ui);font-variant-numeric:tabular-nums;
+  color: color-mix(in srgb, var(--color-fg) 32%, var(--color-fg-muted));
+}
