@@ -99,6 +99,8 @@ export function nearest(db:Database.Database,query:string,keys:Map<string,number
   const checkpoint=rankCheckpoint(db.name,before,q,keys,nativeRank,scope);
   const restored=checkpoint?.read();
   if(restored)return restored;
+  if (coverage && !scope?.role && !scope?.since && !scope?.until)
+    index.prefetch(db.name, keys.size, coverage.size);
   const fragments=fragmentScores(db.name,q,!!checkpoint);
   const blocks=db.prepare("SELECT vectors FROM word_blocks WHERE rev=? ORDER BY seq").pluck();
   const coords=scope&&db.prepare("SELECT 1 FROM sqlite_master WHERE name='passage_scope'").get()?db.prepare("SELECT p.coords FROM chunks c LEFT JOIN passage_scope p ON p.rev=c.rev AND p.seq=c.seq WHERE c.rev=?").pluck():null;

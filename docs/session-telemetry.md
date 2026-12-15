@@ -83,6 +83,8 @@ For local clients, add `wait=1` to the same quick request to wait for a refresh 
 
 The benchmark records the initial response time in `collection`, time through the completed scan in `collectionReady`, response count in `collectionRequests` and uncompressed JSON bytes in `collectionJsonBytes`. Timing fields use milliseconds. Run `npm run bench:history -- 3000 --cold` to include fresh-process checks against the existing local indexes.
 
+A new process can still reuse saved search rankings. On macOS, the native reader can ask the operating system to read ahead once per index on a broad semantic search. It can request up to 128 MiB from the two ends of the index file. This trades extra disk reads for fewer waits and avoids keeping a separate 64 MiB mapping per index. A saved ranking bypasses the request. SQLite still checks the data in its read transaction, and search works if the hint is unavailable.
+
 The directory index reuses names and entry types only in the telemetry scan, checks directory revisions and expires listings after three minutes. A changed Hermes profile requires a fresh scan of that ledger. Unchanged profile projections can be reused. Interactive evidence resolution still checks the source inventory.
 
 The optional seekable pack CLI works on separate files. Keep originals and use new output paths. It has no automatic migration or deletion step.

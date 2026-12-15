@@ -1,18 +1,23 @@
 import { createRequire } from "node:module";
 import path from "node:path";
+import fs from "node:fs";
 import type Database from "better-sqlite3";
 type Native = (block: Buffer, q: Buffer) => Buffer;
+type ReadHint = (fd: number) => void;
 let native: Native | undefined;
+let prepareIndex: ReadHint | undefined;
 try {
   const root = path.resolve(process.env.OPENEVAL_BUILD_DIR || ".next");
-  native = createRequire(path.join(root, "atlas-query.cjs"))(
+  const addon = createRequire(path.join(root, "atlas-query.cjs"))(
     "./atlas-rank.node",
-  ).rank;
+  );
+  native = addon.rank;
+  prepareIndex = addon.prepare;
 } catch {
   /* The source checkout and non-macOS builds use the portable scorer. */
 }
 
-export function rankIndex() {
+export function rankIndex(hint: ReadHint | undefined = prepareIndex) {
   const blocks = new Map<string, { parts: Buffer[]; length: number }>();
   let bytes = 0;
   const scopes = new Map<string, Buffer[]>();
@@ -27,6 +32,26 @@ export function rankIndex() {
     return true;
   }
   return {
+    canPrefetch: !!hint,
+    // Only a first broad scan can justify speculative I/O. Keep this
+    // one-shot across invalidations so a growing session cannot retrigger it.
+    prefetch(file: string, selected: number, total: number) {
+      if (!hint || !budget || blocks.size || !file || file === ":memory:") return;
+      if (selected <= 256 || total <= 0 || selected * 2 < total) return;
+      const start = hint;
+      hint = undefined;
+      try {
+        const { O_RDONLY, O_NONBLOCK, O_NOFOLLOW } = fs.constants;
+        const fd = fs.openSync(file, O_RDONLY | O_NONBLOCK | O_NOFOLLOW);
+        try {
+          start(fd);
+        } finally {
+          fs.closeSync(fd);
+        }
+      } catch {
+        // Optional read-ahead. SQLite remains the only source of query results.
+      }
+    },
     retain,
     size: () => blocks.size,
     usage: () => bytes + scopeBytes,

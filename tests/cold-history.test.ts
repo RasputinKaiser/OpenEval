@@ -118,6 +118,34 @@ test("broad search admits only complete scoped revisions, leaving gaps for the c
   }
 });
 
+test("only a cold broad rank scan can request one disk read hint", () => {
+  const file = path.resolve("package.json");
+  const identity = fs.statSync(file).ino;
+  const opened: number[] = [];
+  let handle = -1;
+  const index = rankIndex((fd) => {
+    handle = fd;
+    opened.push(fs.fstatSync(fd).ino);
+    throw Error("optional accelerator unavailable");
+  });
+  index.prefetch(":memory:", 900, 900);
+  index.prefetch(file, 20, 20);
+  index.prefetch(file, 400, 1000);
+  index.resize(0);
+  index.prefetch(file, 900, 1000);
+  assert.equal(opened.length, 0);
+  index.resize(1024);
+  index.prefetch(file, 900, 1000);
+  index.clear();
+  index.prefetch(file, 900, 1000);
+  assert.deepEqual(opened, [identity]);
+  assert.throws(() => fs.fstatSync(handle), { code: "EBADF" });
+  const warmed = rankIndex(() => opened.push(-1));
+  warmed.retain("existing", [Buffer.from("block")]);
+  warmed.prefetch(file, 900, 1000);
+  assert.deepEqual(opened, [identity]);
+});
+
 test("archive warmup preserves sequence order and refreshes both coordinate and vector caches", () => {
   const db = new Database(":memory:");
   try {

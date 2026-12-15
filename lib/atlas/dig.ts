@@ -32,9 +32,9 @@ export function depthReader(file=miningFile+".depth") {
   function current() {
     if (!db) {
       db = new Database(file, {readonly: true, fileMustExist: true});
-      // Map clean pages on demand. SQLite still overlays WAL changes inside
-      // each read transaction and falls back to normal reads beyond the cap.
-      db.pragma("mmap_size = 67108864");
+      // The native reader can request cold pages from the OS without keeping
+      // an additional mapping for each of the live, archive and tail indexes.
+      if (!index.canPrefetch) db.pragma("mmap_size = 67108864");
       db.pragma("cache_size = -4096");
     }
     const stamp = db.pragma("data_version", { simple: true });
