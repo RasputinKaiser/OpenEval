@@ -10,6 +10,7 @@ import { cachedFetch } from "@/lib/cached-fetch";
 import { wilsonInterval } from "@/lib/stats";
 import { fmtDuration, fmtNum, fmtNumFull, fmtPct, fmtUsd } from "@/lib/format";
 import EvaluateNav from "./EvaluateNav";
+import SharedStandings, { EmptyStandings } from "./SharedStandings";
 import { ChartFrame } from "./charts/ChartFrame";
 import { SelectableBars, type AnalysisBar } from "./charts/SelectableBars";
 
@@ -234,7 +235,7 @@ function WorkloadDetails({ row }: { row: HarnessAggregate }) {
   );
 }
 
-import SharedStandings from "./SharedStandings";
+const workloadFilters = ["category", "model", "matched"];
 export default function LeaderboardClient() {
   const [shared,setShared]=useState(false);
   return <div className="p-4 md:p-8 max-w-7xl mx-auto">
@@ -260,10 +261,17 @@ function WorkloadOverview() {
   const { harness: selectedHarness, setHarness: setSelectedHarness } = useLeaderboardSelection();
 
   useEffect(() => {
-    const read = () => { const url = new URL(window.location.href), params = new URLSearchParams(); for (const key of ["category", "model", "matched"]) { const value = url.searchParams.get(key); if (value) params.set(key, value); } setWorkloadQuery(params.toString()); };
+    const read = () => { const url = new URL(window.location.href), params = new URLSearchParams(); for (const key of workloadFilters) { const value = url.searchParams.get(key); if (value) params.set(key, value); } setWorkloadQuery(params.toString()); };
     read(); window.addEventListener("popstate", read); return () => window.removeEventListener("popstate", read);
   }, []);
-  const changeWorkload = (key: string, value: string) => { const url = new URL(window.location.href); if (value) url.searchParams.set(key, value); else url.searchParams.delete(key); window.history.pushState(null, "", url); window.dispatchEvent(new PopStateEvent("popstate")); };
+  const changeWorkload = (key?: string, value?: string) => {
+    const url = new URL(window.location.href);
+    if (!key) workloadFilters.forEach(filter => url.searchParams.delete(filter));
+    else if (value) url.searchParams.set(key, value);
+    else url.searchParams.delete(key);
+    window.history.pushState(null, "", url);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  };
   const workloadParams = new URLSearchParams(workloadQuery);
   useEffect(() => {
     let cancelled = false; setLoading(true);
@@ -318,7 +326,7 @@ function WorkloadOverview() {
         <label className="text-xs min-w-0 max-w-full">Category<select aria-label="Leaderboard category" className="analysis-input block mt-1 w-full max-w-64" value={workloadParams.get("category") ?? ""} onChange={event => changeWorkload("category", event.target.value)}><option value="">All categories</option>{workloadOptions?.categories.map(item => <option key={item}>{item}</option>)}</select></label>
         <label className="text-xs min-w-0 max-w-full">Model<select aria-label="Leaderboard model" className="analysis-input block mt-1 w-full max-w-64" value={workloadParams.get("model") ?? ""} onChange={event => changeWorkload("model", event.target.value)}><option value="">All models</option>{workloadOptions?.models.map(item => <option key={item}>{item}</option>)}</select></label>
         <label className="text-xs min-h-10 flex items-center gap-2"><input type="checkbox" checked={workloadParams.get("matched") === "1"} onChange={event => changeWorkload("matched", event.target.checked ? "1" : "")} />Shared case/sample pairs only</label>
-      </div>{overlap && <p className="text-xs text-fg-muted mt-3">Workload overlap: {overlap.sharedPairs}/{overlap.unionPairs} graded case/sample pairs shared across {overlap.harnesses} harnesses. Repeat counts and model mix can differ even for matched pairs.</p>}</section>
+      </div>{overlap && overlap.unionPairs > 0 && <p className="text-xs text-fg-muted mt-3">Workload overlap: {overlap.sharedPairs}/{overlap.unionPairs} graded case/sample pairs shared across {overlap.harnesses} harnesses. Repeat counts and model mix can differ even for matched pairs.</p>}</section>
 
       {loadError && (
         <div className="mb-4 rounded-lg border border-err/40 bg-err/10 p-3 flex items-start gap-2.5" role="alert">
@@ -333,11 +341,7 @@ function WorkloadOverview() {
       {loading ? (
         <div role="status" aria-live="polite" className="flex items-center gap-2 text-sm text-fg-muted"><Loader2 className="size-4 animate-spin" /> Aggregating runs…</div>
       ) : loadError ? null : rows.length === 0 ? (
-        <section className="card p-10 text-center">
-          <div className="text-sm text-fg-muted mb-2">No runs match the current workload selection. Change the filters or run matching cases across harnesses:</div>
-          <pre className="text-[11px] mono bg-bg border border-bd-subtle rounded-md p-3 inline-block text-left mt-2">{`npx tsx lib/cli/run.ts \\\n  --harness claude-code --harness codex \\\n  --parallel 4 --category agentic-swe`}</pre>
-          <div className="mt-4"><Link href="/runs/new" className="text-xs text-accent-soft hover:underline">Start a run instead →</Link></div>
-        </section>
+        <EmptyStandings onClear={workloadQuery ? () => changeWorkload() : undefined}/>
       ) : (
         <>
           {scope && (

@@ -2,11 +2,14 @@ import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import assert from 'node:assert/strict';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = path.join(root, '.pages-dist');
 const allowed = [
   'fonts',
+  'OpenEval-Glass.jpg',
+  'OpenEval-Glass.mp4',
+  'tour.mjs',
   'OpenEval-One.jpg',
   'OpenEval-One.mp4',
   'screenshots',
@@ -121,6 +124,8 @@ for (const name of fs.readdirSync(path.join(out, 'screenshots'))) {
 console.log('Screenshot metadata privacy checks passed.');
 
 const reviewed = {
+  'OpenEval-Glass.mp4': 'a47f3234f2fcef462e1f7b947ee3be5e7e36e0ca03b67bc2a96874579e6326bf',
+  'OpenEval-Glass.jpg': '4477ebbd167c5bd77f2328105b16438db260114407a0b0a73147153b4fcd8557',
   'screenshots/Collection.jpg': '88976216aa8eb47f73bca0fbd9a698cf7d59b2fb369b9ffae669d19b1028a607',
   'screenshots/Replay.jpg': 'ef549296e59227b1325c3fd7a3cf44e89c387ba35eb741776922176a7fcf009f',
   'screenshots/Telemetry.jpg': 'b2e02fc6fc1668bcf1fd911966748fcd3c63e8847aa5c6c2405a06b2aad4e05c',
@@ -138,7 +143,13 @@ const film = html.match(/<video\b[^>]*>/)?.[0] || '';
 assert.match(film, /controls/);
 assert.match(film, /preload="none"/);
 assert.doesNotMatch(film, /autoplay/);
-assert.match(html, /<source src="OpenEval-One.mp4" type="video\/mp4"\s*\/?>/);
+assert.match(film, /poster="OpenEval-Glass\.jpg"/);
+assert.match(html, /<source src="OpenEval-Glass\.mp4" type="video\/mp4"\s*\/?>/);
+assert.ok(html.includes('href="OpenEval-One.mp4"'), 'Keep the previous film accessible');
+const chapters = [...html.matchAll(/data-seek="([\d.]+)"><span>00:(\d+)<\/span>/g)];
+assert.ok(html.includes('0:52'));
+assert.deepEqual(chapters.map(m => Number(m[1])), [0, 9.5, 12.75, 15.5, 18.5, 25, 31.25, 39.5]);
+for (const [, start, time] of chapters) assert.equal(Math.round(Number(start)), Number(time));
 assert.ok(html.includes('id="film"') && content.includes('repeated cache reads'));
 console.log('Film, poster, playback settings and usage context verified.');
 
@@ -169,6 +180,47 @@ for (const id of [
   'resources',
 ])
   assert.ok(ids.includes(id), 'Missing tour destination ' + id);
+// Exercise the actual public data module with no browser or package install.
+const tourFile = path.join(out, 'tour.mjs');
+const { weeks, matchingViews, readSample, sampleLink, runs, attempts } = await import(pathToFileURL(tourFile));
+const revision = createHash('sha256').update(fs.readFileSync(tourFile)).digest('hex').slice(0, 12);
+assert.ok(fs.readFileSync(path.join(out, 'site.js'), 'utf8').includes('./tour.mjs?v=' + revision));
+assert.equal(weeks.length, 12);
+assert.equal(new Set(weeks.map(w => w.id)).size, weeks.length);
+for (const [index, week] of weeks.entries()) {
+  assert.ok(week.counts.every(n => Number.isInteger(n) && n >= 0));
+  assert.ok(week.total <= 50 && week.counts[week.agent] > 0);
+  for (const view of ['chat', 'notes', 'tools']) {
+    const link = new URL(sampleLink(index,view), 'https://example.org/OpenEval/');
+    assert.equal(link.pathname + link.hash, '/OpenEval/#explore');
+    assert.deepEqual(readSample(link.search), {index,view});
+  }
+}
+const nightjar = weeks.at(-1);
+assert.equal(nightjar.total, 28);
+assert.deepEqual(readSample('?week=other&read=tools'), {index: 11, view: 'chat'});
+assert.deepEqual(matchingViews(nightjar, ' FIELD test '), ['notes']);
+assert.deepEqual(matchingViews(nightjar, 'local copy'), ['tools']);
+assert.deepEqual(matchingViews(nightjar, 'map'), ['chat', 'tools']);
+assert.deepEqual(matchingViews(nightjar, 'no such chat'), []);
+assert.deepEqual(matchingViews(nightjar, ''), ['chat', 'notes', 'tools']);
+assert.equal(weeks.filter(w=>matchingViews(w,'keyboard').length).length, 2);
+assert.equal(runs.length, 3);
+for (const run of runs) {
+  const rows = attempts(run);
+  assert.equal(rows.length, 40);
+  assert.equal(rows.filter(a => a.passed).length, run.passed);
+  assert.equal(rows.reduce((n, a) => n + a.tokens, 0), run.tokens);
+  const times = rows.map(a => a.duration).sort((a,b)=>a-b);
+  assert.equal((times[19] + times[20]) / 2, run.time);
+  assert.equal(new Set(rows.map(a => a.task.name)).size, 8);
+  for (const a of rows) assert.equal(rows.filter(b => b.task === a.task).length, 5);
+}
+const firstAttempt = runs.map(run => attempts(run)[0]);
+assert.ok(firstAttempt.every(a => a.task.demo === 'route'));
+assert.deepEqual(firstAttempt.map(a => a.passed), [false, true, true]);
+console.log('Verified 36 reader links, note and tool search, and 120 illustrative attempts.');
+
 const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
 for (const item of Object.keys(reviewed).filter((name) => name.startsWith('screenshots/'))) {
   assert.ok(
@@ -176,6 +228,8 @@ for (const item of Object.keys(reviewed).filter((name) => name.startsWith('scree
     'Release screenshot missing on a surface: ' + item,
   );
 }
+assert.ok(readme.includes('site/OpenEval-Glass.jpg') && readme.includes('OpenEval/OpenEval-Glass.mp4'));
+assert.ok(readme.includes(sampleLink(11, 'notes')), 'README sample link must open the featured note');
 assert.ok(readme.includes('## Build credits') && html.includes('OpenEval#build-credits'));
 const { version } = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 const install =

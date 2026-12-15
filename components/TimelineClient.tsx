@@ -11,6 +11,7 @@ import { SectionHeader } from "./Section";
 import { ProgressiveSectionNav, sectionVisibilityClass, useProgressiveSection } from "./mobile/ProgressiveSectionNav";
 import OutcomeChart from "./OutcomeChart";
 import { fmtDate, fmtInt, fmtPct as pct, fmtSigned as signed } from "@/lib/format";
+import { plotCoordinate } from "@/lib/chart-analysis";
 import { CostVsOutcome } from "./CostVsOutcome";
 import type { TimelineReport } from "@/lib/insights/collect";
 import type { MarkerKind, OutcomeSeriesEvidence } from "@/lib/insights/timeline";
@@ -60,7 +61,7 @@ function DeltaBar({ value, max }: { value: number; max: number }) {
             className="absolute inset-y-0 rounded-full"
             style={{
               left: good ? "50%" : `${50 - frac * 50}%`,
-              width: `${Math.max(3, frac * 50)}%`,
+              width: `${plotCoordinate(Math.max(3, frac * 50))}%`,
               background: good ? "var(--color-ok)" : "var(--color-err)",
               opacity: 0.8,
             }}
@@ -653,7 +654,7 @@ export default function TimelineClient({ data: initialData, error }: { data: Tim
         </div>
 
         {/* Metric rail: four slim segments, one strip — numbers support the chart, not compete. */}
-        <div className="rail-stagger grid grid-cols-1 gap-px overflow-hidden rounded-lg border border-bd bg-bd-subtle sm:grid-cols-2 xl:grid-cols-4">
+        <div className="rail-stagger grid grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))] gap-px overflow-hidden rounded-lg border border-bd bg-bd-subtle [&>*]:min-w-0 [overflow-wrap:anywhere]">
           <div className="bg-bg-subtle p-3">
             <div className="text-[10px] uppercase tracking-[0.12em] text-fg-muted">Corpus</div>
             <div className="mt-0.5 text-lg font-semibold tabular-nums">{fmtInt(data.totalSessions)}</div>
@@ -678,7 +679,7 @@ export default function TimelineClient({ data: initialData, error }: { data: Tim
           </div>
           <div className="bg-bg-subtle p-3">
             <div className="text-[10px] uppercase tracking-[0.12em] text-fg-muted">Outcome movement</div>
-            <div className="mt-0.5 flex items-baseline gap-2">
+            <div className="mt-0.5 flex flex-wrap items-baseline gap-2">
               <span className={clsx("flex items-center gap-1 text-lg font-semibold tabular-nums", !trendComparable ? "text-fg-dim" : trend >= 0 ? "text-ok" : "text-err")}>
                 <TrendIcon className="size-4" /> {trendComparable ? signed(trend) : "—"}
               </span>
@@ -689,14 +690,14 @@ export default function TimelineClient({ data: initialData, error }: { data: Tim
               <div className="mt-2 flex items-center gap-2">
                 <span className="w-[3.5rem] shrink-0 text-[10px] text-fg-dim">Before</span>
                 <div className="h-[5px] min-w-0 flex-1 overflow-hidden rounded-full bg-bg-elev" aria-hidden>
-                  <div className="h-full rounded-full transition-[width] duration-500" style={{ width: `${data.overall.firstHalfOutcome * 100}%`, background: "color-mix(in srgb, var(--color-accent) 35%, transparent)" }} />
+                  <div className="h-full rounded-full transition-[width] duration-500" style={{ width: `${plotCoordinate(data.overall.firstHalfOutcome * 100)}%`, background: "color-mix(in srgb, var(--color-accent) 35%, transparent)" }} />
                 </div>
                 <span className="shrink-0 text-[10px] tabular-nums text-fg-muted">{data.overall.firstHalfOutcome.toFixed(2)}</span>
               </div>
               <div className="mt-1 flex items-center gap-2">
                 <span className="w-[3.5rem] shrink-0 text-[10px] text-fg-dim">After</span>
                 <div className="h-[5px] min-w-0 flex-1 overflow-hidden rounded-full bg-bg-elev" aria-hidden>
-                  <div className="h-full rounded-full transition-[width] duration-500" style={{ width: `${data.overall.secondHalfOutcome * 100}%`, background: "color-mix(in srgb, var(--color-accent) 75%, transparent)" }} />
+                  <div className="h-full rounded-full transition-[width] duration-500" style={{ width: `${plotCoordinate(data.overall.secondHalfOutcome * 100)}%`, background: "color-mix(in srgb, var(--color-accent) 75%, transparent)" }} />
                 </div>
                 <span className="shrink-0 text-[10px] tabular-nums text-fg-muted">{data.overall.secondHalfOutcome.toFixed(2)}</span>
               </div>
@@ -892,7 +893,7 @@ export default function TimelineClient({ data: initialData, error }: { data: Tim
             <div className="mt-2 h-[5px] rounded-full bg-bg-elev overflow-hidden" role="progressbar" aria-label="Judge-window progress" aria-valuemin={0} aria-valuemax={job.total} aria-valuenow={job.done} aria-valuetext={`${job.done} of ${job.total} attempts completed; ${job.judged} verdicts, ${job.failed} without a verdict`}>
               <div
                 className="h-full rounded-full transition-[width] duration-500"
-                style={{ width: `${Math.min(100, (job.done / job.total) * 100)}%`, background: "var(--color-accent)" }}
+                style={{ width: `${plotCoordinate(Math.min(100, (job.done / job.total) * 100))}%`, background: "var(--color-accent)" }}
               />
             </div>
           )}
@@ -906,7 +907,7 @@ export default function TimelineClient({ data: initialData, error }: { data: Tim
           desc="Before/after windows around first use. Correlation only; caveats stay visible."
           right={`${renderedImpacts.length}/${visibleImpacts.length} rows${kindFilter === "all" ? "" : ` · ${data.impacts.length} total`}`}
         />
-        <div className="mb-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto]" aria-label="Comparison controls">
+        <div className="mb-3 grid gap-2 grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] [&>*]:min-w-0" aria-label="Comparison controls">
           <input type="search" aria-label="Search adoption comparisons" placeholder="Find a skill or plugin…" value={impactQuery} onChange={(e) => setImpactQuery(e.target.value)} className="min-h-11 min-w-0 rounded-md border border-bd bg-bg-subtle px-3 text-sm text-fg placeholder:text-fg-muted focus-visible:ring-2 focus-visible:ring-accent" />
           <select aria-label="Comparison evidence filter" value={impactBasis} onChange={(e) => setImpactBasis(e.target.value)} className="min-h-11 rounded-md border border-bd bg-bg-subtle px-3 text-sm text-fg">
             <option value="all">All evidence</option><option value="comparable">Comparable outcomes</option><option value="needs">Needs outcome evidence</option>
@@ -1133,12 +1134,12 @@ export default function TimelineClient({ data: initialData, error }: { data: Tim
                         <div className="flex min-w-0 flex-wrap items-center gap-2">
                           <span className="mono text-[10px] text-fg-dim tabular-nums shrink-0 w-14">{fmtDate(m.firstSeenAt).slice(5)}</span>
                           <Icon className="size-3 shrink-0" style={{ color: KIND_COLOR[m.kind] }} />
-                          <span className="min-w-0 flex-1 truncate text-[13px] text-fg group-hover:text-accent-soft transition-colors">{m.name}</span>
+                          <span className="min-w-0 flex-[1_1_10ch] [overflow-wrap:anywhere] text-[13px] text-fg group-hover:text-accent-soft transition-colors">{m.name}</span>
                           {m.observedIn === "child" && <span className="shrink-0 rounded border border-accent/30 px-1 text-[9px] uppercase tracking-wide text-accent-soft" title="Observed only in retained child-agent traces">child-only</span>}
                           {m.observedIn === "both" && <span className="shrink-0 rounded border border-bd px-1 text-[9px] uppercase tracking-wide text-fg-dim" title="Observed in both top-level and child-agent traces">both</span>}
-                          <span className="ml-auto flex shrink-0 items-center gap-2">
-                            <span className="hidden h-[4px] w-24 min-w-0 overflow-hidden rounded-full bg-bg-elev sm:block" aria-hidden>
-                              <span className="block h-full rounded-full transition-[width] duration-500" style={{ width: `${Math.max(4, (m.sessionCount / maxFreq) * 100)}%`, background: KIND_COLOR[m.kind] }} />
+                          <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center gap-2">
+                            <span className="hidden h-[4px] w-[min(6rem,96px)] min-w-0 overflow-hidden rounded-full bg-bg-elev sm:block" aria-hidden>
+                              <span className="block h-full rounded-full transition-[width] duration-500" style={{ width: `${plotCoordinate(Math.max(4, (m.sessionCount / maxFreq) * 100))}%`, background: KIND_COLOR[m.kind] }} />
                             </span>
                             <span className={clsx("mono text-[10px] tabular-nums", m.sessionCount >= maxFreq / 2 ? "text-fg font-medium" : "text-fg-dim")} title={`used in ${m.sessionCount} top-level session${m.sessionCount === 1 ? "" : "s"}`}>
                               ×{m.sessionCount}
@@ -1160,7 +1161,7 @@ export default function TimelineClient({ data: initialData, error }: { data: Tim
                                 "Timeline comparisons remain correlational, with confounds shown on the comparison rows.",
                               ].filter((caveat): caveat is string => Boolean(caveat))}
                             />
-                          </span>
+                          </div>
                         </div>
                       </li>
                     );

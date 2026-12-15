@@ -1,3 +1,4 @@
+import { visibleLedgerSession } from "./ledger-index";
 import {openCodeSessions} from "../live/opencode";
 import fs from "node:fs";
 import os from "node:os";
@@ -111,6 +112,7 @@ export function resolveCollectionSession(reference: CollectionSessionReference):
   const collected = collectSourceFiles(spec);
   const requestedHint = reference.pathHint ? path.resolve(reference.pathHint) : null;
   const roots = expandedRoots(source);
+  const ledger = spec.format === "hermes-sqlite" || spec.format === "opencode-sqlite";
   const candidates = requestedHint
     ? collected.files.filter((entry) => path.resolve(entry.file) === requestedHint)
     : collected.files.slice();
@@ -132,7 +134,12 @@ export function resolveCollectionSession(reference: CollectionSessionReference):
     // other file in the inventory for each signed cursor or playback poll.
     if (!isInsideRealRoot(entry.file, roots)) continue;
     const stat = { size: entry.size, mtimeMs: entry.mtime };
-    if ((requestedHint != null && reference.trustedPathHint) || (reference.textOnly && spec.format==="codex-sessions" && ownsRollout(entry.file,reference.sessionId))) {
+    // A transcript needs only the visible row, not a count of every prompt,
+    // tool and token. Recheck visibility even when continuing a signed cursor.
+    const ledgerLookup = ledger && (reference.textOnly || reference.trustedPathHint);
+    if (ledgerLookup && !visibleLedgerSession(entry.file, reference.sessionId, spec.format)) continue;
+    if (ledgerLookup || (requestedHint != null && reference.trustedPathHint) ||
+        (reference.textOnly && spec.format === "codex-sessions" && ownsRollout(entry.file, reference.sessionId))) {
       return {
         sourceId: source.id,
         source,
@@ -161,6 +168,10 @@ export function resolveCollectionSession(reference: CollectionSessionReference):
       revision: revisionFor(stat),
     };
   }
+
+  // Ledger scans have no archived file summaries. A missing or hidden id
+  // must not fall through to a full-source metrics pass.
+  if (ledger) return null;
 
   // A browser-supplied path hint must match a currently discovered file. A
   // server-issued cursor is different: its raw file may have been pruned

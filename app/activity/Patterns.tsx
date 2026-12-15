@@ -14,9 +14,9 @@ export default function Patterns({
       <h2 className="text-sm font-semibold">
         Events by weekday and hour · UTC
       </h2>
-      <div className="overflow-x-auto">
+      <div className="overflow-x-auto" role="region" tabIndex={0} aria-label="Hourly activity grid">
         <div
-          className="grid min-w-[540px] gap-1 text-center text-fg-muted"
+          className="grid min-w-[max(540px,52em)] gap-1 text-center text-fg-muted"
           style={{ gridTemplateColumns: "3em repeat(24,1fr)" }}
         >
           <span />

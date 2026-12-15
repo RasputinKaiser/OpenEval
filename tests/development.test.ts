@@ -2,15 +2,14 @@ import { sourceMentions } from "../lib/atlas/dig";
 import { realpathSync } from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, renameSync, readFileSync } from "node:fs";
+import { writeFileSync, renameSync, readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
+import { tempDirectory } from "./temp-directory";
 import { development, matcher } from "../lib/atlas/development";
 import { codeVectors } from "../lib/atlas/code-vectors";
 import { encrypt } from "../lib/atlas/capture";
 import { commits, blobs } from "../lib/atlas/history-index";
-const dir = () => mkdtempSync(join(tmpdir(), "oe-changes-"));
 test("commit evidence respects boundaries, scope, aliases and direction", () => {
   const at = 1790000000000;
   const msg = (text: string, n: number) => ({
@@ -64,7 +63,7 @@ test("commit evidence respects boundaries, scope, aliases and direction", () => 
   );
 });
 test("historical reconstruction follows moves and distinguishes retired code from restored files", () => {
-  const root = realpathSync(dir());
+  const root = realpathSync(tempDirectory());
   const git = (...args: string[]) =>
     execFileSync(
       "/usr/bin/git",
@@ -160,7 +159,7 @@ test("historical reconstruction follows moves and distinguishes retired code fro
 });
 test("encrypted section cache shares unchanged bodies and re-encodes edits", () => {
   encrypt("test", "warm");
-  const file = join(dir(), "vectors");
+  const file = join(tempDirectory(), "vectors");
   const encode = (texts: string[]) =>
     texts.map((x) => Buffer.alloc(300, x.length));
   const a = codeVectors(

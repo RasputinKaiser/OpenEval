@@ -10,9 +10,9 @@ const INITIAL_COLLECTION_SESSION_LIMIT = 80;
 
 export default async function CollectionPage({ searchParams }: { searchParams?: Promise<{ q?: string; legacy?:string; view?:string }> }) {
   void refreshRates();
-  const legacy=(await searchParams)?.legacy==="1";
-  if((await searchParams)?.view==="library") return <CollectionLibrary key={String(legacy)} legacy={legacy}/>;
-  const q = (await searchParams)?.q?.trim() || undefined;
+  const params = await searchParams;
+  const legacy = params?.legacy === "1";
+  if(params?.view==="library") return <CollectionLibrary key={String(legacy)} legacy={legacy}/>;
   let data: AllSourcesResult;
   let error: string | undefined;
   let rollup: RollupReport | undefined;
@@ -30,5 +30,5 @@ export default async function CollectionPage({ searchParams }: { searchParams?: 
       </main>
     );
   }
-  return <CollectionClient legacy={legacy} key={String(legacy)} initialData={data} error={error} initialQuery={q} rollup={rollup} />;
+  return <CollectionClient legacy={legacy} key={String(legacy)} initialData={data} error={error} rollup={rollup} />;
 }

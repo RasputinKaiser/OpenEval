@@ -194,3 +194,36 @@ test("live-cache: non-finite FTS limits fall back to a bounded default", () => {
     assert.equal(ftsSearch("bounded", Number.POSITIVE_INFINITY).length, 1);
   });
 });
+
+test("Collection results keep the matching session and project without opening a file", () => {
+  withMemoryDb(() => {
+    const doc = { file: "/work/2026/12/log.jsonl", project: "2026/12", sourceId: "codex", title: "Map", at: 91, userText: "lost tiles", assistantText: "" };
+    const session = { ...fakeSession, project: "/Projects/Nightjar", sessionId: "room & 4" };
+    ftsUpsert(doc, 91, 100);
+    assert.equal(ftsSearch("tiles")[0].sessionId, undefined, "a missing parse keeps the legacy fallback");
+    cachePut(doc.file, 91, 100, session);
+    const [hit] = ftsSearch("tiles");
+    assert.equal(hit.sessionId, session.sessionId);
+    assert.equal(hit.project, session.project);
+    cachePut(doc.file, 92, 100, session);
+    assert.equal(ftsSearch("tiles")[0].sessionId, undefined, "a newer file cannot name an older excerpt");
+    cachePut(doc.file, 91, 120, session);
+    assert.equal(ftsSearch("tiles")[0].project, doc.project);
+  });
+});
+
+test("one unreadable cached summary cannot hide other matching conversations", () => {
+  const db = new Database(":memory:");
+  _setCacheDbForTest(db);
+  try {
+    for (const file of ["a", "b"]) {
+      ftsUpsert({ file, project: "fallback", sourceId: "codex", title: "", at: 2, userText: "terrain", assistantText: "" }, 2, 5);
+      cachePut(file, 2, 5, { ...fakeSession, sessionId: file });
+    }
+    db.prepare("UPDATE session_cache SET session_json = '{' WHERE file = 'b'").run();
+    assert.deepEqual(ftsSearch("terrain").map(h => h.sessionId ?? "fallback").sort(), ["a", "fallback"]);
+  } finally {
+    _setCacheDbForTest(null);
+    db.close();
+  }
+});

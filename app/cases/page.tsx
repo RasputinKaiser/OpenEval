@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 export default async function CasesPage(props: { searchParams: Promise<{ category?: string; q?: string }> }) {
   const searchParams = await props.searchParams;
   const all = await loadCases();
-  const filterCat = searchParams.category;
+  const filterCat = typeof searchParams.category === "string" ? searchParams.category : undefined;
   const categories = Array.from(new Set(all.map((c) => c.category)));
 
   return (
@@ -30,7 +30,7 @@ export default async function CasesPage(props: { searchParams: Promise<{ categor
               The Core suite covers coding, tool use, and reasoning. For visual tasks, choose the Creative sampler on New Run. You can review the selection and settings before starting.
             </p>
           </div>
-          <Link href="/runs/new" className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-md bg-accent px-3 py-2 text-xs font-medium text-white hover:bg-accent/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+          <Link href="/runs/new" className="inline-flex min-h-11 max-w-full items-center justify-center gap-1.5 rounded-md bg-accent px-3 py-2 text-xs font-medium text-white hover:bg-accent/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
             Set up Core suite <ArrowRight className="size-3.5" aria-hidden="true" />
           </Link>
         </div>

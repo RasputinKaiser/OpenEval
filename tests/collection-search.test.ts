@@ -1,13 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
+import { tempDirectory } from "./temp-directory";
 import path from "node:path";
 import { extractSearchText, SEARCH_QUERY_MAX_CHARS, SEARCH_TEXT_CAP_PER_SIDE } from "../lib/collection/search";
 import { GET as searchRoute } from "../app/api/collection/search/route";
 
 function tempFile(name: string, content: string): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openeval-search-test-"));
+  const dir = tempDirectory();
   const file = path.join(dir, name);
   fs.writeFileSync(file, content);
   return file;

@@ -1,3 +1,5 @@
+import { weeks, agentNames, matchingViews, sampleLink, readSample, runs, attempts } from './tour.mjs';
+
 const root = document.documentElement;
 const themeButton = document.querySelector('#theme');
 themeButton.hidden = false;
@@ -19,11 +21,6 @@ themeButton.addEventListener('click', () => {
     /* Theme still works without persistence. */
   }
 });
-const runs = [
-  { name: 'Baseline', passed: 24, time: 48, tokens: 120000 },
-  { name: 'Prompt revision', passed: 30, time: 41, tokens: 110000 },
-  { name: 'Tool revision', passed: 34, time: 36, tokens: 98000 },
-];
 const rows = [...document.querySelectorAll('[data-run]')];
 let metric = 'pass',
   pinned = 0;
@@ -109,100 +106,9 @@ document.querySelector('#copy-install').addEventListener('click', async () => {
 const dialog = document.querySelector('#evidence-dialog');
 const runSelect = document.querySelector('#evidence-run');
 const filterSelect = document.querySelector('#evidence-filter');
-// Eight examples, each with five illustrative attempts. Outcomes stay paired
-// between runs, so opening the same number shows the effect of a revision.
-const tasks = [
-  {
-    name: 'Route planner',
-    demo: 'route',
-    prompt: 'Build a five-stop route. Next must stop at Finish and Reset must take me back to Start.',
-    action: 'I’ll go to the watchtower and advance twice to test the boundary.',
-    check: 'Watchtower → Finish',
-    ok: 'Next at Finish stays on stop 5.',
-    issue: 'Next at Finish moved to a nonexistent sixth stop.',
-    fix: 'Clamp the step index before updating the active landmark.',
-  },
-  {
-    name: 'Marble lab',
-    demo: 'marbles',
-    prompt: 'Make 18 marbles bounce under gravity. A launch must score, even before the clock advances.',
-    action: 'I’ll reset the board and send one impulse before the first step.',
-    check: '18 marbles at reset',
-    ok: 'The first launch changed the score from 0 to 1.',
-    issue: 'The counter stayed at 0 until a marble hit the floor.',
-    fix: 'Count the launch separately from floor collisions.',
-  },
-  {
-    name: 'Firefly garden',
-    demo: 'fireflies',
-    prompt: 'Give 48 fireflies organic motion. Reset should return the garden to its initial state.',
-    action: 'I’ll run 20 short steps, gather the lights and reset the scene.',
-    check: '48 particles changed position',
-    ok: 'The clock and score both returned to 0.',
-    issue: 'The clock restarted but the previous score remained.',
-    fix: 'Reset the interaction count along with the clock.',
-  },
-  {
-    name: 'Data story',
-    prompt: 'Compare the baseline and current runs. The baseline cost is missing.',
-    action: 'I’ll switch from latency to cost and check the missing value.',
-    check: 'Latency changed from 4.8 s to 3.1 s',
-    ok: 'The cost comparison is unavailable.',
-    issue: 'The chart presented missing cost as $0.',
-    fix: 'Omit the bar and computed difference when a cost is missing.',
-  },
-  {
-    name: 'Sortable results',
-    prompt: 'Make the score column sortable and expose its direction to screen readers.',
-    action: 'I’ll sort twice and read the active column header each time.',
-    check: 'Rows reordered by score',
-    ok: 'The sort direction reversed in the accessible header.',
-    issue: 'The rows reversed but the header still said ascending.',
-    fix: 'Update aria-sort on the same action that reorders the rows.',
-  },
-  {
-    name: 'Status card',
-    prompt: 'Create a self-contained status card with a title and description.',
-    action: 'I’ll inspect the exported SVG alongside the visible title.',
-    check: 'The 800 by 500 view box is present',
-    ok: 'The file contains both a title and a description.',
-    issue: 'There is a title but no description in the SVG.',
-    fix: 'Include a text summary of the run in the SVG description.',
-  },
-  {
-    name: 'Accessible form',
-    prompt: 'Filter the supplied results by status. Show an empty state if no rows match.',
-    action: 'I’ll choose a status with no matching rows and submit.',
-    check: 'Nonmatching rows are hidden',
-    ok: 'The empty state appeared when the last row vanished.',
-    issue: 'An empty table was left with no explanation.',
-    fix: 'Show the empty state whenever the filtered row count is zero.',
-  },
-  {
-    name: 'Chart labels',
-    prompt: 'Plot weekly throughput and keep the label and value for each week in the SVG.',
-    action: 'I’ll compare the plotted values with the source rows.',
-    check: 'Every supplied week has a label',
-    ok: 'Each plotted value matches its source row.',
-    issue: 'The last point repeated the previous week’s value.',
-    fix: 'Read the last value from its own row instead of reusing the previous point.',
-  },
-];
+const attemptList = dialog.querySelector('.attempt-list');
+const compactEvidence = matchMedia('(max-width: 760px)');
 let selectedAttempt = 0;
-function attempts() {
-  const run = runs[Number(runSelect.value)];
-  return Array.from({ length: 40 }, (_, index) => {
-    // Symmetric offsets preserve the displayed median and token sum.
-    const spread = (index % 2 === 0 ? 1 : -1) * (1 + ((Math.floor(index / 2) * 7) % 10));
-    return {
-      index,
-      task: tasks[index % tasks.length],
-      passed: (index * 31 + 29) % 40 < run.passed,
-      duration: run.time + spread,
-      tokens: run.tokens / 40 + spread * 73,
-    };
-  });
-}
 function renderMessages(attempt) {
   document.querySelector('#transcript-title').textContent =
     `Attempt ${String(attempt.index + 1).padStart(2, '0')} · ${attempt.task.name}`;
@@ -257,12 +163,12 @@ function renderMessages(attempt) {
   }
 }
 function renderAttempts() {
-  const cohort = attempts();
+  const run = runs[Number(runSelect.value)];
+  const cohort = attempts(run);
   const visible = cohort.filter(
     (a) => filterSelect.value === 'all' || (filterSelect.value === 'passed') === a.passed,
   );
   if (!visible.some((a) => a.index === selectedAttempt)) selectedAttempt = visible[0]?.index ?? 0;
-  const run = runs[Number(runSelect.value)];
   document.querySelector('#evidence-summary').textContent =
     `${visible.length} shown · ${run.passed}/40 passed · ${40 - run.passed} failed`;
   const grid = document.querySelector('#attempt-grid');
@@ -283,25 +189,43 @@ function renderAttempts() {
         control.setAttribute('aria-pressed', String(control === button)),
       );
       renderMessages(attempt);
+      if (compactEvidence.matches) {
+        attemptList.open = false;
+        dialog.scrollTop = 0;
+        dialog.querySelector('#transcript-title').focus({preventScroll: true});
+      }
     });
     grid.append(button);
   });
   renderMessages(cohort[selectedAttempt]);
 }
-function openEvidence() {
+function openEvidence(failedRoute = false) {
   document.querySelector('#tour').pause();
+  if (failedRoute) {
+    pinned = 0;
+    paint();
+  }
   runSelect.value = String(pinned ?? 0);
   filterSelect.value = 'all';
   selectedAttempt = 0;
   renderAttempts();
+  attemptList.open = !compactEvidence.matches;
   dialog.showModal();
+  dialog.scrollTop = 0;
 }
-document.querySelector('#open-evidence').addEventListener('click', openEvidence);
-document.querySelector('#tour-evidence').addEventListener('click', openEvidence);
+document.querySelector('#open-evidence').addEventListener('click', () => openEvidence());
+document.querySelector('#tour-evidence').addEventListener('click', () => openEvidence(true));
 document.querySelector('#close-evidence').addEventListener('click', () => dialog.close());
 document.querySelector('#evidence-install').addEventListener('click', () => dialog.close());
-runSelect.addEventListener('change', renderAttempts);
-filterSelect.addEventListener('change', renderAttempts);
+runSelect.addEventListener('change', () => {
+  pinned = Number(runSelect.value);
+  paint();
+  renderAttempts();
+});
+filterSelect.addEventListener('change', () => {
+  renderAttempts();
+  attemptList.open = true;
+});
 
 const demos = {
   route: {
@@ -413,185 +337,29 @@ if (film && filmJumps) {
       }
     });
   }
-  film.addEventListener('timeupdate', () => {
-    const current = chapters.filter((item) => Number(item.dataset.seek) <= film.currentTime).at(-1);
-    for (const item of chapters) {
-      if (current === item && !film.ended) item.setAttribute('aria-current', 'true');
-      else item.removeAttribute('aria-current');
-    }
-  });
+  let playingChapter;
+  function updateChapter() {
+    const current = film.ended ? undefined : chapters.findLast(item => Number(item.dataset.seek) <= film.currentTime);
+    if (current === playingChapter) return;
+    playingChapter?.removeAttribute('aria-current');
+    current?.setAttribute('aria-current', 'true');
+    playingChapter = current;
+  }
+  film.addEventListener('timeupdate', updateChapter);
+  film.addEventListener('ended', updateChapter);
 }
 
-// A curated conversation per week. Only the counts derive from the 681-session
-// fixture. All text is fictional and is shipped directly with the tour.
-const weeks = [
-  [
-    'Sep 28',
-    [6, 5, 2],
-    0,
-    'Fieldbook',
-    'Photo imports',
-    'Can I import the same field photo twice?',
-    'The importer checks the file digest before adding a photo. The second import links to the first copy.',
-    'Two photos can share a filename. Compare the contents before deciding.',
-    'Import test',
-    '2 files read · 1 photo added · 1 duplicate',
-  ],
-  [
-    'Oct 5',
-    [13, 7, 2],
-    1,
-    'Kepler',
-    'Night vision',
-    'Why did we change the labels on the star chart?',
-    'A white label was bright enough to spoil night vision. The dim red labels stay readable in the dark.',
-    'Check the dimmest setting on a small screen.',
-    'Contrast check',
-    'Red labels · 5.2 to 1 contrast',
-  ],
-  [
-    'Oct 12',
-    [14, 4, 2],
-    0,
-    'Canopy',
-    'Wind animation',
-    'The branches all move at once. What did we try?',
-    'Each branch now samples the wind at its own position. Gusts travel across the crown from left to right.',
-    'Use the same gust for nearby leaves to keep the movement connected.',
-    'Frame comparison',
-    '3 crown positions · 3 distinct phases',
-  ],
-  [
-    'Oct 19',
-    [10, 8, 4],
-    2,
-    'Tidepool',
-    'Station times',
-    'Why did high tide move by an hour?',
-    'We applied the station offset twice. The chart now stores UTC observations and converts them once for display.',
-    'Test the first tide after the clocks change.',
-    'Time zone tests',
-    '8 passed · 0 failures',
-  ],
-  [
-    'Oct 26',
-    [7, 7, 1],
-    0,
-    'Nightjar',
-    'Elevation profile',
-    'Can we see how steep the last mile is?',
-    'Select the final mile in the profile. The map follows the selection and shows the climb along that section.',
-    'Keep distance on the horizontal axis when samples are uneven.',
-    'Route fixture',
-    '1.0 mile selected · 420 ft gained',
-  ],
-  [
-    'Nov 2',
-    [5, 10, 3],
-    1,
-    'Fieldbook',
-    'Reading list',
-    'Can I find the page I left halfway through?',
-    'The reading list now saves the paragraph and the surrounding heading together. It can find the passage after a layout change.',
-    'Page numbers move with the type size. Test with twice the usual size.',
-    'Reading test',
-    'Saved position restored after reflow',
-  ],
-  [
-    'Nov 9',
-    [11, 9, 2],
-    0,
-    'Kepler',
-    'Telescope controls',
-    'Does the arrow key keep moving the telescope when I leave the tab?',
-    'The control releases on focus loss. Switching tabs stops the motion even if the key is still down.',
-    'Check key repeat and window blur together.',
-    'Keyboard test',
-    'Focus lost · 0 active commands',
-  ],
-  [
-    'Nov 16',
-    [20, 15, 5],
-    2,
-    'Canopy',
-    'Seasonal colors',
-    'How did we keep the pines green?',
-    'The seasonal palette now follows the tree species. Only the deciduous canopy turns gold in autumn.',
-    'Test a mixed stand with both species visible.',
-    'Scene check',
-    '12 pines unchanged · 18 maples updated',
-  ],
-  [
-    'Nov 23',
-    [14, 10, 2],
-    0,
-    'Tidepool',
-    'Chart shortcuts',
-    'Can I compare two tides without using a mouse?',
-    'The arrow keys move between readings. Press Enter to keep one tide selected while you inspect another.',
-    'Keep the selected time visible on narrow screens.',
-    'Keyboard test',
-    '2 readings selected · 6 h 12 min apart',
-  ],
-  [
-    'Nov 30',
-    [14, 21, 2],
-    1,
-    'Nightjar',
-    'Compass drift',
-    'The compass jumps when it crosses north. Why?',
-    'The rotation took the long way from 359 degrees to 1 degree. It now takes the shorter two-degree turn.',
-    'Check the reverse direction as well.',
-    'Heading tests',
-    '359° to 1° · 2° clockwise',
-  ],
-  [
-    'Dec 7',
-    [21, 23, 2],
-    2,
-    'Kepler',
-    'Orbit trails',
-    'How do we stop the sky view slowing down overnight?',
-    'We keep the newest orbit points in a fixed-length buffer. When it fills up the oldest point drops off.',
-    'Compare memory use after one orbit and a hundred.',
-    'Overnight simulation',
-    '100 orbits · 2,048 retained points',
-  ],
-  [
-    'Dec 14',
-    [11, 12, 5],
-    1,
-    'Nightjar',
-    'Offline trail maps',
-    'Why did we switch to local map tiles?',
-    'The old map went blank without a connection. We switched to local tiles so the trail stays visible.',
-    'Field test: turn off the network, reopen Nightjar and follow the ridge.',
-    'Grep · src/offline-maps.ts',
-    'Verified the local copy.',
-  ],
-].map(([date, counts, agent, project, subject, question, answer, note, tool, result]) => ({
-  date,
-  counts,
-  agent,
-  project,
-  subject,
-  question,
-  answer,
-  note,
-  tool,
-  result,
-  total: counts.reduce((n, c) => n + c, 0),
-}));
-
-const agentNames = ['Codex', 'Claude Code', 'Hemlock'];
 const find = (id) => document.getElementById(id);
 const plot = find('weeks');
 const reader = find('excerpt');
 const search = find('find-sample');
-search.closest('label').hidden = false;
+search.closest('.sample-find').hidden = false;
 const modes = [...document.querySelectorAll('[data-mode]')];
-let selected = weeks.length - 1;
-let mode = 'chat';
+const initial = readSample(location.search);
+let selected = initial.index;
+let mode = initial.view;
+let previousSelection = initial.index;
+let matchesByView = weeks.map(w => matchingViews(w, ''));
 let matches = weeks.map((_, i) => i);
 const bars = weeks.map((w, i) => {
   const button = document.createElement('button');
@@ -629,19 +397,33 @@ const bars = weeks.map((w, i) => {
   plot.append(button);
   return button;
 });
-function matchedMode(w, q) {
-  const contains = (...fields) => fields.some((field) => field.toLowerCase().includes(q));
-  if (contains(w.project, w.subject, agentNames[w.agent], w.question, w.answer, w.date)) return 'chat';
-  if (contains(w.note)) return 'notes';
-  if (contains(w.tool, w.result)) return 'tools';
+// Match highlighting stays text-only, including pasted markup and punctuation.
+function marked(el, value, term) {
+  el.replaceChildren();
+  if (!term) { el.textContent = value; return; }
+  const lower = value.toLowerCase();
+  let cursor = 0;
+  for (let i = lower.indexOf(term); i !== -1; i = lower.indexOf(term, cursor)) {
+    const mark = document.createElement('mark');
+    mark.textContent = value.slice(i, i + term.length);
+    el.append(value.slice(cursor, i), mark);
+    cursor = i + term.length;
+  }
+  el.append(value.slice(cursor));
 }
 
-function selectWeek(index, requestedMode) {
+function selectWeek(index, requestedMode, updateLink = true) {
   selected = index;
   const w = weeks[index];
   const q = search.value.trim().toLowerCase();
-  // Keep the chosen view while browsing, but always reveal a new search hit.
-  mode = requestedMode ?? (w && q ? matchedMode(w, q) : mode);
+  if (w) {
+    previousSelection = index;
+    mode = requestedMode ?? (q ? matchesByView[index][0] : mode);
+    const link = sampleLink(index, mode);
+    if (updateLink && location.search + location.hash !== link) history.replaceState(null, '', link);
+  }
+  find('share-chat').disabled = !w;
+  find('clear-sample').hidden = !search.value;
   const active = matches.indexOf(index);
   bars.forEach((button, i) => {
     button.disabled = !matches.includes(i);
@@ -651,30 +433,28 @@ function selectWeek(index, requestedMode) {
   find('previous-chat').disabled = active <= 0;
   find('next-chat').disabled = active < 0 || active === matches.length - 1;
   find('week-count').textContent = w ? w.total + ' sessions' : 'No matching chats';
-  find('week-date').textContent = w ? 'Week of ' + w.date : '';
+  marked(find('week-date'), w ? 'Week of ' + w.date : '', q);
   document.querySelectorAll('.key b').forEach((el, i) => (el.textContent = w ? w.counts[i] : '–'));
-  find('session-heading').textContent = w ? w.project + ' / ' + w.subject : 'Try a different search';
+  marked(find('session-heading'), w ? w.project + ' / ' + w.subject : 'Try a different search', q);
   find('tour-hint').textContent = !w
     ? 'Clear your search to see all 12 weeks.'
-    : search.value.trim()
-      ? matches.length +
-        ' matching ' +
-        (matches.length === 1 ? 'week' : 'weeks') +
-        ' · ' +
-        w.date +
-        ' selected'
-      : 'Pick a week to read one of its conversations.';
+    : q
+      ? 'Match ' + (active + 1) + ' of ' + matches.length + ' · ' + w.date
+      : 'Choose a week or use the arrow keys to read another chat.';
   modes.forEach((button) => {
     button.disabled = !w;
-    button.setAttribute('aria-pressed', String(button.dataset.mode === mode));
+    button.setAttribute('aria-pressed', String(!!w && button.dataset.mode === mode));
+    const hit = !!(w && q && matchesByView[index].includes(button.dataset.mode));
+    button.toggleAttribute('data-match', hit);
+    button.setAttribute('aria-label', button.textContent + (hit ? ', matches search' : ''));
   });
   reader.replaceChildren();
   function line(who, body, agent) {
     const label = document.createElement('strong');
     if (agent != null) label.dataset.agent = agent;
-    label.textContent = who;
+    marked(label, who, q);
     const content = document.createElement('p');
-    content.textContent = body;
+    marked(content, body, q);
     reader.append(label, content);
   }
   if (!w) line('No match', 'Try “map”, “tide” or “keyboard”.');
@@ -687,12 +467,32 @@ function selectWeek(index, requestedMode) {
 find('previous-chat').addEventListener('click', () => selectWeek(matches[matches.indexOf(selected) - 1]));
 find('next-chat').addEventListener('click', () => selectWeek(matches[matches.indexOf(selected) + 1]));
 modes.forEach((b) => b.addEventListener('click', () => selectWeek(selected, b.dataset.mode)));
-search.addEventListener('input', () => {
-  const q = search.value.trim().toLowerCase();
-  matches = weeks.flatMap((w, i) => (matchedMode(w, q) ? [i] : []));
-  selectWeek(matches.at(-1), q ? undefined : 'chat');
+function filterSamples() {
+  const q = search.value.trim();
+  matchesByView = weeks.map(w => matchingViews(w, q));
+  matches = matchesByView.flatMap((views, i) => views.length ? [i] : []);
+  selectWeek(matches.includes(previousSelection) ? previousSelection : matches.at(-1));
+}
+search.addEventListener('input', filterSamples);
+find('clear-sample').addEventListener('click', () => {
+  search.value = '';
+  filterSamples();
+  search.focus();
 });
-selectWeek(selected);
+find('share-chat').addEventListener('click', async () => {
+  const url = new URL(sampleLink(selected, mode), location.href);
+  const hint = find('tour-hint');
+  try {
+    await navigator.clipboard.writeText(url.href);
+    hint.textContent = 'Link copied. It opens this sample without your search text.';
+  } catch {
+    const link = document.createElement('a');
+    link.href = url.href;
+    link.textContent = 'Link to this sample';
+    hint.replaceChildren(link, ' · Copy the link to share this view.');
+  }
+});
+selectWeek(selected, mode, false);
 document.querySelector('.workspace').hidden = false;
 
 const shots = [...document.querySelectorAll('.shot-links a')];

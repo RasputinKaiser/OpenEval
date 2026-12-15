@@ -494,7 +494,6 @@ export default function TranscriptClient({
         </div>
       <div hidden={compactBar} className="reader-settings">
       <div className="flex items-center gap-1.5 flex-wrap">
-        <span className="mr-1 text-[10px] font-medium uppercase tracking-[0.12em] text-fg-dim">View</span>
         <div className="flex max-w-full items-center gap-1.5 overflow-x-auto [&>button]:shrink-0" role="group" aria-label="Turn filter">
         {CHIPS.map(({ key, label, icon: Icon, n }) => (
           <button
@@ -593,9 +592,9 @@ export default function TranscriptClient({
         <a href="/collection/reading">Reading library</a>
         {openAt&&<a href={investigate(openAt)} target="_top">Investigate this turn ↗</a>}
       </div>
-      {sourceId&&sessionId&&<TranscriptSearch key={JSON.stringify([sourceId,sessionId])} sourceId={sourceId} sessionId={sessionId} show={show} count={notesCount}/>}
+      {sourceId&&sessionId&&<TranscriptSearch key={JSON.stringify(["notes", sourceId, sessionId])} sourceId={sourceId} sessionId={sessionId} show={show} count={notesCount}/>}
       <ReadingRoom turns={loadedTurns} target={indexedTarget} current={current??0} source={sourceId} session={sessionId} show={show} navigate={navigate} revision={deepRevision} offset={deepOffset}/>
-      <TranscriptReader key={JSON.stringify([sourceId, sessionId])} turns={loadedTurns} sourceId={sourceId} sessionId={sessionId}
+      <TranscriptReader key={JSON.stringify(["reader", sourceId, sessionId])} turns={loadedTurns} sourceId={sourceId} sessionId={sessionId}
         map={map} current={current ?? -1} moved={reading != null && current === reading} navigate={navigate} show={show} />
       {locating && <div role="status" className="flex items-center gap-3 text-sm text-fg-muted">
         Locating recorded event · {fmtInt(loadedTurns.length)} turns loaded

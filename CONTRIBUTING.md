@@ -1,6 +1,6 @@
 # Contributing to OpenEval
 
-Thanks for helping improve OpenEval. This project is a local-first evaluation dashboard for agent CLIs, so the most useful contributions strengthen repeatability, proof quality, trace clarity, and operator ergonomics.
+OpenEval helps people inspect local agent history and compare evaluation runs. A useful report tells us what someone tried to do, where it broke and how to tell whether the fix worked.
 
 ## Development Setup
 
@@ -43,6 +43,20 @@ Do not run `npm run build` while `npm run dev` is active; both commands write
 `.next`, and the dev server must be restarted after a production build.
 
 `npm run selftest` grades a no-op baseline for every case, executes each `oracle.known_bad` script, and fails if the graders pass a known-bad answer.
+
+## Turn a report into a regression test
+
+Start with one user goal. Mark invented reports **synthetic** and keep them separate from feedback received from people. A reproducible failure is stronger evidence than several variations of the same complaint.
+
+| Synthetic report | Smallest useful fixture | Observable result |
+| --- | --- | --- |
+| “I found my chat, but the log is gone.” | One indexed conversation with no source file | Read both saved sides. Replacing the document invalidates the old reference. |
+| “I jumped to another turn and lost my search.” | A source, a session and a query containing `C++ & UI` | Return to the exact query. A different session must not inherit that route. |
+| “The heading disappears when I enlarge the text.” | A report with a two-line navigation bar | The heading clears the bar after a direct link and a tab switch. |
+
+Run the [Collection journeys](tests/collection-journeys.test.ts) with `node --import tsx --test tests/collection-journeys.test.ts`. Use disposable fixtures or an in-memory database. [The test directory helper](tests/temp-directory.ts) also removes files after an assertion fails.
+
+For browser reports, reproduce the steps on a fictional archive. Run **Diagnostics → Layout audit** at normal and doubled text sizes. Use **Preview** on a flagged sample to open it at the measured width and text size. The preview is a fresh rendering, so a changed page can differ from the report. Group affected pages by shared cause and keep the smallest test that would catch a recurrence. A synthetic journey goes into product tests and does not increase the evaluation case count.
 
 ## Contribution Areas
 

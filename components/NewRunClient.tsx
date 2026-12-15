@@ -322,7 +322,7 @@ export default function NewRunClient({ cases, initialCaseIds = [] }: Props) {
   }
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto">
+    <div className="workspace-layout p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto">
       <header className="mb-6 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold">New Run</h1>
@@ -362,7 +362,7 @@ export default function NewRunClient({ cases, initialCaseIds = [] }: Props) {
             <div><span className="font-medium text-fg">{selectedVisualCount}</span> visual case{selectedVisualCount === 1 ? "" : "s"}</div>
           </div>
         </div>
-        <div className="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
+        <div className="mt-4 grid gap-2 grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))]">
           {PRESETS.map((preset) => {
             const targetIds = preset.caseIds ? new Set(preset.caseIds) : null;
             const presetCaseIds = targetIds ?? new Set(cases.filter((c) => preset.categories.includes(c.category)).map((c) => c.id));
@@ -389,7 +389,7 @@ export default function NewRunClient({ cases, initialCaseIds = [] }: Props) {
         </div>
       </section>
 
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_320px] gap-4">
+      <div className="workspace-columns gap-4">
         <div className="new-run-summary-panel order-first space-y-4 lg:order-none min-w-0">
 
           <section className="card p-5" aria-labelledby="execution-settings-title">
@@ -397,7 +397,7 @@ export default function NewRunClient({ cases, initialCaseIds = [] }: Props) {
               <h2 id="execution-settings-title" className="text-sm font-medium">Execution settings</h2>
               <p className="mt-1 text-xs leading-5 text-fg-muted">Name the run, choose how many times to attempt each case, and select the agent setup.</p>
             </div>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-4">
               <div>
                 <label htmlFor="run-name" className="text-[11px] uppercase tracking-[0.12em] text-fg-muted">Run name (optional)</label>
                 <input
@@ -633,7 +633,7 @@ export default function NewRunClient({ cases, initialCaseIds = [] }: Props) {
           </section>
         </div>
 
-        <div className="space-y-4">
+        <div className="min-w-0 space-y-4">
           <section className="card p-5 sticky top-4">
             <div className="flex items-center justify-between mb-3">
               <div className="text-xs text-fg-muted">Run summary</div>

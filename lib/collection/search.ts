@@ -4,7 +4,8 @@ import fs from "node:fs";
 import crypto from "node:crypto";
 import { listSourceFiles, parseSessionTranscript } from "../live";
 import { allCollectionSources, defToSpec } from "./sources";
-import { ftsIndexedFiles, ftsUpsert, ftsSearch, type FtsHit } from "../live-cache";
+import { ftsIndexedFiles, ftsUpsert, ftsSearch, ledgerSessionId, readFtsExcerpt, type FtsHit } from "../live-cache";
+import { resolveCollectionSession, resolveLegacyCollectionFile } from "./resolver";
 import { JUDGE_PROMPT_MARKER } from "../insights/signals";
 import { readConversationMessages } from "./conversation";
 
@@ -282,6 +283,38 @@ export interface SearchResponse {
 
 /** Interactive search must not walk or fingerprint the transcript corpus.
  * A coverage check is a separate, explicit operation. */
+// Search links name an exact saved document. A missing log is common on an
+// older account. Checking its indexed path first avoids walking and parsing
+// unrelated sessions just to find out that the matching file was pruned.
+// Only a current, discovered source file may be opened as a live transcript.
+export function openIndexedResult(sourceId: string, excerpt: string, query: string, sessionId = "") {
+  const entry = readFtsExcerpt(sourceId, excerpt, query);
+  if (!entry) return;
+
+  if (entry.file.startsWith("ledger:")) {
+    const id = ledgerSessionId(entry.file, sourceId);
+    if (!id || (sessionId && sessionId !== id)) return;
+    const current = resolveCollectionSession({ sourceId, sessionId: id, textOnly: true });
+    // Unlike a pruned file, a missing row may have been explicitly hidden.
+    return current && "file" in current ? { resolved: current, entry } : undefined;
+  }
+
+  // Stat only the path read from our index, never a request parameter.
+  try {
+    const stat = fs.statSync(entry.file);
+    if (!stat.isFile() || stat.mtimeMs !== entry.mtimeMs || stat.size !== entry.size) return { entry };
+  } catch { return { entry }; }
+
+  const current = resolveLegacyCollectionFile(entry.file, sourceId);
+  if (!current || !("file" in current) || current.size !== entry.size || current.mtimeMs !== entry.mtimeMs)
+    return { entry };
+  // Some older indexes have no digest or use an earlier fingerprint format.
+  if (entry.fingerprint && /^[a-f0-9]{64}$/.test(entry.fingerprint) &&
+      contentFingerprint(current.file, current.size) !== entry.fingerprint) return { entry };
+  if (sessionId && sessionId !== current.sessionId) return;
+  return { resolved: current, entry };
+}
+
 export function searchIndexedSessions(q: string, limit = 50, excludeLegacy = false) {
   // The HTTP route rejects oversized input; keep direct callers bounded too so
   // a future caller cannot hand SQLite an arbitrarily large MATCH expression.

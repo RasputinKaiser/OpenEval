@@ -35,6 +35,8 @@ export default function EvaluateNav() {
             <Link
               key={item.href}
               href={item.href}
+              title={item.description}
+              prefetch={false}
               aria-current={selected ? "page" : undefined}
               className={clsx(
                 "evaluate-nav__item group flex min-w-0 items-center gap-2 rounded-lg px-2.5 py-2 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
@@ -46,7 +48,7 @@ export default function EvaluateNav() {
               </span>
               <span className="min-w-0">
                 <span className="block text-sm font-medium">{item.label}</span>
-                <span className="block text-xs leading-4 text-fg-dim">{item.description}</span>
+                <span className="evaluate-nav__description block text-xs leading-4 text-fg-muted">{item.description}</span>
               </span>
             </Link>
           );

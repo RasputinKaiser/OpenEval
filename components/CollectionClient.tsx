@@ -1,6 +1,7 @@
 "use client";
 
-import EvidenceRail from "./CollectionEvidenceRail";
+import { useSearchParams } from "next/navigation";
+import CollectionSearch from "./CollectionSearch";
 import ProjectCompare from "./ProjectCompare";
 import Observatory,{type Landscape,type WindowSelection} from "./Observatory";
 import {selectionParams} from "@/lib/chart-analysis";
@@ -10,7 +11,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import clsx from "clsx";
 import {
-  Boxes, RefreshCw, HelpCircle, AlertTriangle, Search, DatabaseZap,
+  Boxes, RefreshCw, HelpCircle, AlertTriangle, Search,
   Layers, Coins, Hammer, TrendingUp, CalendarClock, Cpu, Wrench, HardDrive, History,
   ShieldCheck,
   ArrowDownWideNarrow, Filter, ChevronDown,
@@ -29,7 +30,6 @@ import { useRedactedShow } from "@/lib/use-redaction";
 import { DAYS, fmtNum, fmtNumFull, fmtUsd, fmtUsdFull, fmtRel, fmtDuration } from "@/lib/format";
 import type { AllSourcesResult } from "@/lib/collection/aggregate";
 import type { RollupReport } from "@/lib/collection/rollup";
-import {useCollectionSearch,SEARCH_LIMIT} from "./useCollectionSearch";
 import { WeeklyUsageChart, ActivityHeatmap, ToolHealthList } from "./CollectionCharts";
 import { EvidenceComposition, EvidenceCoverageRow } from "./evidence/EvidenceComposition";
 import { EvidenceReview } from "./evidence/EvidenceReview";
@@ -93,7 +93,7 @@ function ScannedAgo({ generatedAtMs }: { generatedAtMs: number }) {
   );
 }
 
-export default function CollectionClient({ initialData, error, initialQuery, legacy=false, rollup:initialRollup }: { legacy?:boolean; initialData: AllSourcesResult; error?: string; initialQuery?: string; rollup?: RollupReport }) {
+export default function CollectionClient({ initialData, error, legacy=false, rollup:initialRollup }: { legacy?:boolean; initialData: AllSourcesResult; error?: string; rollup?: RollupReport }) {
   const [cachedRollup,setRollup]=useState(initialRollup);
   const [landscape,setLandscape]=useState<Landscape>();
   const rollup=useMemo(()=>landscape?{...landscape.annual,weekly:landscape.weekly}:cachedRollup,[landscape,cachedRollup]);
@@ -102,8 +102,7 @@ export default function CollectionClient({ initialData, error, initialQuery, leg
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [err, setErr] = useState(error);
-  const {q,setQ,hits,hitQuery,searching,indexInfo,indexStatus,indexing,runSearch,monitorIndex}=useCollectionSearch(initialQuery,legacy,setErr);
-  const [launchQuery, setLaunchQuery] = useState("");
+  const query = (useSearchParams().get("q") ?? "").trim().slice(0, 512);
   const [sessionSort, setSessionSort] = useState<SessionSort>("recent");
   const [harnessFilter, setHarnessFilter] = useState("all");
   const [modelFilter, setModelFilter] = useState("all");
@@ -118,14 +117,9 @@ export default function CollectionClient({ initialData, error, initialQuery, leg
   // opacity-only entrance animation; the set clears shortly after so later re-renders
   // (sorts, filter changes) never re-animate rows that are no longer new.
   const newBatchIdsRef = useRef<Set<string>>(new Set());
-  // Harvest corpus spans BOTH the session list and any search hits — hits come
-  // from the full-history FTS index, whose sessions may predate the recent list.
   const harvestFrom = useMemo(
-    () => [
-      ...data.sessions.flatMap((s) => [s.project, s.path, s.model]),
-      ...(hits ?? []).flatMap((h) => [h.project, h.file]),
-    ],
-    [data.sessions, hits],
+    () => data.sessions.flatMap(s => [s.project, s.path, s.model]),
+    [data.sessions],
   );
   const { redact, setRedact, show } = useRedactedShow(harvestFrom);
 
@@ -290,15 +284,20 @@ export default function CollectionClient({ initialData, error, initialQuery, leg
   const hasTools = tools.length > 0;
 
   const sections = useMemo(() => [
-    { id: "overview", label: "Start here", description: "Corpus size, estimated API cost, work volume, and transcript search." },
-    { id: "fidelity", label: "Evidence quality", description: "Check coverage, storage limits, and how totals were built." },
-    ...(hasWeekly ? [{ id: "usage", label: "Spend & usage", description: "Track sessions, tokens, and estimated API cost over time." }] : []),
-    ...(hasHeatmap ? [{ id: "rhythm", label: "When you work", description: "See when sessions start across the week and day." }] : []),
-    ...(hasModels ? [{ id: "models", label: "Model mix", description: "Compare model use, tokens, estimated cost, and errors." }] : []),
-    ...(hasTools ? [{ id: "tools", label: "Tool health", description: "See which tools run most and where they fail." }] : []),
+    { id: "overview", label: "Overview", description: "Session totals, estimated API cost and tool calls." },
+    { id: "fidelity", label: "Quality", description: "Check coverage, storage limits, and how totals were built." },
+    ...(hasWeekly ? [{ id: "usage", label: "Usage", description: "Track sessions, tokens, and estimated API cost over time." }] : []),
+    ...(hasHeatmap ? [{ id: "rhythm", label: "Rhythm", description: "See when sessions start across the week and day." }] : []),
+    ...(hasModels ? [{ id: "models", label: "Models", description: "Compare model use, tokens, estimated cost, and errors." }] : []),
+    ...(hasTools ? [{ id: "tools", label: "Tools", description: "See which tools run most and where they fail." }] : []),
     { id: "harnesses", label: "Sources", description: "Check which harnesses were found, parsed, or archived." },
-    { id: "sessions", label: "Find a session", description: "Search and open retained transcript summaries." },
+    { id: "sessions", label: "Sessions", description: "Search and open retained transcript summaries." },
   ], [hasWeekly, hasHeatmap, hasModels, hasTools]);
+  const { activeSection: selectedSection, selectSection } = useProgressiveSection(sections, "all");
+  // Native history updates can restore the URL before Next refreshes server props.
+  const activeSection = query ? "sessions" : selectedSection;
+  const sessionsOpen = activeSection === "sessions";
+  const isVisible = (id: string) => activeSection === "all" || activeSection === id;
   const [memoryMonth,setMemoryMonth]=useState<string>();
   function rediscover(month:string){
     setMemoryMonth(month);
@@ -313,7 +312,7 @@ export default function CollectionClient({ initialData, error, initialQuery, leg
   const [syncing,syncingNow]=useState(false);
   const [revision,advance]=useState(0);
   useEffect(()=>{
-    if(!hasWeekly)return;
+    if(!hasWeekly || sessionsOpen)return;
     const ctrl=new AbortController();
     let latest=0;
     const sync=()=>{
@@ -340,7 +339,7 @@ export default function CollectionClient({ initialData, error, initialQuery, leg
     };
     sync();window.addEventListener("popstate",sync);
     return ()=>{ctrl.abort();window.removeEventListener("popstate",sync)};
-  },[legacy,revision,hasWeekly]);
+  },[legacy,revision,hasWeekly,sessionsOpen]);
   function latestHistory(){
     const u=new URL(location.href);u.searchParams.delete("snapshot");
     history.replaceState(null,"",u);advance(n=>n+1);
@@ -362,18 +361,6 @@ export default function CollectionClient({ initialData, error, initialQuery, leg
     const u=new URL(location.href);u.search=selectionParams({},u.searchParams).toString();
     u.searchParams.delete("snapshot");u.hash="";history.pushState(null,"",u);explore(false);
   }
-  const { activeSection, selectSection, isVisible } = useProgressiveSection(sections, "all");
-
-  const dismissedQuery=useRef("");
-  // A search handoff is a direct request to find evidence. Move the user to
-  // the session catalog once results arrive instead of leaving them at the
-  // overview panel while the query runs in the background.
-  useEffect(() => {
-    if (dismissedQuery.current === q.trim() || hitQuery !== q.trim()) return;
-    dismissedQuery.current = q.trim();
-    if (q.trim() && hits !== null) selectSection("sessions");
-  }, [hits, q, hitQuery, selectSection]);
-
   const totals=landscape?.inventory??data;
   const files=landscape ? landscape.inventory.files : {known:data.sources.length,present:data.presentSources,count:data.totalFiles};
   const ioTokens = totals.totalInputTokens + totals.totalOutputTokens;
@@ -443,7 +430,7 @@ export default function CollectionClient({ initialData, error, initialQuery, leg
       <PageHeader
         icon={Boxes}
         title="Collection"
-        subtitle="Sessions, usage and projects across your local harnesses."
+        subtitle={sessionsOpen ? "Find a transcript by searching saved excerpts." : "Sessions, usage and projects across your local harnesses."}
         actions={
           <>
             {data.stale || data.refreshing ? (
@@ -454,7 +441,6 @@ export default function CollectionClient({ initialData, error, initialQuery, leg
                 {data.refreshing && " · Checking for changes…"}
               </span>
             ) : <ScannedAgo generatedAtMs={data.generatedAtMs} />}
-            <Link href="/telemetry" className="inline-flex min-h-11 items-center rounded-md border border-bd px-3 text-xs text-accent-soft hover:bg-bg-elev">Explore telemetry</Link>
             <RedactToggle redact={redact} onToggle={() => setRedact((v) => !v)} compact />
             <button
               onClick={refresh}
@@ -466,26 +452,17 @@ export default function CollectionClient({ initialData, error, initialQuery, leg
           </>
         }
       >
-        <nav aria-label="Collection views" className="collection-views collection-hub">
+        {!sessionsOpen && <nav aria-label="Collection views" className="collection-views collection-hub">
           <Link prefetch={false} href={legacy?"/collection?view=library&legacy=1":"/collection?view=library"}><Layers size={16}/>Session library</Link>
           <Link prefetch={false} href="/collection/timeline"><TrendingUp size={16}/>Timeline</Link>
           <Link prefetch={false} href="/passages"><Search size={16}/>Deep search</Link>
           <Link prefetch={false} href={legacy?"/collection?view=library&history=model&legacy=1":"/collection?view=library&history=model"}><Cpu size={16}/>Model history</Link>
           <Link prefetch={false} href={legacy?"/collection":"/collection?legacy=1"}>{legacy?"Hide legacy":"Include legacy"}</Link>
-        </nav>
+        </nav>}
       </PageHeader>
-      {activeSection!=="sessions"&&<form className="collection-launch" role="search" aria-label="Search the collection" onSubmit={e=>{
-        e.preventDefault()
-        const term=launchQuery.trim()
-        dismissedQuery.current=term;setQ(term);void runSearch(term)
-        selectSection("sessions")
-        requestAnimationFrame(()=>document.querySelector<HTMLInputElement>("#find-session input[type=search]")?.focus({preventScroll:true}))
-      }}>
-        <Search size={19} aria-hidden/>
-        <input type="search" aria-label="Search recorded excerpts" placeholder="Search transcript excerpts…" value={launchQuery} maxLength={512} onChange={e=>setLaunchQuery(e.target.value)}/>
-        <button type="submit">{launchQuery.trim()?"Search":"Browse sessions"}</button>
-      </form>}
-      {rollup&&hasWeekly&&(isVisible("overview")||isVisible("usage")||exploring)&&<>
+      <CollectionSearch active={sessionsOpen} query={query} legacy={legacy}
+        generatedAtMs={data.generatedAtMs} sources={data.sources} onSelect={selectSection} />
+      {!sessionsOpen&&rollup&&hasWeekly&&(isVisible("overview")||isVisible("usage")||exploring)&&<>
         <Observatory weekly={landscape?.weekly??rollup.weekly} landscape={landscape} busy={syncing} error={snapshotError} refresh={latestHistory} legacy={legacy} onInspect={inspectWindow} rediscover={isVisible("overview")?rediscover:undefined}/>
         <div className="collection-controls" data-open={exploring}>
         <div id="analysis" role="region" aria-label="Collection analysis" tabIndex={-1} className="collection-analysis-slot mb-4 scroll-mt-16 rounded-md focus-visible:outline-accent">
@@ -498,23 +475,13 @@ export default function CollectionClient({ initialData, error, initialQuery, leg
       {isVisible("overview")&&<>
       <CollectionMemory redact={redact} month={memoryMonth} clearMonth={()=>setMemoryMonth(undefined)}/>
       </>}
-      {activeSection==="sessions"&&<button className="report-return" onClick={()=>{dismissedQuery.current=q.trim();setLaunchQuery(q);setQ("");void runSearch("");selectSection("all");window.scrollTo({top:0})}}>← Collection overview</button>}
-      <div className="min-w-0 max-w-full lg:hidden">
-        <ProgressiveSectionNav
-          sections={sections}
-          activeSection={activeSection}
-          onSelect={selectSection}
-          summary={`${fmtNum(data.totalParsedSessions)} sessions · ${tilde}${fmtUsd(data.totalCostUsd)} API eq.`}
-        />
-      </div>
-
-      <div className="min-w-0 max-w-full">
-        <EvidenceRail
-          activeSection={activeSection}
-          onSelect={selectSection}
-          sections={sections}
-        />
-        <div className="min-w-0 max-w-full">
+      {!sessionsOpen && <ProgressiveSectionNav
+        sections={sections}
+        activeSection={activeSection}
+        onSelect={selectSection}
+        allLabel="Full report"
+        label="Collection report"
+      />}
 
       {err && (
         <div className="mb-4 rounded-lg border border-err/40 bg-err/10 p-3 flex items-start gap-2.5" role="alert">
@@ -993,87 +960,11 @@ export default function CollectionClient({ initialData, error, initialQuery, leg
         )}
       </section>}
 
-      {isVisible("sessions") && <section id="sessions" className={clsx("scroll-mt-16 mb-5", sectionVisibilityClass(true))}>
-        <div id="find-session" className="card mb-4 min-w-0 p-3">
-          <div className="mb-2 flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-            <h2 className="text-[11px] font-medium uppercase tracking-[0.12em] text-fg">Find a session</h2>
-            <span className="text-sm text-fg-muted">Search saved transcript excerpts. Open a session to search its full indexed history.</span>
-          </div>
-          <form
-            onSubmit={(e) => { e.preventDefault(); runSearch(q); }}
-            className="flex min-w-0 flex-wrap items-center gap-2"
-          >
-            {searching
-              ? <RefreshCw className="size-4 text-accent-soft shrink-0 animate-spin" aria-label="Searching" role="img" />
-              : <Search className="size-4 text-fg-dim shrink-0" />}
-            <input
-              type="search"
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder="Search sessions and harnesses… (e.g. auth refactor)"
-              aria-label="Search sessions" maxLength={512}
-              className="min-h-10 min-w-0 flex-1 basis-48 bg-transparent text-sm outline-none focus-visible:ring-2 focus-visible:ring-accent placeholder:text-fg-dim"
-            />
-            <button
-              type="submit"
-              disabled={searching || !q.trim()}
-              className="min-h-10 rounded-md border border-bd px-2.5 py-2 text-sm text-fg-muted hover:bg-bg-elev hover:text-fg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50"
-            >
-              {searching ? "Searching…" : "Search"}
-            </button>
-            <button
-                type="button"
-                disabled={indexStatus === "stopping"} onClick={() => void monitorIndex(indexing ? "stop" : "start")}
-                title="Reads transcripts and indexes their text for search. Incremental — only new/changed files are read."
-                className="flex min-h-10 items-center gap-1.5 rounded-md border border-bd px-2.5 py-2 text-sm text-warn hover:bg-bg-elev transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-60"
-              >
-                <DatabaseZap className={clsx("size-3.5", indexing && "animate-pulse")} />
-                {indexStatus === "stopping" ? "Stopping…" : indexing ? "Stop indexing" : "Update index"}
-            </button>
-            {indexInfo && <span className="text-xs text-fg-muted" role="status">{indexing ? "Indexing" : "Last check"} · {indexInfo.indexedFiles}/{indexInfo.totalFiles} files indexed</span>}
-          </form>
-          {hits !== null && (
-            <div className="mt-3 border-t border-bd/50 pt-2">
-              <p className="text-[11px] text-fg-dim mb-2 tabular-nums" aria-live="polite">
-                {searching
-                  ? "Searching…"
-                  : hits.length === 0
-                    ? "No matches"
-                    : hits.length >= SEARCH_LIMIT
-                      ? `First ${hits.length} results`
-                      : `${hits.length} result${hits.length === 1 ? "" : "s"}`}
-                {hitQuery ? <> for <span className="text-fg-muted">&ldquo;{hitQuery}&rdquo;</span></> : null}
-              </p>
-              {indexInfo && indexInfo.indexedFiles < indexInfo.totalFiles && !indexing && (
-                <p className="text-[11px] text-warn mb-2">Only {indexInfo.indexedFiles}/{indexInfo.totalFiles} files indexed — results may be incomplete.</p>
-              )}
-              {hits.length === 0 && <p className="text-sm text-fg-dim py-2">No matches. Try a shorter phrase or another term.</p>}
-              <div className="space-y-1">
-                {hits.map((h) => (
-                  <Link
-                    key={h.file}
-                    prefetch={false}
-                    href={h.sessionId?"/collection/session?"+new URLSearchParams({sourceId:h.sourceId,sessionId:h.sessionId,find:hitQuery}):`/collection/session?sourceId=${encodeURIComponent(h.sourceId)}&pathHint=${encodeURIComponent(h.file)}&find=${encodeURIComponent(hitQuery)}`}
-                    className="block min-h-11 rounded-md px-2 py-2 -mx-2 hover:bg-bg-elev transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="rounded text-fg px-1.5 py-0.5 text-xs shrink-0"><i className="inline-block size-2 rounded-full mr-1.5" style={{background:identityColor(h.sourceId)}}/>{h.sourceId}</span>
-                      <span className="truncate font-medium" title={show(h.title || h.file.split("/").pop())}>{show(h.title || h.file.split("/").pop())}</span>
-                      <span className="text-[11px] text-fg-dim mono shrink-0 ml-auto tabular-nums">{fmtRel(h.at, data.generatedAtMs)}</span>
-                    </div>
-                    <div className="text-[12px] text-fg-muted mono mt-0.5 line-clamp-2">{show(h.snippet)}</div>
-                    <div className="text-[10px] text-fg-dim truncate" title={compactDisplayPath(h.project, redact)}>{compactDisplayPath(h.project, redact)}</div>
-                  </Link>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
+      {isVisible("sessions") && !query && <section className="observe-section mb-5">
         <SectionHeader
           icon={History}
           title="Sessions"
-          desc="Recent sessions across all harnesses. Open one to read its transcript."
-          right={loadedLabel}
+          desc="Filter the loaded sessions or open a transcript."
         />
         <div className="card min-w-0 overflow-hidden">
           <div className="flex flex-wrap items-center gap-2 border-b border-bd-subtle px-3 py-2">
@@ -1100,7 +991,7 @@ export default function CollectionClient({ initialData, error, initialQuery, leg
               {sessionsFiltered ? `${fmtNumFull(visibleSessions.length)} match · ` : ""}{loadedLabel}
             </span>
           </div>
-          <div className="overflow-x-auto max-h-[480px] overflow-y-auto">
+          <div className="recent-session-list overflow-x-auto max-h-[480px] overflow-y-auto">
             <table className="data-table min-w-[720px]" aria-label="Recent sessions across all harnesses">
               <thead>
                 <tr>
@@ -1127,18 +1018,18 @@ export default function CollectionClient({ initialData, error, initialQuery, leg
                     <tr key={collectionSessionIdentity(s)} data-new-batch={newBatchIdsRef.current.has(collectionSessionIdentity(s)) || undefined} className="cv-auto">
                       <td className={clsx(STICKY_TD, "min-w-[220px] max-w-[300px]")}>
                         {s.path ? (
-                          <Link href={`/collection/session?sourceId=${encodeURIComponent(s.sourceId)}&sessionId=${encodeURIComponent(s.sessionId)}`} className="block group" title={title}>
+                          <Link prefetch={false} href={`/collection/session?sourceId=${encodeURIComponent(s.sourceId)}&sessionId=${encodeURIComponent(s.sessionId)}`} className="block group" title={title}>
                             <span className="block truncate text-[12px] text-fg group-hover:text-accent-soft group-hover:underline">{title}</span>
-                            <span className="block truncate text-[10px] text-fg-dim">{project}</span>
+                            {project && title !== project && <span className="block truncate text-xs text-fg-muted">{project}</span>}
                           </Link>
                         ) : (
                           <span className="block" title={title}>
                             <span className="block truncate text-[12px] text-fg-muted">{title}</span>
-                            <span className="block truncate text-[10px] text-fg-dim">{project}</span>
+                            {project && title !== project && <span className="block truncate text-xs text-fg-muted">{project}</span>}
                           </span>
                         )}
                         <div className="mt-1 flex flex-wrap items-center gap-1">
-                          <Link className="inline-flex min-h-11 items-center rounded px-2 text-[11px] text-accent-soft hover:bg-bg-elev" href={`/collection/replay?sourceId=${encodeURIComponent(s.sourceId)}&sessionId=${encodeURIComponent(s.sessionId)}`}>Replay</Link>
+                          <Link prefetch={false} className="inline-flex min-h-11 items-center rounded px-2 text-[11px] text-accent-soft hover:bg-bg-elev" href={`/collection/replay?sourceId=${encodeURIComponent(s.sourceId)}&sessionId=${encodeURIComponent(s.sessionId)}`}>Replay</Link>
                           <span className="rounded text-fg px-1.5 py-0.5 text-xs whitespace-nowrap"><i className="inline-block size-2 rounded-full mr-1.5" style={{background:identityColor(s.sourceId)}}/>{s.sourceLabel}</span>
                           {s.isSubagent && <span className="rounded bg-accent/10 text-accent-soft px-1.5 py-0.5 text-[10px]" title={s.parentSessionId ? `Child trace of ${s.parentSessionId}` : "Child-agent trace"}>child</span>}
                           {s.archived && <span className="rounded bg-bg-elev text-fg-dim px-1.5 py-0.5 text-[10px]" title="File pruned from disk; kept from the parse archive">archived</span>}
@@ -1169,15 +1060,15 @@ export default function CollectionClient({ initialData, error, initialQuery, leg
                           ].filter((caveat): caveat is string => Boolean(caveat))}
                         />
                       </td>
-                      <td className="mono text-[11px]">{s.model ? show(s.model) : <span className="text-fg-dim">unknown</span>}</td>
-                      <td className="num text-fg-dim">{s.durationMs > 0 ? fmtDuration(s.durationMs) : "—"}</td>
-                      <td className="num text-fg-muted" title={fmtNumFull(s.inputTokens + s.outputTokens)}>
+                      <td data-label="Model" className="mono text-[11px]">{s.model ? show(s.model) : <span className="text-fg-dim">unknown</span>}</td>
+                      <td data-label="Duration" className="num text-fg-dim">{s.durationMs > 0 ? fmtDuration(s.durationMs) : "—"}</td>
+                      <td data-label="Tokens" className="num text-fg-muted" title={fmtNumFull(s.inputTokens + s.outputTokens)}>
                         {fmtNum(s.inputTokens + s.outputTokens)}
                         <span className="sr-only">{fmtNumFull(s.inputTokens + s.outputTokens)} input + output tokens</span>
                       </td>
-                      <td className="num">{s.toolCalls}{s.toolErrors > 0 && <span className="text-err"> ({s.toolErrors} failed)</span>}</td>
-                      <td className="num text-fg-dim">{Math.round(s.dataQuality)}</td>
-                      <td className="num text-fg-dim whitespace-nowrap">{fmtRel(s.lastEventAt, data.generatedAtMs)}</td>
+                      <td data-label="Tools" className="num">{s.toolCalls}{s.toolErrors > 0 && <span className="text-err"> ({s.toolErrors} failed)</span>}</td>
+                      <td data-label="Quality" className="num text-fg-dim">{Math.round(s.dataQuality)}</td>
+                      <td data-label="When" className="num text-fg-dim whitespace-nowrap">{fmtRel(s.lastEventAt, data.generatedAtMs)}</td>
                     </tr>
                   );
                 })}
@@ -1187,7 +1078,6 @@ export default function CollectionClient({ initialData, error, initialQuery, leg
           </div>
           {data.sessions.length < data.totalParsedSessions && (
             <div className="flex items-center justify-between gap-2 border-t border-bd-subtle px-3 py-2">
-              <span className="text-[11px] text-fg-dim tabular-nums">{loadedLabel}</span>
               {moreAvailable ? (
                 <button
                   onClick={loadMore}
@@ -1211,13 +1101,11 @@ export default function CollectionClient({ initialData, error, initialQuery, leg
         </div>
       </section>}
 
-      {data.anyEstimatedCost && (
+      {!sessionsOpen && data.anyEstimatedCost && (
         <p className="text-[11px] text-fg-dim mt-3 max-w-[90ch]">
           ~ Dollar values are <span className="text-fg-muted">API-equivalent list estimates</span>, not provider spend. They use token evidence and {data.pricingSource} checked {data.pricingListDate} (live catalog when newer); family and fallback mappings remain labeled. Long-context surcharges may be missing when transcripts lack threshold evidence.
         </p>
       )}
-        </div>
-      </div>
     </div>
   );
 }

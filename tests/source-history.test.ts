@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import os from "node:os";
+import { tempDirectory } from "./temp-directory";
 import { execFileSync } from "node:child_process";
 import { reconstruction, delta, excerpt } from "../lib/atlas/revisions";
 import { localEdges, splitName } from "../lib/atlas/source-index";
@@ -12,9 +12,7 @@ test(
   "historical snapshots read exact local objects without touching dirty files",
   { skip: !fs.existsSync("/usr/bin/git") },
   () => {
-    const root = fs.realpathSync(
-      fs.mkdtempSync(path.join(os.tmpdir(), "openeval-git-test-")),
-    );
+    const root = fs.realpathSync(tempDirectory());
     let date = "2026-08-01T17:00:00Z";
     const git = (args: string[], input = "") =>
       execFileSync("/usr/bin/git", args, {

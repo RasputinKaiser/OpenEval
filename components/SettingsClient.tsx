@@ -25,7 +25,7 @@ import {
 import PageHeader from "./PageHeader";
 import HarnessPicker from "./HarnessPicker";
 import ModelPicker from "./ModelPicker";
-import SystemNav from "./SystemNav";
+import SystemNav, { SystemMetric } from "./SystemNav";
 import UpdatePanel from "./UpdatePanel";
 import { useRedaction } from "@/lib/use-redaction";
 import {
@@ -341,7 +341,7 @@ export default function SettingsClient() {
   const effectiveSource = environmentOverrides.source ? "environment" : savedJudge?.judgeSource ? "saved setting" : "automatic fallback";
 
   return (
-    <div className="mx-auto min-w-0 max-w-6xl px-4 py-5 sm:p-6 lg:p-8">
+    <div className="workspace-layout mx-auto min-w-0 max-w-6xl px-4 py-5 sm:p-6 lg:p-8">
       <PageHeader
         icon={SettingsIcon}
         title="Settings"
@@ -370,25 +370,25 @@ export default function SettingsClient() {
       )}
 
       <nav className="analysis-toolbar mb-4" aria-label="Settings sections">{[["run-defaults", "Run defaults"], ["judge", "Judge backend"], ["storage", "Storage"], ["privacy", "Privacy"], ["experience", "Experience"]].filter(([id]) => id !== "storage" || db).map(([id, label]) => <a key={id} className="analysis-control" href={`#${id}-title`}>{label}</a>)}</nav>
-      <section aria-label="Configuration summary" className="mb-5 grid grid-cols-2 overflow-hidden rounded-xl border border-bd bg-bg-subtle lg:grid-cols-4">
-        <Summary icon={SlidersHorizontal} label="Run defaults" value={runDirty ? "Unsaved" : "Browser local"} detail={`${settings.defaultParallel} parallel · ${settings.defaultSamples} sample${settings.defaultSamples === 1 ? "" : "s"}`} tone={runDirty ? "warn" : undefined} />
-        <Summary icon={KeyRound} label="Global judge" value={effectiveJudge?.name ?? (loading ? "Loading…" : "Unavailable")} detail={`resolved from ${effectiveSource}`} />
-        <Summary icon={ShieldCheck} label="Path redaction" value={redact ? "On" : "Off"} detail="applies immediately" tone={redact ? "ok" : "warn"} />
-        <Summary icon={HardDrive} label="Local database" value={db ? formatBytes(db.sizeBytes) : "Checking…"} detail={db ? `${totalRecords.toLocaleString()} records · ${db.journalMode.toUpperCase()}` : "local diagnostics"} />
+      <section aria-label="Configuration summary" className="mb-5 grid system-metrics rounded-xl border border-bd bg-bg-subtle">
+        <SystemMetric icon={SlidersHorizontal} label="Run defaults" value={runDirty ? "Unsaved" : "Browser local"} detail={`${settings.defaultParallel} parallel · ${settings.defaultSamples} sample${settings.defaultSamples === 1 ? "" : "s"}`} tone={runDirty ? "warn" : undefined} />
+        <SystemMetric icon={KeyRound} label="Global judge" value={effectiveJudge?.name ?? (loading ? "Loading…" : "Unavailable")} detail={`resolved from ${effectiveSource}`} />
+        <SystemMetric icon={ShieldCheck} label="Path redaction" value={redact ? "On" : "Off"} detail="applies immediately" tone={redact ? "ok" : "warn"} />
+        <SystemMetric icon={HardDrive} label="Local database" value={db ? formatBytes(db.sizeBytes) : "Checking…"} detail={db ? `${totalRecords.toLocaleString()} records · ${db.journalMode.toUpperCase()}` : "local diagnostics"} />
       </section>
 
-      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
-        <main className="min-w-0 space-y-5">
+      <div className="workspace-columns min-w-0 items-start gap-5">
+        <div className="min-w-0 space-y-5">
           <section aria-labelledby="run-defaults-title" className="card p-4 sm:p-5">
             <SectionTitle icon={SlidersHorizontal} id="run-defaults-title" title="Run defaults" scope="This browser" detail="Pre-fills New Run. URL parameters and re-run links still take precedence." dirty={runDirty} />
-            <div className="mt-5 grid gap-4">
+            <div className="mt-5 grid grid-cols-1 gap-4">
               <Field id="default-harness" label="Default harness" hint="Leave automatic to use the registry default.">
                 <HarnessPicker id="default-harness" value={settings.defaultHarness || undefined} onChange={(value) => update("defaultHarness", value ?? "")} label="Default harness" />
               </Field>
               <Field id="default-model" label="Default model" hint="Model availability is scoped to the selected harness when possible.">
                 <ModelPicker id="default-model" value={settings.defaultModel || undefined} onChange={(value) => update("defaultModel", value ?? "")} harness={settings.defaultHarness || undefined} label="Default model" />
               </Field>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-3">
                 <Field id="default-parallel" label="Parallel workers" hint="1–8 concurrent cases.">
                   <input id="default-parallel" type="number" inputMode="numeric" step={1} min={1} max={8} value={settings.defaultParallel} onChange={(event) => update("defaultParallel", boundedRunInt(event.target.value))} className="min-h-11 w-full rounded-lg border border-bd bg-bg px-3 text-sm mono outline-none focus:border-accent focus-visible:ring-2 focus-visible:ring-accent" />
                 </Field>
@@ -440,7 +440,7 @@ export default function SettingsClient() {
           {db && (
             <section aria-labelledby="storage-title" className="card p-4 sm:p-5">
               <SectionTitle icon={Database} id="storage-title" title="Storage health" scope="Local SQLite" detail="Manual, explicit maintenance only—nothing here runs on a background timer." />
-              <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+              <div className="mt-5 grid grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-3">
                 <StorageMetric label="Database" value={formatBytes(db.sizeBytes)} detail={`${db.pageCount.toLocaleString()} pages`} />
                 <StorageMetric label="Write-ahead log" value={formatBytes(db.walBytes)} detail="bounded WAL journal" tone={db.walBytes > db.sizeBytes ? "warn" : undefined} />
                 <StorageMetric label="Reclaimable" value={formatBytes(reclaimableBytes)} detail={`${db.freelistPages.toLocaleString()} free pages`} />
@@ -505,7 +505,7 @@ export default function SettingsClient() {
                 </div>
               )}
 
-              <div className="mt-5 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+              <div className="mt-5 grid grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-2">
                 <MaintenanceButton icon={Stethoscope} label="Quick check" detail="Fast integrity scan" busy={maintenanceBusy === "quick_check"} disabled={Boolean(maintenanceBusy)} onClick={() => void runMaintenance("quick_check")} />
                 <MaintenanceButton icon={ShieldCheck} label="Full check" detail="Exhaustive integrity" busy={maintenanceBusy === "integrity_check"} disabled={Boolean(maintenanceBusy)} onClick={() => void runMaintenance("integrity_check")} />
                 <MaintenanceButton icon={RefreshCw} label="Checkpoint WAL" detail="Flush and truncate log" busy={maintenanceBusy === "checkpoint"} disabled={Boolean(maintenanceBusy)} onClick={() => void runMaintenance("checkpoint")} />
@@ -514,7 +514,7 @@ export default function SettingsClient() {
               {confirmVacuum && (
                 <div className="mt-3 flex flex-col gap-3 rounded-xl border border-warn/25 bg-warn/5 p-3 sm:flex-row sm:items-center sm:justify-between">
                   <p className="text-xs text-fg-muted"><span className="font-medium text-warn">Vacuum rewrites the database.</span> It may briefly block writes; current reclaimable space is {formatBytes(reclaimableBytes)}.</p>
-                  <div className="flex shrink-0 gap-2">
+                  <div className="flex flex-wrap gap-2">
                     <button type="button" onClick={() => setConfirmVacuum(false)} className="min-h-10 rounded-lg border border-bd px-3 text-xs text-fg-muted hover:bg-bg-elev focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">Cancel</button>
                     <button type="button" onClick={() => void runMaintenance("vacuum")} disabled={Boolean(maintenanceBusy)} aria-busy={maintenanceBusy === "vacuum"} className="min-h-10 rounded-lg bg-warn px-3 text-xs font-medium text-bg hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-wait disabled:opacity-50">Run vacuum</button>
                   </div>
@@ -523,9 +523,9 @@ export default function SettingsClient() {
               {maintenanceNotice && <div role="status" className="mt-3 flex items-center gap-2 rounded-lg border border-ok/20 bg-ok/5 p-3 text-xs text-ok"><CheckCircle2 aria-hidden="true" className="size-3.5" /> {maintenanceNotice}</div>}
             </section>
           )}
-        </main>
+        </div>
 
-        <aside className="space-y-5 xl:sticky xl:top-4">
+        <aside className="min-w-0 space-y-5">
           <section aria-labelledby="privacy-title" className="card p-4">
             <SectionTitle icon={ShieldCheck} id="privacy-title" title="Privacy" scope="Immediate" detail="Hide local usernames and home-directory paths throughout the UI." />
             <Switch id="path-redaction" label="Redact local paths" description="Raw local files remain on this machine either way." checked={redact} onChange={setRedact} />
@@ -550,11 +550,12 @@ export default function SettingsClient() {
         </aside>
       </div>
 
-      <div className="relative z-10 mt-5 rounded-xl border border-bd bg-bg-subtle/95 p-3 shadow-2xl backdrop-blur supports-[backdrop-filter]:bg-bg-subtle/85 sm:sticky sm:bottom-3">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className={clsx("mt-5 rounded-xl border border-bd bg-bg-subtle p-3",
+        (dirty || saving) && "settings-save-pending shadow-xl")}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="text-xs font-medium">{dirty ? `Unsaved: ${dirtyScopes.join(" and ")}` : savedNotice ?? "All saved settings are up to date."}</div>
-            <div className="mt-0.5 text-[10px] text-fg-dim">Privacy changes apply immediately and are not part of Save.</div>
+            <div className="mt-0.5 text-[10px] text-fg-dim">Privacy changes take effect immediately.</div>
           </div>
           <div className="flex flex-wrap gap-2">
             {confirmReset ? (
@@ -596,7 +597,7 @@ function SectionTitle({ icon: Icon, id, title, scope, detail, dirty }: { icon: t
 
 function Field({ id, label, hint, children }: { id: string; label: string; hint?: string; children: React.ReactNode }) {
   return (
-    <div>
+    <div className="min-w-0">
       <label htmlFor={id} className="mb-1.5 block text-[10px] font-medium uppercase tracking-[0.12em] text-fg-muted">{label}</label>
       {children}
       {hint && <p className="mt-1.5 text-[10px] leading-4 text-fg-dim">{hint}</p>}
@@ -623,18 +624,6 @@ function Switch({ id, label, description, checked, onChange }: { id: string; lab
       >
         <span aria-hidden="true" className={clsx("absolute top-1 size-[18px] rounded-full bg-white shadow-sm transition-transform", checked ? "left-1 translate-x-5" : "left-1")} />
       </button>
-    </div>
-  );
-}
-
-function Summary({ icon: Icon, label, value, detail, tone }: { icon: typeof Wrench; label: string; value: string; detail: string; tone?: "ok" | "warn" }) {
-  return (
-    <div className="min-w-0 border-b border-r border-bd-subtle p-3.5 last:border-r-0 lg:border-b-0">
-      <div className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-[0.12em] text-fg-dim">
-        <Icon aria-hidden="true" className={clsx("size-3.5", tone === "ok" ? "text-ok" : tone === "warn" ? "text-warn" : "text-accent-soft")} /> {label}
-      </div>
-      <div className={clsx("mt-1 truncate text-sm font-semibold mono", tone === "warn" && "text-warn")}>{value}</div>
-      <div className="mt-0.5 truncate text-[10px] text-fg-dim">{detail}</div>
     </div>
   );
 }
@@ -672,8 +661,8 @@ function MaintenanceButton({ icon: Icon, label, detail, busy, disabled, onClick,
 
 function MiniFact({ label, value, wide }: { label: string; value: string; wide?: boolean }) {
   return (
-    <div className={clsx("flex min-w-0 items-baseline justify-between gap-3", wide && "sm:col-span-2")}>
-      <dt className="shrink-0 text-fg-dim">{label}</dt>
+    <div className={clsx("flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1", wide && "sm:col-span-2")}>
+      <dt className="min-w-0 text-fg-dim">{label}</dt>
       <dd className="min-w-0 break-all text-right mono text-fg-muted">{value}</dd>
     </div>
   );

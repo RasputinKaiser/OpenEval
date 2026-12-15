@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import clsx from "clsx";
+import { plotCoordinate } from "@/lib/chart-analysis";
 import { fmt, fmtUsd } from "./live-shared";
 
 /**
@@ -57,17 +58,17 @@ export function SessionFootprint({
       const step = 7;
       const y = height / 2 + lane * step;
       const clampedY = Math.min(height - 8, Math.max(8, y));
-      return { ...s, x: Math.min(99, Math.max(1, s.frac * 96 + 2)), y: clampedY, unpriced: false };
+      return { ...s, x: plotCoordinate(Math.min(99, Math.max(1, s.frac * 96 + 2))), y: clampedY, unpriced: false };
     });
     const costs = priced.map((s) => s.costUsd).sort((a, b) => a - b);
     const median = costs.length % 2 ? costs[(costs.length - 1) / 2] : (costs[costs.length / 2 - 1] + costs[costs.length / 2]) / 2;
-    const medianX = (Math.log10(Math.max(median, 1e-5)) - logMin) / span * 96 + 2;
+    const medianX = plotCoordinate((Math.log10(Math.max(median, 1e-5)) - logMin) / span * 96 + 2);
     // Decade gridlines within range.
     const ticks: Array<{ x: number; label: string }> = [];
     for (let e = Math.ceil(logMin); e <= Math.floor(logMax); e++) {
       const v = Math.pow(10, e);
       if (v >= min * 0.99 && v <= max * 1.01) {
-        ticks.push({ x: (Math.log10(v) - logMin) / span * 96 + 2, label: fmtUsd(v) });
+        ticks.push({ x: plotCoordinate((Math.log10(v) - logMin) / span * 96 + 2), label: fmtUsd(v) });
       }
     }
     return { dots, unpricedCount: unpriced.length, max, median, medianX, ticks };

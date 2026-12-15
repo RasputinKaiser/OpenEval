@@ -354,7 +354,7 @@ export default function SearchPage() {
           <h2 className="mb-3 font-medium">Try a search</h2>
           <div className="flex flex-wrap gap-2">
             {examples.map((s) => (
-              <button className={control + " font-mono"} key={s} onClick={() => run(s)}>
+              <button className={control + " max-w-full font-mono [overflow-wrap:anywhere]"} key={s} onClick={() => run(s)}>
                 {s}
               </button>
             ))}

@@ -358,7 +358,9 @@ export function TranscriptSearch({
             Resume turn {saved.turn}
           </button>
         )}
-        {!!count && <small>{count} reasoning records loaded</small>}
+        <small>Agent reasoning and saved plans appear in Notes &amp; scratchpads when recorded.
+          {!!count && <> {count} reasoning {count === 1 ? "record" : "records"} loaded.</>}
+        </small>
       </div>
       <dialog
         className="record-reader"

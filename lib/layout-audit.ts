@@ -33,6 +33,13 @@ export const allRoutes = [
   "/diagnostics",
   "/settings",
 ];
+// These are extra states of an existing page. The ordinary top/middle/bottom
+// samples never expand the Quality panel or exercise its sticky tab bar.
+export function auditTargets(routes: readonly string[]) {
+  return routes.flatMap(route => route === "/collection"
+    ? [route, "/collection?section=fidelity#fidelity", "/collection?section=sessions#sessions"]
+    : [route]);
+}
 type Bounds = Pick<DOMRect, "left" | "right" | "top" | "bottom">;
 export function intersection(a: Bounds, b: Bounds) {
   const w = Math.min(a.right, b.right) - Math.max(a.left, b.left);
@@ -71,6 +78,16 @@ function selector(node: Element) {
   }
   return "body > " + path.join(" > ");
 }
+// Only check a heading immediately after a deliberate jump. Covering text
+// on its way off screen is expected during ordinary scrolling.
+export function headingOverlap(doc: Document, section: HTMLElement): Finding | undefined {
+  const nav = doc.querySelector("main .timeline-section-nav");
+  const heading = section.querySelector("h2,summary");
+  if (!nav || !heading) return;
+  const px = intersection(nav.getBoundingClientRect(), heading.getBoundingClientRect());
+  if (px) return {kind: "overlap", px, selector: selector(heading), other: selector(nav)};
+}
+
 export function measureLayout(doc: Document, width: number) {
   const win = doc.defaultView!;
   const out: Finding[] = [];

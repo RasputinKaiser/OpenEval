@@ -58,10 +58,9 @@ import { retainedTurn } from "../lib/atlas/retained-turn";
 import { openMining } from "../lib/mining/store";
 import { encrypt } from "../lib/atlas/capture";
 import { join } from "node:path";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { tempDirectory } from "./temp-directory";
 test("a stale transcript link only recovers the exact encrypted historical turn", () => {
-  const file = join(mkdtempSync(join(tmpdir(), "oe-evidence-")), "cache");
+  const file = join(tempDirectory(), "cache");
   const db = openMining(file, true);
   db.prepare("INSERT INTO tracks VALUES(1,'codex','A','old',12,2,0)").run();
   db.prepare("INSERT INTO atlas_turns VALUES(1,7,'user','',?,NULL)").run(
