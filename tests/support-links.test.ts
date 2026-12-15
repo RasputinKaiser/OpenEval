@@ -17,8 +17,8 @@ test("support surface exposes the canonical outbound links with safe external na
     ["Support OpenEval", "https://ko-fi.com/rasputinkaiser"],
     ["Contact on X", "https://x.com/RasputinKaiser"],
   ]);
-  const release = installedReleaseUrl(JSON.parse(read("package.json")).version);
-  assert.match(release, /^https:\/\/github\.com\/RasputinKaiser\/OpenEval\/releases\/tag\/v\d+\.\d+\.\d+$/);
+  const { version } = JSON.parse(read("package.json"));
+  assert.equal(installedReleaseUrl(version), "https://github.com/RasputinKaiser/OpenEval/releases/tag/v" + version);
   assert.match(source, /target="_blank"/);
   assert.match(source, /rel="noopener noreferrer"/);
   assert.match(source, /OpenEval is free and local-first/);
@@ -35,7 +35,6 @@ test("support links are reachable from both persistent desktop and mobile naviga
   assert.match(mobile, /useFocusTrap\(panelRef, open\)/);
   assert.match(readme, /\]\(https:\/\/ko-fi\.com\/rasputinkaiser\)/);
 });
-
 
 test("settings and the public quick start use the same automatic launcher", () => {
   const panel = read("components/UpdatePanel.tsx");
