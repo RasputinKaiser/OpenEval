@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
+import { tempDirectory } from "./temp-directory";
 import path from "node:path";
 import {
   countDetectedFiles,
@@ -16,7 +16,7 @@ function write(file: string, content = "{}"): void {
 }
 
 test("exact-name detection excludes unrelated JSON and counts nested logs.json", () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "openeval-discovery-accuracy-"));
+  const root = tempDirectory();
   write(path.join(root, "settings.json"));
   write(path.join(root, "project-a", "logs.json"));
   write(path.join(root, "project-a", "other.json"));
@@ -41,7 +41,7 @@ test("exact-name detection excludes unrelated JSON and counts nested logs.json",
 });
 
 test("suffix detection remains supported alongside exact basenames", () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "openeval-discovery-suffix-"));
+  const root = tempDirectory();
   write(path.join(root, "session.jsonl"));
   write(path.join(root, "notes.txt"));
 
@@ -51,13 +51,13 @@ test("suffix detection remains supported alongside exact basenames", () => {
 });
 
 test("bounded detection reports max-depth and cap truncation reasons", () => {
-  const depthRoot = fs.mkdtempSync(path.join(os.tmpdir(), "openeval-discovery-depth-"));
+  const depthRoot = tempDirectory();
   write(path.join(depthRoot, "a", "b", "logs.json"));
   const depthLimited = countDetectedFiles(depthRoot, { names: ["logs.json"], maxDepth: 1 });
   assert.equal(depthLimited.count, 0);
   assert.deepEqual(depthLimited.truncationReasons, ["max-depth"] satisfies DiscoveryTruncationReason[]);
 
-  const unrelatedRoot = fs.mkdtempSync(path.join(os.tmpdir(), "openeval-discovery-unrelated-depth-"));
+  const unrelatedRoot = tempDirectory();
   write(path.join(unrelatedRoot, "unrelated", "deep", "metadata.json"));
   const unrelatedDepth = countDetectedFiles(unrelatedRoot, { names: ["logs.json"], maxDepth: 1 });
   assert.equal(unrelatedDepth.count, 0);
@@ -65,7 +65,7 @@ test("bounded detection reports max-depth and cap truncation reasons", () => {
 
   // The evidence probe is bounded too. A matching subtree after more than
   // 2048 unrelated entries must stay conservatively marked as incomplete.
-  const probeBudgetRoot = fs.mkdtempSync(path.join(os.tmpdir(), "openeval-discovery-probe-budget-"));
+  const probeBudgetRoot = tempDirectory();
   for (let i = 0; i < 2_049; i++) {
     write(path.join(probeBudgetRoot, `a${String(i).padStart(4, "0")}`, "metadata.json"));
   }
@@ -74,7 +74,7 @@ test("bounded detection reports max-depth and cap truncation reasons", () => {
   assert.equal(probeBudget.count, 0);
   assert.deepEqual(probeBudget.truncationReasons, ["max-depth"] satisfies DiscoveryTruncationReason[]);
 
-  const capRoot = fs.mkdtempSync(path.join(os.tmpdir(), "openeval-discovery-cap-"));
+  const capRoot = tempDirectory();
   write(path.join(capRoot, "a.json"));
   write(path.join(capRoot, "b.json"));
   write(path.join(capRoot, "c.json"));

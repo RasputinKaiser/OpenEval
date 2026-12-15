@@ -3,7 +3,9 @@ import { useEffect, useRef, useState } from "react";
 import {
   allRoutes,
   coreRoutes,
+  auditTargets,
   auditWidths,
+  headingOverlap,
   measureLayout,
   type AuditRow,
   type Finding,
@@ -29,6 +31,7 @@ async function navigate(
   path: string,
   signal: AbortSignal,
 ) {
+  const expected = new URL(path, window.location.href);
   await new Promise<void>((resolve, reject) => {
     signal.throwIfAborted();
     const cleanup = () => {
@@ -43,7 +46,7 @@ async function navigate(
     const timer = window.setTimeout(abort, 30000);
     signal.addEventListener("abort", abort, { once: true });
     frame.onload = () => {
-      if (frame.contentWindow?.location.pathname !== path) return;
+      if (frame.contentWindow?.location.pathname !== expected.pathname) return;
       cleanup();
       resolve();
     };
@@ -63,6 +66,101 @@ async function navigate(
   await pause(250, signal);
   return doc;
 }
+// A page-wide wrapper can own the reported overflow even when a single
+// control is at fault. Follow the outer edge down to that control without
+// entering intentional horizontal scrolling areas.
+function overflowControl(root: HTMLElement) {
+  const right = root.getBoundingClientRect().right;
+  let current = root;
+  while (current.children.length) {
+    let farthest = right + 3;
+    let child: HTMLElement | undefined;
+    for (const item of current.children) {
+      if (!(item instanceof root.ownerDocument.defaultView!.HTMLElement)) continue;
+      const rect = item.getBoundingClientRect();
+      if (!rect.width || !rect.height) continue;
+      const edge = Math.max(rect.right, rect.left + item.scrollWidth);
+      if (edge <= farthest) continue;
+      const style = root.ownerDocument.defaultView!.getComputedStyle(item);
+      if (style.overflowX !== "visible" && rect.right <= farthest) continue;
+      child = item;
+      farthest = edge;
+    }
+    if (!child) break;
+    current = child;
+  }
+  return current;
+}
+
+// Preview is a fresh local rendering. Reuse the tested size and selector,
+// never cache a screenshot or put page text in an exported report.
+function LayoutPreview({row, large, close}: { row: AuditRow; large: boolean; close: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const sample = useRef<HTMLIFrameElement>(null);
+  const [doc, setDoc] = useState<Document>();
+  const [index, select] = useState(0);
+  const [message, setMessage] = useState("Loading the local page…");
+  const issue = row.issues[index];
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const modal = dialog.current!;
+    modal.showModal();
+    navigate(sample.current!, row.path, controller.signal).then(async view => {
+      if (large) view.documentElement.style.fontSize = "200%";
+      await pause(160, controller.signal);
+      setDoc(view);
+    }).catch(() => {
+      if (!controller.signal.aborted) setMessage("Couldn’t load this page. Try the audit again.");
+    });
+    return () => controller.abort();
+  }, [row, large]);
+
+  useEffect(() => {
+    if (!doc) return;
+    const target = doc.querySelector<HTMLElement>(issue?.selector || "main");
+    if (!target || !target.getClientRects().length) {
+      setMessage("The layout has changed. Run the audit again.");
+      return;
+    }
+    const focus = issue && issue.kind !== "overlap" ? overflowControl(target) : target;
+    const other = issue?.other && doc.querySelector<HTMLElement>(issue.other);
+    const section = doc.location.hash && doc.getElementById(doc.location.hash.slice(1));
+    if (section && other && other.matches(".timeline-section-nav")) {
+      section.scrollIntoView({block:"start", behavior:"instant"});
+    } else {
+      focus.scrollIntoView({block: "center", inline: "nearest", behavior: "instant"});
+    }
+    const highlights = (other ? [focus, other] : [focus]).map(node => {
+      const { outline, outlineOffset } = node.style;
+      node.style.outline = "2px solid var(--color-warn)";
+      node.style.outlineOffset = "-2px";
+      return () => { Object.assign(node.style, { outline, outlineOffset }); };
+    });
+    setMessage(issue ? `Finding ${index+1} of ${row.issues.length} · ${issue.kind} · ${issue.px} px` : "Incomplete sample");
+    return () => highlights.forEach(restore => restore());
+  }, [doc, index, issue, row]);
+
+  return <dialog ref={dialog} onClose={close} aria-labelledby="layout-preview-title"
+    className="m-auto max-w-[96vw] max-h-[94dvh] rounded-xl border border-bd bg-bg text-fg backdrop:bg-black/70">
+    <div className="flex flex-wrap items-center gap-2 p-3 text-sm">
+      <div className="mr-auto min-w-0 [overflow-wrap:anywhere]">
+        <h3 className="font-semibold" id="layout-preview-title">{row.path} · {row.width} px · {large ? "200%" : "100%"} text</h3>
+        <p role="status" className="text-fg-muted">{message}</p>
+      </div>
+      {row.issues.length > 1 && <>
+        <button className="analysis-control" disabled={!index} onClick={() => select(index-1)}>Previous</button>
+        <button className="analysis-control" disabled={index === row.issues.length-1} onClick={() => select(index+1)}>Next</button>
+      </>}
+      <button className="analysis-control" onClick={() => dialog.current?.close()}>Close preview</button>
+    </div>
+    <div className="max-h-[72dvh] overflow-auto border-t border-bd">
+      <iframe title="Layout preview" ref={sample} width={row.width} height={840}
+        style={{maxWidth:"none"}} className="block border-0"/>
+    </div>
+  </dialog>;
+}
+
 async function inspect(
   frame: HTMLIFrameElement,
   path: string,
@@ -70,6 +168,7 @@ async function inspect(
   signal: AbortSignal,
 ): Promise<AuditRow> {
   frame.width = String(width);
+  const expected = new URL(path, window.location.href);
   const doc = frame.contentDocument!,
     win = doc.defaultView!;
   const issues = new Map<string, Finding>();
@@ -98,6 +197,18 @@ async function inspect(
     for (const f of sample.issues)
       issues.set(f.kind + f.selector + (f.other ?? ""), f);
   }
+  if (expected.hash) {
+    const section = doc.getElementById(expected.hash.slice(1));
+    if (!section || !section.offsetHeight || win.location.hash !== expected.hash) {
+      reason = "Section unavailable";
+    } else {
+      section.scrollIntoView({block:"start", behavior:"instant"});
+      await pause(160, signal);
+      const overlap = headingOverlap(doc, section);
+      if (overlap) issues.set("section heading", overlap);
+      sampleWindow();
+    }
+  }
   for (const fraction of points) {
     win.scrollTo({
       top:
@@ -108,7 +219,7 @@ async function inspect(
     for (const el of inner)
       el.scrollTop = fraction * (el.scrollHeight - el.clientHeight);
     await pause(150, signal);
-    if (win.location.pathname !== path) throw Error("Page changed");
+    if (win.location.pathname !== expected.pathname) throw Error("Page changed");
     if (
       fraction === 1 &&
       doc.documentElement.scrollHeight > win.innerHeight + 3 &&
@@ -138,7 +249,7 @@ async function inspect(
     await pause(180, signal);
     sampleWindow();
   }
-  if (win.location.pathname !== path) reason = "Page changed";
+  if (win.location.pathname !== expected.pathname) reason = "Page changed";
   if (incomplete) reason = "Sample limit";
   else if (!examined || !doc.querySelector("main h1"))
     reason = "Missing content";
@@ -160,18 +271,20 @@ export default function LayoutAudit() {
   const [running, setRunning] = useState(false);
   const [status, setStatus] = useState("");
   const [large, setLarge] = useState(false);
+  const [preview, setPreview] = useState<AuditRow>();
   const frame = useRef<HTMLIFrameElement>(null);
   useEffect(() => () => owner.current?.abort(), []);
   async function run(routes: string[]) {
     if (owner.current || !frame.current) return;
     const c = (owner.current = new AbortController()),
       el = frame.current;
-    const total = routes.length * auditWidths.length;
+    const targets = auditTargets(routes);
+    const total = targets.length * auditWidths.length;
     setRunning(true);
     setRows([]);
     let n = 0;
     try {
-      for (const path of routes) {
+      for (const path of targets) {
         el.width = String(auditWidths[0]);
         setStatus("Loading " + path);
         try {
@@ -245,8 +358,9 @@ export default function LayoutAudit() {
       </h2>
       <p className="text-sm text-fg-muted max-w-prose">
         Check for overlapping panels and clipped labels at 360, 820, 1,024 and
-        1,280 px. Pages open locally one at a time and can refresh their usual
-        caches. Reports contain geometry and element locations only.
+        1,280 px, including jumps to Quality and Sessions in Collection.
+        Pages open locally and can refresh their caches. Reports contain only
+        measurements and element locations.
       </p>
       <div className="flex flex-wrap gap-2 items-center">
         {running ? (
@@ -262,7 +376,7 @@ export default function LayoutAudit() {
               className="analysis-control"
               onClick={() => run(coreRoutes)}
             >
-              Check 6 core pages
+              Check {coreRoutes.length} core pages
             </button>
             <button className="analysis-control" onClick={() => run(allRoutes)}>
               Check all {allRoutes.length} pages
@@ -310,16 +424,19 @@ export default function LayoutAudit() {
           {review.map((r) => (
             <details key={r.path + r.width} className="py-2">
               <summary className="cursor-pointer">
-                {r.path} · {r.width} px · {r.issues.length} flags{" "}
+                {r.path} · {r.width} px · {r.issues.length} {r.issues.length === 1 ? "flag" : "flags"}{" "}
                 {r.incomplete && "· " + r.reason}
               </summary>
+              <button className="analysis-control mr-3" disabled={running} onClick={() => setPreview(r)}>
+                Preview at {r.width} px
+              </button>
               <a
                 href={r.path}
                 target="_blank"
                 rel="noopener"
                 className="underline"
               >
-                Inspect page
+                Open page
               </a>
               {r.issues.map((issue, i) => (
                 <p key={i} className="my-2 break-all">
@@ -338,6 +455,7 @@ export default function LayoutAudit() {
         Samples the top, middle and end of each page. Flags need visual review.
         A missed page or loading state counts as incomplete.
       </p>
+      {preview && <LayoutPreview row={preview} large={large} close={() => setPreview(undefined)}/>}
       <iframe
         ref={frame}
         aria-hidden="true"

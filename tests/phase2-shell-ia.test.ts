@@ -37,9 +37,13 @@ test("progressive section navigation restores hash/query state and exposes an Al
   assert.match(src, /addEventListener\("popstate"/);
   assert.match(src, /addEventListener\("hashchange"/);
   assert.match(src, /scrollIntoView/);
-  assert.match(src, /if \(fromUrl !== "all"\) scrollSectionIntoView\(fromUrl\)/);
+  assert.match(src, /setActiveSection\(fromUrl\)/);
+  assert.match(src, /useLayoutEffect\([\s\S]*?return scrollSectionIntoView\(activeSection\)/);
   assert.match(src, /requestAnimationFrame/);
-  assert.match(src, />\s*All\s*</);
+  assert.match(src, /allLabel = "All"/);
+  assert.match(src, />\s*\{allLabel\}\s*</);
+  assert.match(src, /--report-nav-height/);
+  assert.match(read("app/globals.css"), /scroll-margin-top: calc\(var\(--report-nav-height/);
   assert.match(src, /aria-pressed=\{activeSection === "all"\}/);
   assert.doesNotMatch(src, /aria-controls=\{section\.id\}/, "focused sections are unmounted, so the nav must not expose broken control references");
   assert.match(src, /progressive-section-hidden/);

@@ -81,7 +81,9 @@ test("transcript and Live surfaces keep reasoning distinct from ordinary prose",
   assert.match(table, /No parsed sessions are available in this scan/);
   assert.match(livePage, /ERRORING_TURN_CAP/);
   assert.match(livePage, /isAgentReasoningTurn/);
-  assert.match(sessionPage, /Agent reasoning/);
+  assert.match(sessionPage, /<TranscriptClient/);
+  assert.match(transcript, /<TranscriptSearch[^>]*count=\{notesCount\}/);
+  assert.match(read("components/TranscriptSearch.tsx"), /Agent reasoning and saved plans appear in Notes &amp; scratchpads/);
 });
 
 test("existing transcript navigation and conversation-first defaults remain wired", () => {

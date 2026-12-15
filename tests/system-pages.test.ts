@@ -69,5 +69,13 @@ test("System pages share a responsive local navigation", () => {
   assert.match(harnesses, /<SystemNav \/>/);
   assert.match(settings, /<SystemNav \/>/);
   assert.match(nav, /aria-current/);
-  assert.match(nav, /overflow-x-auto/);
+  // Stack at narrow widths so both destinations remain visible at 200%.
+  assert.match(nav, /system-nav [^"]*repeat\(auto-fit,minmax\(min\(100%,9\.25rem\),1fr\)\)/);
+  assert.doesNotMatch(nav, /overflow-x-auto|truncate|min-w-\[148px\]/);
+  for (const page of [harnesses, settings]) {
+    assert.match(page, /className="workspace-layout /);
+    assert.match(page, /system-metrics/);
+    assert.match(page, /<SystemMetric /);
+  }
+  assert.match(settings, /\(dirty \|\| saving\) && "settings-save-pending/);
 });

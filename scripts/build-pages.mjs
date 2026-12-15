@@ -22,7 +22,7 @@ function countCases(dir) {
 }
 fs.mkdirSync(out, { recursive: true });
 // Only these public website files are published; never package the checkout or runtime data.
-for (const name of ['index.html', '404.html', 'styles.css', 'site.js', 'social.svg']) {
+for (const name of ['index.html', '404.html', 'styles.css', 'site.js', 'tour.mjs', 'social.svg']) {
   const content = fs
     .readFileSync(path.join(root, 'site', name), 'utf8')
     .replaceAll('{{VERSION}}', version)
@@ -30,7 +30,7 @@ for (const name of ['index.html', '404.html', 'styles.css', 'site.js', 'social.s
   if (/\{\{[A-Z_]+\}\}/.test(content)) throw new Error(`Unresolved template in ${name}`);
   fs.writeFileSync(path.join(out, name), content);
 }
-for (const name of ['social.png', 'OpenEval-One.jpg', 'OpenEval-One.mp4']) {
+for (const name of ['social.png', 'OpenEval-One.jpg', 'OpenEval-One.mp4', 'OpenEval-Glass.jpg', 'OpenEval-Glass.mp4']) {
   fs.copyFileSync(path.join(root, 'site', name), path.join(out, name));
 }
 fs.copyFileSync(path.join(root, 'public/icon.svg'), path.join(out, 'icon.svg'));
@@ -59,6 +59,11 @@ for (const name of demos) {
   if (protectedDocument === original) throw new Error(`Missing HTML root in demo ${name}`);
   fs.writeFileSync(path.join(out, 'demos', name), protectedDocument);
 }
+
+// Version the entry script and its data together, including on Pages subpaths.
+const script = path.join(out, 'site.js');
+const tourRevision = createHash('sha256').update(fs.readFileSync(path.join(out, 'tour.mjs'))).digest('hex').slice(0, 12);
+fs.writeFileSync(script, fs.readFileSync(script, 'utf8').replace("'./tour.mjs'", "'./tour.mjs?v=" + tourRevision + "'"));
 
 const assetRevision = createHash('sha256')
   .update(fs.readFileSync(path.join(out, 'styles.css')))

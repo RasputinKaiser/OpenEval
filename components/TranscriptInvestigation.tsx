@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
-import { ChevronDown, Search, Timer } from "lucide-react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { FileText, Hash, Search, Timer } from "lucide-react";
 import clsx from "clsx";
 import type { ReplayManifest } from "@/lib/replay/types";
 import type { Investigation, InvestigationMode } from "@/lib/replay/investigate";
@@ -22,19 +22,34 @@ async function read<T>(url: string, signal: AbortSignal): Promise<T> {
   return body;
 }
 
-export default function TranscriptInvestigation({ sourceId, sessionId }: { sourceId: string; sessionId: string }) {
+export default function TranscriptInvestigation({ sourceId, sessionId, children, jump, brief }: {
+  sourceId: string; sessionId: string; children: ReactNode; jump?: ReactNode; brief: ReactNode;
+}) {
   const params = useSearchParams();
   const initial = params.get("inspect") || "";
   const active = Object.hasOwn(views, initial);
-  const [open, setOpen] = useState(active);
-  return <section className="investigation card mb-4 p-3 sm:p-4" aria-label="Session investigation">
-    <button type="button" className="flex min-h-11 w-full items-center justify-between text-left gap-3" aria-expanded={open} onClick={() => setOpen(!open)}>
-      <span className="flex items-center gap-2 text-sm font-medium"><Search size={16} className="text-accent-soft" /> Search across this session</span>
-      <ChevronDown size={16} className={clsx("shrink-0", open && "rotate-180")} />
-    </button>
-    {!open && <p className="text-xs text-fg-muted leading-5">Find prompts, errors and slow calls beyond the loaded transcript. Uses the local Replay index.</p>}
-    {open && <InvestigationPanel key={JSON.stringify([sourceId,sessionId])} sourceId={sourceId} sessionId={sessionId}
-      initial={active ? initial as InvestigationMode : "all"} initialTool={params.get("tool") ?? ""} initialText={params.get("find")?.slice(0, 512) ?? ""} />}
+  type Panel = "search" | "jump" | "brief";
+  const [panel, setPanel] = useState<Panel | null>(active ? "search" : params.has("evidenceId") ? "brief" : null);
+  const toggle = (next: Panel) => setPanel(value => value === next ? null : next);
+  return <section className="reader-tools" aria-label="Session tools">
+    <div className="reader-actions">
+      <button type="button" aria-expanded={panel === "search"} onClick={() => toggle("search")}>
+        <Search size={16} aria-hidden/> Search session
+      </button>
+      {jump && <button type="button" aria-expanded={panel === "jump"} onClick={() => toggle("jump")}>
+        <Hash size={15} aria-hidden/> Go to turn
+      </button>}
+      <button type="button" aria-expanded={panel === "brief"} onClick={() => toggle("brief")}>
+        <FileText size={15} aria-hidden/> Session brief
+      </button>
+      {children}
+    </div>
+    {panel === "jump" && jump}
+    {panel === "brief" && brief}
+    {panel === "search" && <div className="investigation py-3">
+      <InvestigationPanel sourceId={sourceId} sessionId={sessionId}
+        initial={active ? initial as InvestigationMode : "all"} initialTool={params.get("tool") ?? ""} initialText={params.get("find")?.slice(0, 512) ?? ""} />
+    </div>}
   </section>;
 }
 
@@ -131,7 +146,7 @@ function InvestigationPanel({ sourceId, sessionId, initial, initialTool, initial
     {summary && <div role="alert" className="text-warn text-xs my-2">{show(summary)} <button type="button" className={control} disabled={indexing} onClick={() => setBatch((b) => b+1)}>Retry</button> <Link className="underline" href={replay()}>Open Replay to review source</Link></div>}
     <p className="text-sm text-fg-muted mt-1 leading-5">{mode === "slow"
       ? "Elapsed time between paired call and result timestamps. Concurrent calls may overlap."
-      : "Search matches exact text in indexed labels and previews, including tool output. Open Replay for expanded evidence. Reasoning text stays collapsed."}</p>
+      : "Search covers indexed previews, including tool output. Use Notes & scratchpads for recorded reasoning."}</p>
     {data && (data.hits.length === 0
       ? <div className="py-5 text-sm text-fg-muted">No matches in {data.complete ? "the indexed previews" : "the indexed portion so far"}.{initialText && " Collection can match words across events. Try a single term."}</div>
       : <div className="grid gap-3 mt-3 md:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">

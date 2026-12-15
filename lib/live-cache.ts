@@ -1161,7 +1161,8 @@ export interface FtsDoc {
 }
 
 export interface FtsHit {
-  sessionId?:string;
+  sessionId?: string;
+  excerpt?: string;
   file: string;
   sourceId: string;
   project: string;
@@ -1277,34 +1278,99 @@ export function toFtsMatch(q: string): string {
     .join(" ");
 }
 
+interface SearchRevision {
+  rowid: number; file: string; source_id: string; at: number; title: string;
+  mtime_ms: number | null; size: number | null; indexed_at: number | null; content_fingerprint: string | null;
+}
+
+// Row numbers alone can be reused on an index update. Bind the route to the
+// source, document and index revision without putting a file path in the URL.
+function excerptRef(r: SearchRevision) {
+  const digest = createHash("sha256").update(JSON.stringify([
+    r.file, r.source_id, r.at, r.title, r.mtime_ms, r.size, r.indexed_at, r.content_fingerprint,
+  ])).digest("hex").slice(0, 32);
+  return r.rowid + "." + digest;
+}
+
+const revisionColumns = "m.mtime_ms, m.size, m.indexed_at, m.content_fingerprint";
+const revisionJoin = "LEFT JOIN fts_meta m ON m.file = f.file AND (m.fts_rowid IS NULL OR m.fts_rowid = f.rowid)";
+
+export function ledgerSessionId(file: string, sourceId: string) {
+  if (!file.startsWith("ledger:")) return;
+  try {
+    const ref = JSON.parse(file.slice(7));
+    if (Array.isArray(ref) && ref[0] === sourceId && typeof ref[1] === "string" &&
+        ref[1] && ref[1].length <= 512) return ref[1];
+  } catch { /* Ignore a malformed row without losing unrelated results. */ }
+}
+
+// Read one bounded saved search document. It may have outlived its raw file.
+// A changed or removed row must never substitute another session's text.
+export function readFtsExcerpt(sourceId: string, ref: string, query: string) {
+  if (!sourceId || typeof ref !== "string" || !/^[1-9]\d{0,15}\.[a-f0-9]{32}$/.test(ref) ||
+      typeof query !== "string" || !query.trim() || query.length > 512) return;
+  const rowid = Number(ref.split(".")[0]);
+  if (!Number.isSafeInteger(rowid)) return;
+  const conn = getCacheDb();
+  if (!conn) return;
+  try {
+    const row = stmt(conn, `
+      SELECT f.rowid, f.file, f.source_id, f.at, f.title, f.project, ${revisionColumns},
+             f.user_text AS userText, f.assistant_text AS assistantText
+      FROM session_fts f ${revisionJoin}
+      WHERE f.rowid = ? AND f.source_id = ? AND session_fts MATCH ?`)
+      .get(rowid, sourceId, toFtsMatch(query)) as (SearchRevision & FtsDoc) | undefined;
+    if (!row || ref !== excerptRef(row)) return;
+    return {
+      file: row.file, sourceId, title: row.title, project: row.project, at: Number(row.at),
+      mtimeMs: row.mtime_ms, size: row.size, fingerprint: row.content_fingerprint,
+      userText: boundFtsText(row.userText ?? ""), assistantText: boundFtsText(row.assistantText ?? ""),
+    };
+  } catch { return; }
+}
+
 export function ftsSearch(q: string, limit = 50, excludeLegacy = false): FtsHit[] {
   const conn = getCacheDb();
   const match = toFtsMatch(q);
   if (!conn || !match) return [];
   const safeLimit = Number.isFinite(limit) ? Math.max(1, Math.min(Math.trunc(limit), 200)) : 50;
   try {
-    const ledger=conn.prepare("SELECT 1 FROM sqlite_master WHERE name='ledger_search'").get();
-    const rows = conn
-      .prepare(
-        `SELECT file, source_id, project, title, at,
-                snippet(session_fts, 0, '«', '»', ' … ', 14) AS snip_user,
-                snippet(session_fts, 1, '«', '»', ' … ', 14) AS snip_assistant
-         FROM session_fts WHERE session_fts MATCH ? ${ledger?"AND (source_id NOT IN (SELECT DISTINCT json_extract(substr(file,8),'$[0]') FROM ledger_search) OR file IN (SELECT file FROM ledger_search))":""} ${excludeLegacy?"AND source_id <> 'ncode'":""} ORDER BY rank LIMIT ?`,
+    const ledger = stmt(conn, "SELECT 1 FROM sqlite_master WHERE name='ledger_search'").get();
+    // Resolve only the ranked, capped hits. FTS and summary caches refresh
+    // independently, so a different parse cannot name an earlier excerpt.
+    const rows = stmt(conn, `
+      WITH ranked AS MATERIALIZED (
+        SELECT rowid, file, source_id, project, title, at, rank,
+               snippet(session_fts, 0, '«', '»', ' … ', 14) AS snip_user,
+               snippet(session_fts, 1, '«', '»', ' … ', 14) AS snip_assistant
+        FROM session_fts WHERE session_fts MATCH ?
+        ${ledger ? `AND (source_id NOT IN (
+          SELECT DISTINCT coalesce(CASE WHEN json_valid(substr(file,8)) THEN json_extract(substr(file,8),'$[0]') END, '')
+          FROM ledger_search
+        ) OR file IN (SELECT file FROM ledger_search))` : ""}
+        ${excludeLegacy ? "AND source_id <> 'ncode'" : ""}
+        ORDER BY rank LIMIT ?
       )
-      .all(match, safeLimit) as Array<{
-      file: string; source_id: string; project: string; title: string; at: number;
-      snip_user: string; snip_assistant: string;
-    }>;
-    return rows.map((r) => ({
-      file: r.file,
-      sourceId: r.source_id,
-      ...(r.file.startsWith("ledger:")?{sessionId:JSON.parse(r.file.slice(7))[1]}:{}),
-      project: r.project,
-      title: r.title,
-      at: Number(r.at) || 0,
-      // Prefer whichever side actually matched (has highlight marks).
-      snippet: r.snip_user.includes("«") ? r.snip_user : r.snip_assistant || r.snip_user,
-    }));
+      SELECT f.*, ${revisionColumns},
+             json_extract(c.session_json,'$.sessionId') AS sessionId,
+             json_extract(c.session_json,'$.project') AS savedProject
+      FROM ranked f ${revisionJoin}
+      LEFT JOIN session_cache c ON c.file = f.file AND m.source_id = f.source_id
+        AND c.mtime_ms = m.mtime_ms AND c.size = m.size AND m.fts_rowid = f.rowid
+        AND c.parser_version = ? AND json_valid(c.session_json)
+      ORDER BY f.rank`).all(match, safeLimit, PARSER_VERSION) as Array<SearchRevision & {
+        project: string; snip_user: string; snip_assistant: string; sessionId: unknown; savedProject: unknown;
+      }>;
+    return rows.map((r) => {
+      const sessionId = r.file.startsWith("ledger:") ? ledgerSessionId(r.file, r.source_id) : r.sessionId;
+      return {
+        file: r.file, sourceId: r.source_id, excerpt: excerptRef(r),
+        ...(typeof sessionId === "string" && sessionId && sessionId.length <= 512 ? { sessionId } : {}),
+        project: typeof r.savedProject === "string" && r.savedProject ? r.savedProject : r.project,
+        title: r.title, at: Number(r.at) || 0,
+        snippet: r.snip_user.includes("«") ? r.snip_user : r.snip_assistant || r.snip_user,
+      };
+    });
   } catch {
     return [];
   }

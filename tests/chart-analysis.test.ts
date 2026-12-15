@@ -1,6 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { histogram, inRange, logDomain, parseChartSelection, sampleEvenly, selectionParams } from "../lib/chart-analysis";
+import { plotCoordinate, histogram, inRange, logDomain, parseChartSelection, sampleEvenly, selectionParams } from "../lib/chart-analysis";
+
+test("display coordinates agree across browser and server precision", () => {
+  assert.equal(plotCoordinate(260.4038064328329), plotCoordinate(260.40380643283294));
+  assert.equal(plotCoordinate(3.7902929905823965), 3.79);
+  for (let i = 0; i <= 100; i++) {
+    const exact = Math.log10(1 + i * .09) * 100;
+    const shown = plotCoordinate(exact);
+    assert.ok(Math.abs(shown - exact) <= 0.000501);
+    assert.equal(shown, Number(shown.toPrecision(6)));
+  }
+});
 
 test("chart selections roundtrip without consuming unrelated page filters", () => {
   const selection = { fromMs: 100, toMs: 1000, source: "codex", model: "org/model", metric: "tokens" as const, min: 1000, max: 10000 };

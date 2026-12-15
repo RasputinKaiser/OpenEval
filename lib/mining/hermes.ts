@@ -1,10 +1,10 @@
 import {capture} from "../atlas/capture";
 import {openCodeRecords} from "../live/opencode";
 import {collectSourceSessions} from "../live/scan";
-import {ledgerDocument,removeLedger} from "../collection/ledger-index";
+import { ledgerDocument, ledgerKey, ledgerSessions, removeLedger, visibleLedgerSession } from "../collection/ledger-index";
+export { ledgerSessions } from "../collection/ledger-index";
 import fs from "node:fs";
 import {ftsIndexedFiles} from "../live-cache";
-import {ledgerKey} from "../collection/ledger-index";
 import {Repetition} from "./repetition";
 import {ReversePairs,needsReconciliation} from "./reconcile";
 import Database from "better-sqlite3";
@@ -18,14 +18,6 @@ import { TranscriptMiner } from "./signals";
 
 // Bind to the exact bounded Collection projection. Replay uses a different
 // row order and includes bookkeeping, so its sequence numbers cannot be used.
-// Resolve by storage format. A personal harness may share another
-// adapter's schema without sharing its source id.
-export function ledgerSessions(db:Database.Database,format:string){
-  const sql=format==="opencode-sqlite"?"SELECT id FROM session":
-    format==="hermes-sqlite"?"SELECT id FROM sessions WHERE hidden=0":undefined;
-  if(!sql)throw Error("Unsupported ledger format");
-  return db.prepare(sql).iterate() as Iterable<{id:string}>;
-}
 export function projection(file: string, session: string,openCode=false) {
   const records = openCode?openCodeRecords(file,session):hermesDbMessagesToRecords(file, session);
   if (!records.length) return null;
@@ -38,15 +30,6 @@ export function projection(file: string, session: string,openCode=false) {
   return { records, size, revision: (openCode?"opencode:":"hermes:") + digest.digest("hex") };
 }
 
-function visibleSession(file: string, session: string) {
-  try {
-    const db = new Database(file, { readonly: true, fileMustExist: true });
-    try {
-      return Boolean(db.prepare("SELECT 1 FROM sessions WHERE id=? AND hidden=0").get(session));
-    } finally { db.close(); }
-  } catch { return false; }
-}
-
 function capped(records: string[], parsed: ReturnType<typeof parseTranscriptRecords>) {
   // Only the adapter's synthetic terminal record has no SQLite row id.
   const last = JSON.parse(records[records.length - 1]);
@@ -55,13 +38,13 @@ function capped(records: string[], parsed: ReturnType<typeof parseTranscriptReco
 }
 
 export function matchesHermesRevision(file: string, session: string, revision: string) {
-  return typeof revision === "string" && visibleSession(file, session) && projection(file, session)?.revision === revision;
+  return typeof revision === "string" && visibleLedgerSession(file, session, "hermes-sqlite") && projection(file, session)?.revision === revision;
 }
 
 export {sessionEvidenceHref as hermesEvidenceHref} from "../transcript-location";
 
 export function seekHermes(file: string, session: string, revision: string, turn: number,openCode=false) {
-  if (!Number.isSafeInteger(turn) || turn < 1 || (!openCode && !visibleSession(file, session))) return null;
+  if (!Number.isSafeInteger(turn) || turn < 1 || !visibleLedgerSession(file, session, openCode ? "opencode-sqlite" : "hermes-sqlite")) return null;
   const snapshot = projection(file, session,openCode);
   if (!snapshot || snapshot.revision !== revision) return null;
   const parsed = parseTranscriptRecords(snapshot.records);

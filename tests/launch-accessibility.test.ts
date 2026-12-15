@@ -8,7 +8,14 @@ const read = (file: string) => fs.readFileSync(path.join(ROOT, file), "utf8");
 
 test("New Run keeps phone-width controls usable and visibly focusable", () => {
   const client = read("components/NewRunClient.tsx");
-  assert.match(client, /grid grid-cols-1 gap-4 sm:grid-cols-2/);
+  // The sidebar can leave less room than the viewport breakpoint suggests.
+  // Both the controls and the summary column must fit their actual container.
+  const css = read("app/globals.css");
+  assert.match(client, /className="workspace-layout /);
+  assert.match(client, /className="workspace-columns gap-4"/);
+  assert.match(client, /id="execution-settings-title"[\s\S]*?repeat\(auto-fit,minmax\(min\(100%,14rem\),1fr\)\)[\s\S]*?id="run-name"/);
+  assert.match(css, /\.workspace-columns \{[^}]*grid-template-columns: minmax\(0, 1fr\)/);
+  assert.match(css, /@container workspace \(width >= 50rem\)[\s\S]*?\.workspace-columns \{ grid-template-columns: minmax\(0, 1fr\) 20rem/);
   assert.match(client, /id="parallel-workers"[\s\S]*inputMode="numeric"[\s\S]*min-h-11/);
   assert.match(client, /id="run-samples"[\s\S]*inputMode="numeric"[\s\S]*min-h-11/);
   assert.match(client, /data-testid="start-blockers"/);

@@ -15,6 +15,23 @@ import { fmtDuration, fmtNum, fmtNumFull, fmtPct, fmtUsd, fmtSigned } from "@/li
 const STICKY_TH = "sticky left-0 z-[2] bg-bg-subtle";
 const STICKY_TD = "sticky left-0 z-[1] bg-bg-subtle";
 
+export function EmptyStandings({onClear}: {onClear?: () => void}) {
+  return <section className="card p-4 sm:p-6 text-center">
+    <h2 className="font-semibold">{onClear ? "No runs match these filters" : "No results to compare yet"}</h2>
+    <p className="text-sm text-fg-muted mt-1">
+      {onClear ? "Clear the filters to see other workloads." : "Run the same cases across two harnesses to compare their results."}
+    </p>
+    <div className="my-3 flex flex-wrap gap-2 justify-center">
+      {onClear && <button className="analysis-control" onClick={onClear}>Clear filters</button>}
+      <Link href="/runs/new" className="analysis-control">Set up a run →</Link>
+    </div>
+    <details className="mx-auto max-w-full w-fit text-left">
+      <summary className="cursor-pointer min-h-11 py-3 text-sm text-accent-soft">Command line example</summary>
+      <pre className="text-xs mono bg-bg border border-bd-subtle rounded-md p-3 whitespace-pre-wrap [overflow-wrap:anywhere]">{`npx tsx lib/cli/run.ts \\\n  --harness claude-code \\\n  --harness codex \\\n  --parallel 4 \\\n  --category agentic-swe`}</pre>
+    </details>
+  </section>;
+}
+
 export default function SharedStandings() {
   const [report, setReport] = useState<Leaderboard | null>(null);
   const [mode, setMode] = useState<"models" | "harnesses">("models");
@@ -81,11 +98,7 @@ export default function SharedStandings() {
       {loading ? (
         <div role="status" aria-live="polite" className="flex items-center gap-2 text-sm text-fg-muted"><Loader2 className="size-4 animate-spin" /> Aggregating runs…</div>
       ) : loadError ? null : rows.length === 0 ? (
-        <section className="card p-10 text-center">
-          <div className="text-sm text-fg-muted mb-2">No recorded results for this view. Run a suite to populate the leaderboard.</div>
-          <pre className="text-[11px] mono bg-bg border border-bd-subtle rounded-md p-3 inline-block text-left mt-2">{`npx tsx lib/cli/run.ts \\\n  --harness claude-code --harness codex \\\n  --parallel 4 --category agentic-swe`}</pre>
-          <div className="mt-4"><Link href="/runs/new" className="text-xs text-accent-soft hover:underline">Start a run instead →</Link></div>
-        </section>
+        <EmptyStandings/>
       ) : (
         <>
           <SharedTasks key={mode} rows={rows} />

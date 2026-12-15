@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import clsx from "clsx";
 
 export interface ProgressiveSection {
@@ -11,12 +11,12 @@ export interface ProgressiveSection {
 
 export type ProgressiveSectionId = string | "all";
 
-function scrollSectionIntoView(sectionId: string): void {
-  // React commits the newly visible mobile panel before the next frame.
-  window.requestAnimationFrame(() => {
+function scrollSectionIntoView(sectionId: string) {
+  const frame = window.requestAnimationFrame(() => {
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     document.getElementById(sectionId)?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
   });
+  return () => window.cancelAnimationFrame(frame);
 }
 
 /**
@@ -37,11 +37,10 @@ export function useProgressiveSection(
       const hash = window.location.hash.slice(1);
       const fromUrl = hash || url.searchParams.get("section");
       if (fromUrl === "all" || (fromUrl && sections.some((section) => section.id === fromUrl))) {
-        setActiveSection(fromUrl as ProgressiveSectionId);
-        if (fromUrl !== "all") scrollSectionIntoView(fromUrl);
+        setActiveSection(fromUrl);
         return;
       }
-      if (fromUrl) setActiveSection("all");
+      setActiveSection(fromUrl ? "all" : initialSection);
     }
     syncFromLocation();
     window.addEventListener("popstate", syncFromLocation);
@@ -50,7 +49,16 @@ export function useProgressiveSection(
       window.removeEventListener("popstate", syncFromLocation);
       window.removeEventListener("hashchange", syncFromLocation);
     };
-  }, [sections]);
+  }, [sections, initialSection]);
+
+  // A deep link may arrive while the full report is still mounted. Wait
+  // for the selected panel and its navigation to commit before scrolling.
+  useLayoutEffect(() => {
+    if (activeSection === "all") return;
+    const url = new URL(window.location.href);
+    if ((url.hash.slice(1) || url.searchParams.get("section")) === activeSection)
+      return scrollSectionIntoView(activeSection);
+  }, [activeSection]);
 
   useEffect(() => {
     if (activeSection !== "all" && !sections.some((section) => section.id === activeSection)) {
@@ -86,10 +94,8 @@ export function useProgressiveSection(
       url.hash = sectionId;
     }
     window.history.replaceState(null, "", url);
-    // Move the selected panel into view so a selection made at the top of a
-    // long report cannot appear to produce an empty page.
-    if (sectionId !== "all") scrollSectionIntoView(sectionId);
-  }, []);
+    if (sectionId !== "all" && sectionId === activeSection) scrollSectionIntoView(sectionId);
+  }, [activeSection]);
 
   const isVisible = useCallback(
     (sectionId: string) => activeSection === "all" || activeSection === sectionId,
@@ -109,15 +115,35 @@ export function ProgressiveSectionNav({
   activeSection,
   onSelect,
   summary,
+  allLabel = "All",
+  label = "Page sections",
 }: {
   sections: ProgressiveSection[];
   activeSection: ProgressiveSectionId;
   onSelect: (sectionId: ProgressiveSectionId) => void;
   summary?: string;
+  allLabel?: string;
+  label?: string;
 }) {
   const navRef = useRef<HTMLElement>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
   const [scrollState, setScrollState] = useState({ left: false, right: false });
+
+  // Selecting a section adds a context line. Measure the actual bar, including
+  // wrapped labels and enlarged type, before the pending anchor scroll.
+  useLayoutEffect(() => {
+    const nav = navRef.current;
+    const report = nav?.closest("main");
+    if (!nav || !report) return;
+    const measure = () => report.style.setProperty("--report-nav-height", nav.offsetHeight + "px");
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(nav);
+    return () => {
+      observer.disconnect();
+      report.style.removeProperty("--report-nav-height");
+    };
+  }, [activeSection]);
 
   const updateScrollState = useCallback(() => {
     const el = scrollerRef.current;
@@ -152,7 +178,9 @@ export function ProgressiveSectionNav({
       .find((candidate) => candidate.dataset.sectionId === activeSection);
     if (!button) return;
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    button.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "nearest", inline: "center" });
+    // Keep horizontal tabs in view without pulling the page away from the chosen section.
+    const delta = button.getBoundingClientRect().left - scroller.getBoundingClientRect().left;
+    scroller.scrollBy({ left: delta + (button.offsetWidth - scroller.clientWidth) / 2, behavior: reduceMotion ? "auto" : "smooth" });
   }, [activeSection]);
 
   const selectedIndex = activeSection === "all"
@@ -168,7 +196,7 @@ export function ProgressiveSectionNav({
   return (
     <nav
       ref={navRef}
-      aria-label="Page sections"
+      aria-label={label}
       data-can-scroll-left={scrollState.left}
       data-can-scroll-right={scrollState.right}
       className="timeline-section-nav relative -mx-4 mb-3 flex flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-bd-subtle px-4 py-2 md:sticky md:top-0 md:z-30 md:-mx-6 md:mb-5 md:px-6"
@@ -186,7 +214,7 @@ export function ProgressiveSectionNav({
           data-section-id="all"
           aria-pressed={activeSection === "all"}
           aria-current={activeSection === "all" ? "page" : undefined}
-          aria-label="Show all page sections"
+          aria-label={allLabel === "All" ? "Show all page sections" : allLabel}
           className={clsx(
             "timeline-section-nav__button min-h-10 rounded-lg border px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-[background-color,border-color,color,box-shadow]",
             activeSection === "all"
@@ -194,7 +222,7 @@ export function ProgressiveSectionNav({
               : "border-transparent text-fg-muted hover:text-fg hover:bg-bg-elev",
           )}
         >
-          All
+          {allLabel}
         </button>
         {sections.map((section) => (
           <button
@@ -216,13 +244,13 @@ export function ProgressiveSectionNav({
           </button>
         ))}
       </div>
-      <div className="timeline-section-nav__context hidden flex-wrap w-full min-w-0 items-center gap-2 px-1 md:flex">
+      {(summary || selectedSection) && <div className="timeline-section-nav__context hidden flex-wrap w-full min-w-0 items-center gap-2 px-1 md:flex">
         <span className="shrink-0 text-[9px] font-medium uppercase tracking-[0.12em] text-accent-soft">
           {selectedIndex === null ? "Full report" : `${String(selectedIndex + 1).padStart(2, "0")} / ${String(sections.length).padStart(2, "0")}`}
         </span>
         <span className="min-w-0 truncate text-[11px] text-fg-muted">{context}</span>
         {summary && <span className="ml-auto hidden max-w-full [overflow-wrap:anywhere] pl-3 text-[10px] text-fg-dim mono tabular-nums sm:block">{summary}</span>}
-      </div>
+      </div>}
     </nav>
   );
 }

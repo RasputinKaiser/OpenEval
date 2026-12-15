@@ -61,6 +61,10 @@ export function originLabel(raw: string) {
   const mode = u.hash.split("?")[0];
   if (u.pathname === "/collection" && u.searchParams.get("view") === "library")
     return "Session library";
+  if (u.pathname === "/collection") {
+    if (u.searchParams.get("q")?.trim()) return "search results";
+    if (u.searchParams.get("section") === "sessions" || mode === "#sessions") return "sessions";
+  }
   const simple: Record<string, string> = {
     "/collection": "Collection",
     "/collection/timeline": "Timeline",
@@ -73,4 +77,27 @@ export function originLabel(raw: string) {
     historyDestinations.find(([path]) => path === u.pathname + mode)?.[1] ??
     historyDestinations.find(([path]) => path === u.pathname)?.[1]
   );
+}
+
+// Internal reader jumps can change the turn, revision or filter. Only restore
+// a route for the same source and session, or a just-resolved legacy hit.
+export function readerReturn(saved: unknown, current: string, now = Date.now()) {
+  if (!saved || typeof saved !== "object") return;
+  const { from, to, at, resolvedSessionId } = saved as Record<string,unknown>;
+  if (typeof from !== "string" || typeof to !== "string" || typeof at !== "number" ||
+      !Number.isFinite(at) || at > now || now - at > 12 * 3600000) return;
+  const label = originLabel(from);
+  if (!label || !to.startsWith("/collection/session?") || !current.startsWith("/collection/session?")) return;
+  if (to !== current) {
+    const target = new URLSearchParams(to.slice(to.indexOf("?")+1));
+    const reader = new URLSearchParams(current.slice(current.indexOf("?")+1));
+    if (!reader.get("sourceId") || !reader.get("sessionId") || target.get("sourceId") !== reader.get("sourceId")) return;
+    if (target.has("sessionId")) {
+      if (target.get("sessionId") !== reader.get("sessionId")) return;
+    } else if (target.has("excerpt")) {
+      if (!resolvedSessionId || resolvedSessionId !== reader.get("sessionId")) return;
+    } else if (!target.has("pathHint") || !target.get("find") || target.get("find") !== reader.get("find") ||
+               now - at > 60000 || label !== "search results") return;
+  }
+  return { href: from, label };
 }

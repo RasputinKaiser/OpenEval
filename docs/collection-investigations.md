@@ -12,9 +12,19 @@ Suppose the map worked offline after a field test, but you’ve forgotten where 
 
 ## How much history is available?
 
-Collection reports files found, sessions with readable summaries and fields with usable measurements. A retained summary can outlive the source. A saved view shows its own timestamp while a refresh checks for changes. Select **Refresh** when you need a new snapshot. If a snapshot expires during investigation, reopen the selection before comparing the totals.
+Collection reports files found, sessions with readable summaries and fields with usable measurements. A retained summary can outlive the source. A saved view shows its own timestamp while a refresh checks for changes. Use **Rescan** in Collection to check for changed files. If a snapshot expires during investigation, reopen the selection before comparing the totals.
 
 The reader seeks to a particular record when an index is available. It can follow a compatible append. A rewritten source can invalidate an old position. Reopen the session to continue. Notes and reasoning are visible only when recorded in readable form. Missing or encrypted content cannot be reconstructed.
+
+### When the original file is gone
+
+On the main branch, enter a few words in Collection. Search reads saved excerpts. **Update index** adds eligible changes. A paused or partial index can miss matches, so check the status before assuming a chat is gone.
+
+- If OpenEval can identify the session and open its source, the reader searches indexed event previews. Collection can match words across separate events. Try one distinctive word if there’s no single matching event.
+- When the raw file has disappeared or the saved hit can’t be matched to its current version, **Saved excerpts** opens the text kept by the search index. Expand earlier or later text for more context. Prompts and assistant or tool text are grouped separately. The index keeps up to 32,000 characters per side and can omit the middle of long chats.
+- If the saved document itself has changed, repeat the search. OpenEval checks the source and index revision before displaying a saved excerpt. Use **Search archived transcripts** to check a separately indexed archive.
+
+**Back to search results** returns to the same query after a turn jump. Search terms can appear in your local browser history. Review links before sharing them.
 
 ### Optional deeper indexing
 
@@ -56,7 +66,17 @@ npm run --silent history -- inspect --ref "$ref" --text
 
 ## Reading the film
 
-[One damn chat](https://rasputinkaiser.github.io/OpenEval/#film) combines a personal usage snapshot with a fictional project called Nightjar. The app footage uses staged conversations. The hiking route illustrates why the project needed an offline map.
+[What did I actually build?](https://rasputinkaiser.github.io/OpenEval/#film) is the 52-second OpenEval showcase with the Glass mix. The opening figures are a personal snapshot. The footage then switches to a fictional archive. The evaluations illustrate how to check a failure and compare the same attempt after a revision.
+
+| Time | What to look for |
+| --- | --- |
+| 00:00 | Activity across coding agents and how repeated cache reads affect the total |
+| 00:10 | A week with 28 sessions in Collection, followed by Nightjar’s token use in Telemetry |
+| 00:16 | Three agents working on the same project in Project Museum |
+| 00:19 | A search for `map tiles` and [the field-test note](https://rasputinkaiser.github.io/OpenEval/?week=dec-14&read=notes#explore) |
+| 00:25 | Replay and the response explaining why the map stays visible offline |
+| 00:31 | A route that advances past the finish and a reference that stops at the fifth point |
+| 00:40 | The marble lab and firefly garden from the [playable examples](https://rasputinkaiser.github.io/OpenEval/#playground) |
 
 | Recorded in the personal snapshot | Count |
 | --- | ---: |
@@ -69,4 +89,6 @@ npm run --silent history -- inspect --ref "$ref" --text
 
 The last row counts repeated access to cached context. Telemetry’s ordinary input-plus-output view for the same figures would show **2,308,364,026** tokens. Neither total establishes billed cost, unique content or a subscription balance.
 
-The soundtrack adapts measures 1–18 and 35–38 of J. S. Bach’s Prelude in C minor, BWV 847, from the 1866 Breitkopf & Härtel edition edited by Franz Kroll. It uses [Davide Castellone’s public-domain Mutopia transcription](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=550) and locally synthesized instruments.
+The Glass soundtrack uses a synthesized performance of measures 1–22 and 35–38 of J. S. Bach’s Prelude in C minor, BWV 847. It draws on the 1866 Breitkopf & Härtel edition edited by Franz Kroll, via [Davide Castellone’s public-domain transcription](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=550).
+
+The [earlier 42-second film](https://github.com/RasputinKaiser/OpenEval/releases/download/v0.3.0/OpenEval-One.mp4), *One damn chat*, uses the same personal snapshot and measures 1–18 and 35–38. Its [release notes](releases/v0.3.0.md) preserve the original credits and checksum.

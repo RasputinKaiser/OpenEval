@@ -28,7 +28,7 @@ import { cachedFetch, invalidateCache } from "@/lib/cached-fetch";
 import { useRedactedShow } from "@/lib/use-redaction";
 import CopyButton from "./run-detail/CopyButton";
 import PageHeader from "./PageHeader";
-import SystemNav from "./SystemNav";
+import SystemNav, { SystemMetric } from "./SystemNav";
 
 type HarnessPayload = {
   harnesses: DiscoveredHarness[];
@@ -305,7 +305,7 @@ export default function HarnessesClient() {
   const activeConnection = active as ConnectionHarness | undefined;
 
   return (
-    <div className="mx-auto min-w-0 max-w-7xl px-4 py-5 sm:p-6 lg:p-8">
+    <div className="workspace-layout mx-auto min-w-0 max-w-7xl px-4 py-5 sm:p-6 lg:p-8">
       <PageHeader
         icon={Plug}
         title="Harnesses"
@@ -351,11 +351,11 @@ export default function HarnessesClient() {
         </div>
       )}
 
-      <section aria-label="Registry summary" className="mb-5 grid grid-cols-2 overflow-hidden rounded-xl border border-bd bg-bg-subtle lg:grid-cols-4">
-        <SummaryMetric icon={CheckCircle2} label="Ready" value={`${payload.availableCount}/${payload.harnesses.length}`} detail="safe probes passed" tone="ok" />
-        <SummaryMetric icon={ShieldCheck} label="Default" value={payload.defaultHarness || "—"} detail="used when unspecified" />
-        <SummaryMetric icon={Database} label="Transcript sources" value={`${transcriptSources}/${payload.harnesses.length}`} detail="collection contracts" />
-        <SummaryMetric
+      <section aria-label="Registry summary" className="mb-5 grid system-metrics rounded-xl border border-bd bg-bg-subtle">
+        <SystemMetric icon={CheckCircle2} label="Ready" value={`${payload.availableCount}/${payload.harnesses.length}`} detail="safe probes passed" tone="ok" />
+        <SystemMetric icon={ShieldCheck} label="Default" value={payload.defaultHarness || "—"} detail="used when unspecified" />
+        <SystemMetric icon={Database} label="Transcript sources" value={`${transcriptSources}/${payload.harnesses.length}`} detail="collection contracts" />
+        <SystemMetric
           icon={Gauge}
           label="Descriptor health"
           value={payload.descriptorIssues.length ? `${payload.descriptorIssues.length} issue${payload.descriptorIssues.length === 1 ? "" : "s"}` : "Clean"}
@@ -397,8 +397,8 @@ export default function HarnessesClient() {
           </div>
         </section>
       ) : (
-        <div className="grid items-start gap-5 xl:grid-cols-[320px_minmax(0,1fr)]">
-          <aside className="card overflow-hidden xl:sticky xl:top-4" aria-label="Registered harnesses">
+        <div className="workspace-columns workspace-columns--leading items-start gap-5">
+          <aside className="card overflow-hidden" aria-label="Registered harnesses">
             <div className="border-b border-bd-subtle p-3">
               <div className="flex min-h-10 items-center gap-2 rounded-lg border border-bd bg-bg px-3">
                 <Search aria-hidden="true" className="size-3.5 text-fg-dim" />
@@ -411,7 +411,7 @@ export default function HarnessesClient() {
                 />
                 {query && <span className="mono text-[10px] text-fg-dim">{filtered.length}</span>}
               </div>
-              <div className="mt-2 grid grid-cols-3 gap-1" aria-label="Harness status filter">
+              <div className="mt-2 flex flex-wrap gap-1" aria-label="Harness status filter">
                 {([
                   ["all", "All"],
                   ["available", "Ready"],
@@ -423,7 +423,7 @@ export default function HarnessesClient() {
                     aria-pressed={filter === id}
                     onClick={() => setFilter(id)}
                     className={clsx(
-                      "min-h-10 rounded-lg px-2 text-[11px] font-medium",
+                      "min-h-10 flex-auto rounded-lg px-2 text-[11px] font-medium",
                       filter === id ? "bg-accent/10 text-accent-soft" : "text-fg-muted hover:bg-bg-elev hover:text-fg",
                     )}
                   >
@@ -538,7 +538,7 @@ function HarnessDetail({
       className="min-w-0 space-y-4"
     >
       <div className="card overflow-hidden">
-        <div className="flex flex-col gap-4 border-b border-bd-subtle p-4 sm:flex-row sm:items-start sm:justify-between sm:p-5">
+        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-bd-subtle p-4 sm:p-5">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-xl font-semibold tracking-tight">{harness.label}</h2>
@@ -552,7 +552,7 @@ function HarnessDetail({
                 : harness.detail ?? "This harness needs attention before OpenEval can execute it."}
             </p>
           </div>
-          <div className="flex shrink-0 gap-2">
+          <div className="flex min-w-0 flex-wrap gap-2">
             {harness.status === "available" && (
               <Link href={`/runs/new?harness=${encodeURIComponent(harness.id)}`} className="flex min-h-10 items-center gap-2 rounded-lg bg-accent px-3 text-sm font-medium text-white hover:bg-accent/90">
                 New run <ArrowUpRight aria-hidden="true" className="size-3.5" />
@@ -590,7 +590,7 @@ function HarnessDetail({
           </div>
         </div>
 
-        <dl className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4">
+        <dl className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))]">
           <Fact label="Executable" value={harness.bin ? show(harness.bin) : "Not resolved"} />
           <Fact label="Version" value={harness.version ?? "Unavailable"} />
           <Fact label="Resolution" value={sourceLabel(harness.source)} />
@@ -602,7 +602,7 @@ function HarnessDetail({
 
       <section aria-labelledby="capability-title" className="card p-4 sm:p-5">
         <SectionHeading icon={Gauge} id="capability-title" title="Capability evidence" detail="Descriptor declarations, kept separate from runtime probe evidence." />
-        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        <div className="mt-4 grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-3">
           <CapabilityGroup
             title="Measured telemetry"
             icon={Gauge}
@@ -674,7 +674,7 @@ function HarnessDetail({
           {command && <CopyButton text={command} label="Copy sample command" className="min-h-10 min-w-10 rounded-lg border border-bd" />}
         </div>
         <pre className="max-h-52 overflow-auto border-y border-bd-subtle bg-bg p-4 text-[11px] leading-5 text-fg-muted scroll-contain"><code>{command ? show(command) : "No sample command available."}</code></pre>
-        <div className="grid gap-3 p-4 text-xs sm:grid-cols-2 sm:p-5">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] gap-3 p-4 text-xs sm:p-5">
           <MiniFact label="Binary candidates" value={harness.binNames.join(", ")} />
           <MiniFact label="Permission modes" value={harness.capabilities.permissionModes.length ? harness.capabilities.permissionModes.join(", ") : "none declared"} />
         </div>
@@ -682,7 +682,7 @@ function HarnessDetail({
 
       <section aria-labelledby="probe-title" className="card p-4 sm:p-5">
         <SectionHeading icon={Braces} id="probe-title" title="Probe evidence" detail="Safe CLI metadata checks; no prompt or inference request is sent." />
-        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        <div className="mt-4 grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-3">
           <ProbeCheckCard label="Version check" check={harness.probe?.version} show={show} />
           <ProbeCheckCard label="Help check" check={harness.probe?.help} show={show} />
         </div>
@@ -804,7 +804,7 @@ function ReadinessPanel({ harness, probing, onProbe }: { harness: ConnectionHarn
       {layers.length === 0 ? (
         <div className="mt-4 rounded-lg border border-warn/25 bg-warn/5 p-3 text-xs text-warn">Readiness is unavailable while the registry response is being refreshed.</div>
       ) : (
-        <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
+        <div className="mt-4 grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-2">
           {layers.map((layer) => <ReadinessCard key={layer.id} layer={layer} probing={probing && layer.id === "binary"} onProbe={onProbe} />)}
         </div>
       )}
@@ -820,7 +820,7 @@ function ReadinessCard({ layer, probing, onProbe }: { layer: ReadinessLayer; pro
         <span className="min-w-0 break-words text-[10px] font-semibold uppercase tracking-[0.12em] text-fg-dim">{layer.label}</span>
         <span className={clsx("inline-flex max-w-full shrink-0 items-center gap-1 rounded border px-1.5 py-1 text-[9px] font-medium uppercase tracking-[0.12em]", meta.badge)}><span className={clsx("size-1.5 shrink-0 rounded-full", meta.dot)} /><span className="min-w-0 break-words">{layer.state}</span></span>
       </div>
-      <p className="mt-2 text-xs font-medium leading-4">{layer.summary}</p>
+      <p className="mt-2 text-xs font-medium leading-snug [overflow-wrap:anywhere]">{layer.summary}</p>
       <p className="mt-1 text-[10px] leading-4 text-fg-muted">{layer.diagnostic}</p>
       <button type="button" onClick={layer.id === "binary" ? onProbe : undefined} disabled={layer.id !== "binary" || probing} className={clsx("mt-3 min-h-9 rounded-md border px-2.5 text-[10px] font-medium", layer.id === "binary" ? "border-bd text-fg-muted hover:bg-bg-elev hover:text-fg" : "cursor-default border-transparent px-0 text-fg-dim")}>{probing ? "Probing…" : layer.action}</button>
     </div>
@@ -840,24 +840,11 @@ function registrationLabel(provenance?: "user-managed" | "user-override" | "bund
   return "bundled reference";
 }
 
-function SummaryMetric({ icon: Icon, label, value, detail, tone }: { icon: typeof Gauge; label: string; value: string; detail: string; tone?: "ok" | "warn" }) {
-  return (
-    <div className="min-w-0 border-b border-r border-bd-subtle p-3.5 last:border-r-0 lg:border-b-0">
-      <div className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-[0.12em] text-fg-dim">
-        <Icon aria-hidden="true" className={clsx("size-3.5", tone === "ok" ? "text-ok" : tone === "warn" ? "text-warn" : "text-accent-soft")} />
-        {label}
-      </div>
-      <div className={clsx("mt-1 truncate text-lg font-semibold mono", tone === "warn" && "text-warn")}>{value}</div>
-      <div className="mt-0.5 truncate text-[10px] text-fg-dim">{detail}</div>
-    </div>
-  );
-}
-
 function Fact({ label, value }: { label: string; value: string }) {
   return (
-    <div className="min-w-0 border-b border-r border-bd-subtle p-4 last:border-r-0 xl:border-b-0">
+    <div className="min-w-0 border-b border-r border-bd-subtle p-4 last:border-r-0">
       <dt className="text-[10px] font-medium uppercase tracking-[0.12em] text-fg-dim">{label}</dt>
-      <dd className="mt-1 truncate text-xs mono" title={value}>{value}</dd>
+      <dd className="mt-1 text-xs mono">{value}</dd>
     </div>
   );
 }
@@ -895,8 +882,8 @@ function CapabilityGroup({ title, icon: Icon, items }: { title: string; icon: ty
 
 function MiniFact({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex min-w-0 items-baseline justify-between gap-3">
-      <dt className="shrink-0 text-fg-dim">{label}</dt>
+    <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1 [overflow-wrap:anywhere]">
+      <dt className="text-fg-dim">{label}</dt>
       <dd className="min-w-0 break-words text-right mono text-fg-muted">{value}</dd>
     </div>
   );
@@ -909,7 +896,7 @@ function ProbeCheckCard({ label, check, show }: { label: string; check?: { ok: b
   const evidence = check.output || check.error || "No output";
   return (
     <details className="group rounded-xl border border-bd-subtle bg-bg/40 p-4">
-      <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between gap-3">
+      <summary className="flex min-h-10 cursor-pointer list-none flex-wrap items-center justify-between gap-3 [overflow-wrap:anywhere]">
         <span>
           <span className="flex items-center gap-2 text-xs font-medium">
             {check.ok ? <CheckCircle2 aria-hidden="true" className="size-4 text-ok" /> : <AlertCircle aria-hidden="true" className="size-4 text-err" />}
@@ -926,7 +913,7 @@ function ProbeCheckCard({ label, check, show }: { label: string; check?: { ok: b
 
 function HarnessesSkeleton() {
   return (
-    <div aria-busy="true" aria-label="Loading harness registry" className="grid gap-5 xl:grid-cols-[320px_minmax(0,1fr)]">
+    <div aria-busy="true" aria-label="Loading harness registry" className="workspace-columns workspace-columns--leading gap-5">
       <div className="card space-y-2 p-3">{Array.from({ length: 4 }).map((_, i) => <div key={i} className="h-20 rounded-lg shimmer" />)}</div>
       <div className="card space-y-4 p-5"><div className="h-7 w-52 rounded shimmer" /><div className="h-16 rounded shimmer" /><div className="grid gap-3 sm:grid-cols-2">{Array.from({ length: 4 }).map((_, i) => <div key={i} className="h-28 rounded-xl shimmer" />)}</div></div>
     </div>

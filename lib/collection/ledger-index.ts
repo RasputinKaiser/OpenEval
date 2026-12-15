@@ -1,8 +1,30 @@
+import Database from "better-sqlite3";
 import type {LiveSession,LiveTranscriptTurn} from "../live/types";
 import {redactDisplay} from "../redaction";
 import {syncLedgerDocument,removeLedgerDocument} from "../live-cache";
 import {storageCapacity} from "../storage-capacity";
 export const ledgerKey=(source:string,session:string)=>"ledger:"+JSON.stringify([source,session]);
+
+// Resolve by storage format. A personal harness may share a schema without
+// sharing a source id. Indexing, opening and seeking use the same visibility rule.
+function visibleIds(format: string) {
+  if (format === "opencode-sqlite") return "SELECT id FROM session";
+  if (format === "hermes-sqlite") return "SELECT id FROM sessions WHERE hidden=0";
+  throw Error("Unsupported ledger format");
+}
+
+export function ledgerSessions(db: Database.Database, format: string) {
+  return db.prepare(visibleIds(format)).iterate() as Iterable<{ id: string }>;
+}
+
+export function visibleLedgerSession(file: string, session: string, format: string) {
+  try {
+    const db = new Database(file, { readonly: true, fileMustExist: true, timeout: 500 });
+    try {
+      return Boolean(db.prepare(`SELECT 1 FROM (${visibleIds(format)}) WHERE id=?`).get(session));
+    } finally { db.close(); }
+  } catch { return false; }
+}
 
 export function ledgerDocument(source:string,s:LiveSession,turns:LiveTranscriptTurn[],revision:string){
   const clean=(text:string)=>redactDisplay(text,{secrets:true});

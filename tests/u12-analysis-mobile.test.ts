@@ -104,14 +104,15 @@ test("Collection visualizations expose selection, provenance, and model explorat
 });
 
 test("Collection search debounces, reports counts, and preserves ?q= in the URL", () => {
-  const src = read("components/CollectionClient.tsx");
+  const src = read("components/CollectionSearch.tsx");
   assert.match(src, /useCollectionSearch\(/);
   const search=read("components/useCollectionSearch.ts");
   assert.match(search, /SEARCH_DEBOUNCE_MS/, "search must be debounced");
   assert.match(search, /searchParams\.set\("q"/, "the query must be mirrored into ?q=");
   assert.match(search, /history\.replaceState/, "URL sync must not trigger a Next navigation");
-  assert.match(src, /First \$\{hits\.length\} results/, "capped result counts must be surfaced");
-  assert.match(src, /\$\{hits\.length\} result\$\{hits\.length === 1 \? "" : "s"\}/, "exact result counts must be surfaced");
+  assert.match(src, /searchSummary\(hits.length, SEARCH_LIMIT\)/);
+  assert.match(read("components/CollectionClient.tsx"), /useSearchParams\(\).get\("q"\)/);
+
 });
 
 test("Collection load-more keeps cursor pagination semantics (no limit-growth refetch regression)", () => {
@@ -144,7 +145,8 @@ test("mobile Observe surfaces avoid competing persistent rails and stacked cavea
   assert.match(nav, /relative -mx-4 mb-3/);
   assert.match(nav, /md:sticky md:top-0/);
   assert.match(css, /\.timeline-section-nav__context \{\n    display: none;/);
-  assert.match(read("components/CollectionEvidenceRail.tsx"), /mb-4 hidden min-w-0 max-w-full lg:sticky/);
+  assert.equal(collection.match(/<ProgressiveSectionNav/g)?.length, 1);
+  assert.doesNotMatch(collection, /<EvidenceRail/);
   assert.match(collection, /Some collection evidence is unavailable/);
   assert.match(live, /hasLiveCoverageNotes/);
   assert.match(newRun, /new-run-summary-panel order-first/);

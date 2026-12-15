@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { fmtUsd } from "@/lib/format";
-import { logDomain } from "@/lib/chart-analysis";
+import { logDomain, plotCoordinate } from "@/lib/chart-analysis";
 import { ChartTooltip, useChartTooltip } from "./ChartTooltip";
 import { ChartFrame, useChartSize } from "./charts/ChartFrame";
 
@@ -63,7 +63,7 @@ export function CostVsOutcome({ points, evidence }: { points: ScatterPoint[]; ev
     if (!domain) return [];
     const cells = new Map<string, { id: string; x: number; y: number; points: ScatterPoint[] }>();
     for (const point of filtered) {
-      const x = pad.left + ((Math.log10(point.c) - domain.min) / (domain.max - domain.min)) * plotWidth;
+      const x = plotCoordinate(pad.left + ((Math.log10(point.c) - domain.min) / (domain.max - domain.min)) * plotWidth);
       const y = height - pad.bottom - point.o * (height - pad.top - pad.bottom);
       // Nearby marks share a hit target, while every exact value remains in the list.
       const id = `${Math.round(x / 9)}:${Math.round(y / 9)}`;
@@ -99,7 +99,7 @@ export function CostVsOutcome({ points, evidence }: { points: ScatterPoint[]; ev
           } else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setPinned(groups[Math.min(active, groups.length - 1)].id); setInspectLimit(12); }
         }}>
         {domain.ticks.filter((_, i) => !compact || i % 2 === 0).map((tick) => {
-          const x = pad.left + ((Math.log10(tick) - domain.min) / (domain.max - domain.min)) * plotWidth;
+          const x = plotCoordinate(pad.left + ((Math.log10(tick) - domain.min) / (domain.max - domain.min)) * plotWidth);
           return <g key={tick} aria-hidden><line x1={x} x2={x} y1={pad.top} y2={height - pad.bottom} stroke="var(--color-bd-subtle)" /><text x={x} y={height - 12} textAnchor="middle" fontSize="11" fill="var(--color-fg-muted)">{tick < 0.001 ? tick.toExponential(0) : fmtUsd(tick)}</text></g>;
         })}
         {[0, .5, 1].map((value) => { const y = height - pad.bottom - value * (height - pad.top - pad.bottom); return <g key={value} aria-hidden><line x1={pad.left} x2={width - pad.right} y1={y} y2={y} stroke="var(--color-bd-subtle)" /><text x={pad.left - 8} y={y + 4} textAnchor="end" fontSize="11" fill="var(--color-fg-muted)">{value}</text></g>; })}

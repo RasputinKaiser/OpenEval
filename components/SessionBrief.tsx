@@ -103,15 +103,7 @@ function BriefBody({ model, show, selectedEvidenceId, onSelect }: { model: Sessi
   </>;
 }
 
-export function SessionBrief(props:SessionBriefProps) {
-  const [open,setOpen]=useState(false);
-  if(props.packet!==undefined||props.embedded)return <SessionBriefContent {...props}/>;
-  return <div className="my-3">
-    <button className="analysis-control" aria-expanded={open} onClick={()=>setOpen(!open)}>{open?"Hide session brief":"Show session brief and evidence"}</button>
-    {open && <SessionBriefContent {...props}/>}
-  </div>;
-}
-function SessionBriefContent({ packet, sourceId, sessionId, embedded = false, excerptDisplay }: SessionBriefProps) {
+export function SessionBrief({ packet, sourceId, sessionId, embedded = false, excerptDisplay }: SessionBriefProps) {
   const externallyProvided = packet !== undefined;
   const [fetchedPacket, setFetchedPacket] = useState<EvidencePacket | null>(null);
   const [loading, setLoading] = useState(!externallyProvided && Boolean(sourceId && sessionId));

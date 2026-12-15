@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { tmpdir } from "node:os";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { tempDirectory } from "./temp-directory";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { encrypt } from "../lib/atlas/capture";
 import { historyStore } from "../lib/atlas/git-store";
@@ -17,7 +17,7 @@ const frame = (sha: string): Frame => ({
 });
 test("Git history cache reopens, appends only new first-parent commits, handles divergent heads and hides source metadata", () => {
   encrypt("seed", "test");
-  const file = join(mkdtempSync(join(tmpdir(), "oe-cache-")), "db");
+  const file = join(tempDirectory(), "db");
   const sizes: number[] = [];
   const read = (chain: string[]) =>
     historyStore(

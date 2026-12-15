@@ -1,3 +1,9 @@
+// CSS percentages are serialized to six significant digits in Chromium.
+// Quantize display coordinates only, keeping the underlying measurements exact.
+export function plotCoordinate(value: number) {
+  return Math.round(value * 1000) / 1000;
+}
+
 /** Browser-safe analytical contracts. Bounds are inclusive below, exclusive above. */
 export interface ChartSelection {
   fromMs?: number;

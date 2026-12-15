@@ -88,9 +88,9 @@ export default async function Activity({
           </button>
         </form>
       </header>
-      <section className="grid gap-px overflow-hidden rounded-xl border border-bd bg-bd sm:grid-cols-2 lg:grid-cols-4">
+      <section className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-px overflow-hidden rounded-xl border border-bd bg-bd [overflow-wrap:anywhere]">
         {metrics.map(([label, value, note]) => (
-          <div key={label} className="bg-bg-subtle p-4">
+          <div key={label} className="min-w-0 bg-bg-subtle p-4">
             <div className="text-fg-muted">{label}</div>
             <strong className="my-1 block text-xl tabular-nums">{value}</strong>
             <div className="text-xs text-fg-muted">{note}</div>

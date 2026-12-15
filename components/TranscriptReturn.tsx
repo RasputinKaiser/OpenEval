@@ -1,6 +1,8 @@
 "use client";
 import { useEffect, useState } from "react";
-import { originLabel } from "./history-destinations";
+import { useSearchParams } from "next/navigation";
+import Link from "next/link";
+import { originLabel, readerReturn } from "./history-destinations";
 import { CornerUpLeft } from "lucide-react";
 const key = "openeval.transcript-origin.v1";
 // Tab-scoped. Never persist an excerpt, and never use an external return URL.
@@ -38,27 +40,26 @@ export function RememberRoute() {
   }, []);
   return null;
 }
-export default function TranscriptReturn() {
-  const [link, set] = useState<{ label: string; href: string }>();
+export default function TranscriptReturn({resolvedSessionId}: {resolvedSessionId?: string}) {
+  const params = useSearchParams();
+  const [link, set] = useState<ReturnType<typeof readerReturn>>();
   useEffect(() => {
     try {
-      const { from, to, at } =
-        JSON.parse(sessionStorage.getItem(key) ?? "null") ?? {};
-      if (
-        typeof from !== "string" ||
-        to !== location.pathname + location.search ||
-        !Number.isFinite(at) ||
-        Date.now() - at > 12 * 3600000
-      )
-        return;
-      const label = originLabel(from);
-      if (label && label !== "Collection") set({ label, href: from });
-    } catch {}
-  }, []);
-  return link ? (
-    <a href={link.href} className="reader-return">
-      <CornerUpLeft size={15} />
-      Back to {link.label}
-    </a>
-  ) : null;
+      const route = JSON.parse(sessionStorage.getItem(key) ?? "null");
+      const current = location.pathname + location.search;
+      const origin = readerReturn(route, current);
+      set(origin);
+      // Old indexes often know the file but not the id. Bind the return
+      // link to the resolved session so a later jump still knows its origin.
+      if (origin && resolvedSessionId && route.to === current && !params.has("sessionId")) {
+        sessionStorage.setItem(key, JSON.stringify({...route, resolvedSessionId}));
+      }
+    } catch {
+      set(undefined);
+    }
+  }, [params, resolvedSessionId]);
+  return <Link prefetch={false} href={link?.href ?? "/collection"} className="reader-return">
+    <CornerUpLeft size={15} aria-hidden />
+    Back to {link?.label ?? "Collection"}
+  </Link>;
 }

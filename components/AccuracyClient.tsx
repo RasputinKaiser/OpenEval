@@ -152,7 +152,7 @@ export default function AccuracyClient({ audit, judge }: Props) {
           </div>
         </div>
         <div className="rounded-lg border border-bd-subtle bg-bg-subtle p-4">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="text-[10px] font-medium uppercase tracking-[0.16em] text-fg-muted">Judge posture</div>
             <span className="rounded-full border border-accent/30 bg-accent/10 px-2 py-0.5 text-[10px] text-accent-soft mono">configuration only</span>
           </div>
@@ -255,15 +255,15 @@ export default function AccuracyClient({ audit, judge }: Props) {
               weak · {audit.weakCases}
             </FilterChip>
           </div>
-          <div className="flex w-full items-center gap-2 lg:w-auto">
-            <div className="relative min-w-0 flex-1 lg:flex-initial">
+          <div className="flex min-w-0 w-full flex-wrap items-center gap-2 lg:w-auto">
+            <div className="relative min-w-0 flex-[1_1_11rem]">
               <Search aria-hidden="true" className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-fg-dim" />
               <input
                 value={query}
                 onChange={(event) => changeFilters({ q: event.target.value || null }, true)}
                 placeholder="Search cases…"
                 aria-label="Search accuracy cases"
-                className="min-h-10 w-full rounded-md border border-bd bg-bg py-1.5 pl-8 pr-3 text-sm focus:border-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent lg:w-56"
+                className="min-h-10 w-full rounded-md border border-bd bg-bg py-1.5 pl-8 pr-3 text-sm focus:border-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               />
             </div>
             <ArrowUpDown aria-hidden="true" className="size-3.5 shrink-0 text-fg-dim" />
@@ -271,7 +271,7 @@ export default function AccuracyClient({ audit, judge }: Props) {
               value={sort}
               onChange={(event) => changeFilters({ sort: event.target.value === "weaknesses" ? null : event.target.value })}
               aria-label="Sort accuracy cases"
-              className="min-h-10 rounded-md border border-bd bg-bg px-2 py-1.5 text-sm mono focus:border-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              className="min-h-10 min-w-0 max-w-full flex-1 rounded-md border border-bd bg-bg px-2 py-1.5 text-sm mono focus:border-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               <option value="weaknesses">Weakness count</option>
               <option value="name">Name</option>

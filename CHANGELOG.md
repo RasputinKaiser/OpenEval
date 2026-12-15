@@ -2,13 +2,21 @@
 
 All notable public changes to OpenEval are recorded here.
 
+## Unreleased
+
+- Search saved excerpts from Collection, open a surviving transcript or the text kept by the index, and return to the same results after a jump.
+- Find notes and tools in the reader. Switch between evaluations and check the evidence behind a score.
+- Reopen layout findings at the measured width and text size in Diagnostics.
+- Try the [interactive tour](https://rasputinkaiser.github.io/OpenEval/#explore) and [watch Glass](https://rasputinkaiser.github.io/OpenEval/#film).
+- Run [synthetic reader scenarios](tests/collection-journeys.test.ts) without a personal archive. Replay tests now clean up their own databases.
+
 ## [0.3.0](docs/releases/v0.3.0.md) — 2026-12-15
 
 - Reuse saved Collection, Museum and telemetry views and update eligible files incrementally.
 - Search older conversations, jump to individual blocks, inspect recorded notes and replay events.
 - Connect prompts with projects, candidate files and commits. Save references and query history from scripts.
 - Compare regressions and plan reruns. Keep historical reviews separate from current score comparisons.
-- Install and launch the tagged release with `npm run open`. [Watch the new film](https://rasputinkaiser.github.io/OpenEval/#film).
+- Install and launch the tagged release with `npm run open`. [Watch One damn chat](https://rasputinkaiser.github.io/OpenEval/OpenEval-One.mp4).
 
 ## [0.2.0](docs/releases/v0.2.0.md)
 

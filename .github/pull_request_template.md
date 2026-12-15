@@ -1,16 +1,12 @@
-## Summary
+## What changed for the user?
 
--
+<!-- Describe the task and the visible result. Link the issue if there is one. -->
 
-## Verification
+## How to verify
 
-- [ ] `npm run typecheck`
-- [ ] `npm run lint -- --max-warnings=0`
-- [ ] `npm run test:live`
-- [ ] `bash scripts/public-upload-audit.sh`
+<!-- Give the smallest reproduction with fictional data. Label synthetic reports. Include what failed before and what passes now. -->
 
-## Notes
+- [ ] Ran `npm run verify:ci` or listed the checks still outstanding
+- [ ] Checked the diff for private paths, transcripts, databases and local run data
 
-- [ ] I did not include local run data, transcripts, workdirs, `.codex/`, `.ncode/`, `state.yaml`, or SQLite files.
-- [ ] Missing telemetry is still shown as missing rather than as a real zero.
-- [ ] New or changed cases include appropriate deterministic proof, known-bad coverage, or a clear reason why manual/LLM judgment is required.
+<!-- For UI work, include the widths and text sizes you tested. For telemetry, explain missing measurements. For new evaluations, include known-bad examples and what still needs human judgment. -->

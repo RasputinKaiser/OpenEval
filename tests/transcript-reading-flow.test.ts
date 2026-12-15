@@ -10,10 +10,12 @@ test("session reading flow opens on conversation evidence while keeping raw cove
   const page = read("app/collection/session/page.tsx");
   const transcript = read("components/TranscriptClient.tsx");
 
-  assert.match(page, /Read the conversation first/);
-  assert.match(page, /normalized turns/);
-  assert.match(page, /Tool events/);
-  assert.match(page, /Error signals/);
+  assert.doesNotMatch(page, /TranscriptReadingGuide/, "stale first-window counts must not compete with live counts");
+  assert.match(page, /<TranscriptInvestigation/);
+  assert.match(transcript, /label: "Tools".*counts.tools/);
+  assert.match(transcript, /label: "Errors".*counts.errors/);
+  assert.match(transcript, /label: "Conversation".*counts.chat/);
+  assert.match(transcript, /All normalized events/);
   assert.match(transcript, /const defaultFilter: Filter/);
   assert.match(transcript, /totalCounts\?\.chat \?\? countTurns\(turns\)\.chat/);
   assert.match(transcript, /Conversation first/);
@@ -35,6 +37,8 @@ test("tool evidence keeps call and result phases inspectable", () => {
 test("collection search hands the user off to the session catalog", () => {
   const collection = read("components/CollectionClient.tsx");
 
-  assert.match(collection, /if \(q\.trim\(\) && hits !== null\) selectSection\("sessions"\)/);
+  assert.match(collection, /query \? "sessions" : selectedSection/);
+  assert.match(collection, /isVisible\("sessions"\) && !query/, "hide unrelated rows under search hits");
+  assert.equal(collection.match(/<CollectionSearch /g)?.length, 1);
   assert.match(collection, /Search and open retained transcript summaries/);
 });

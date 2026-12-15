@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
+import { tempDirectory } from "./temp-directory";
 import path from "node:path";
 import {
   extractJudgeDigest,
@@ -42,13 +42,13 @@ function session(over: Partial<LiveSession> & { startedAt: number }): LiveSessio
 }
 
 function writeTmp(lines: unknown[]): string {
-  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "judge-test-")), "t.jsonl");
+  const file = path.join(tempDirectory(), "t.jsonl");
   fs.writeFileSync(file, lines.map((l) => JSON.stringify(l)).join("\n"));
   return file;
 }
 
 function writeTmpJson(value: unknown): string {
-  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "judge-test-")), "t.json");
+  const file = path.join(tempDirectory(), "t.json");
   fs.writeFileSync(file, JSON.stringify(value, null, 2));
   return file;
 }

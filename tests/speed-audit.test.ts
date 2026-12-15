@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { maintenanceDelay } from "../lib/history-scheduler";
-import { intersection, auditWidths, allRoutes } from "../lib/layout-audit";
+import { intersection, auditTargets, auditWidths, allRoutes, coreRoutes, headingOverlap } from "../lib/layout-audit";
 import { usableObservation } from "../lib/collection/observation-service";
 import type { Observation } from "../lib/dashboard-observation";
 
@@ -38,6 +38,20 @@ test("layout checks ignore adjacent borders and detect actual intersections", ()
     assert.ok(intersection(a, b) <= 20);
   }
 });
+test("section jumps catch headings hidden by the newly expanded navigation", () => {
+  const targets = auditTargets(coreRoutes);
+  assert.ok(targets.includes("/collection?section=fidelity#fidelity"));
+  assert.ok(targets.includes("/collection?section=sessions#sessions"));
+  assert.equal(targets.length, new Set(targets).size);
+  const box = (top: number, bottom: number) => ({
+    localName: "h2", getBoundingClientRect: () => ({left: 0, top, right: 200, bottom}),
+  });
+  const doc = {querySelector: () => box(0, 87)} as unknown as Document;
+  const jump = (top: number) => headingOverlap(doc, {querySelector: () => box(top, top+22)} as unknown as HTMLElement);
+  assert.equal(jump(64)?.px, 22);
+  assert.equal(jump(102), undefined);
+});
+
 test("joint previews reject failed or incomplete snapshots and clock drift", () => {
   const v = { at: 100, timeline: {}, collection: {} } as Observation;
   assert.ok(usableObservation(v, 101));

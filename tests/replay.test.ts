@@ -2,17 +2,17 @@ import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import os from "node:os";
+import { root } from "./isolated-data-root";
 import { randomUUID, createHash } from "node:crypto";
 import Database from "better-sqlite3";
 import { seekTranscript, advanceReplay, replayEvents, replayDetail, replayTree } from "../lib/replay/service";
-import { closeReplayDb } from "../lib/replay/store";
+import { replayDb, closeReplayDb } from "../lib/replay/store";
 import { playbackDelay } from "../lib/replay/types";
 import { readTranscriptWindow, transcriptEventContent } from "../lib/live/transcript";
 import { _setCollectionSourceDefsForTest, type CollectionSourceDef } from "../lib/collection/sources";
 import { GET as eventsRoute } from "../app/api/collection/replay/events/route";
 
-const root = fs.mkdtempSync(path.join(os.tmpdir(), "openeval-replay-"));
+
 const session = () => `replay-${randomUUID()}`;
 const at = (s: number) => new Date(Date.UTC(2026, 8, 27, 10, 0, s)).toISOString();
 const message = (text: string, seconds = 1) => ({ type: "user", timestamp: at(seconds), message: { content: text } });
@@ -27,6 +27,10 @@ function fixture(records: unknown[], format: CollectionSourceDef["format"] = "js
 function page(id: string, generation: string) { return replayEvents(id, id, generation); }
 const digest = (file: string) => createHash("sha256").update(fs.readFileSync(file)).digest("hex");
 after(() => { _setCollectionSourceDefsForTest(null); closeReplayDb(); fs.rmSync(root, { recursive: true, force: true }); });
+
+test("replay tests use a disposable database beside the fixtures", () => {
+  assert.equal(replayDb().name, path.join(root, "data", "replay.db"));
+});
 
 test("compound records resume without losing events and preserve stable positions", () => {
   const f = fixture([...Array.from({ length: 238 }, (_, i) => message(`line ${i}`)), { type: "assistant", timestamp: at(2), message: { content: [

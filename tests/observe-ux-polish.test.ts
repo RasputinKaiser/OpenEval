@@ -25,9 +25,10 @@ test("Collection opens in the full report and keeps a desktop return path", () =
   const nav = read("components/mobile/ProgressiveSectionNav.tsx");
 
   assert.match(collection, /useProgressiveSection\(sections, "all"\)/);
-  assert.match(collection, /<EvidenceRail/);
-  const rail=read("components/CollectionEvidenceRail.tsx");
-  assert.match(rail, /id: "all",\s+label: "Full report",\s+detail: "show every section"/);
+  assert.match(collection, /<ProgressiveSectionNav[\s\S]*?allLabel="Full report"/);
+  assert.match(collection, /label="Collection report"/);
+  assert.match(nav, /onClick=\{\(\) => onSelect\("all"\)\}/);
+  assert.equal(collection.match(/<ProgressiveSectionNav/g)?.length, 1, "one report nav at all widths");
   assert.match(nav, /initialSection: ProgressiveSectionId =/);
 });
 

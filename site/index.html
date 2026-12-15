@@ -24,7 +24,7 @@
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="icon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="styles.css" />
-    <script src="site.js" defer></script>
+    <script type="module" src="site.js"></script>
     <meta
       property="og:image:alt"
       content="OpenEval Collection with a selected week of activity across three agents"
@@ -102,15 +102,15 @@
               <circle cx="12" cy="12" r="10" />
               <path d="m10 8 6 4-6 4Z" fill="currentColor" />
             </svg>
-            Watch the film <span>0:42</span></a
+            Watch the film <span>0:52</span></a
           >
         </div>
       </div>
       <section id="explore" class="walk wrap" aria-labelledby="walk-title">
         <div class="walk-head">
           <h2 id="walk-title">Try Collection</h2>
-          <span class="sample-note">Interactive demo · Fictional data</span>
-          <label class="sample-find" hidden
+          <span class="sample-note">12 fictional chats</span>
+          <div class="sample-find" hidden
             ><svg viewBox="0 0 24 24" aria-hidden="true">
               <circle cx="10" cy="10" r="7" />
               <path d="m15 15 6 6" /></svg
@@ -121,7 +121,7 @@
               placeholder="Search 12 chats"
               maxlength="100"
               autocomplete="off"
-          /></label>
+          /><button type="button" id="clear-sample" hidden>Clear</button></div>
         </div>
         <noscript
           ><p>
@@ -154,6 +154,11 @@
             <div class="reader-top">
               <h3 id="session-heading"></h3>
               <div class="travel">
+                <button type="button" id="share-chat" aria-label="Copy link to this sample" title="Copy link to this sample">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M9 14a5 5 0 0 0 7.5.5l4-4a5 5 0 0 0-7-7l-2 2M15 10a5 5 0 0 0-7.5-.5l-4 4a5 5 0 0 0 7 7l2-2"/>
+                  </svg>
+                </button>
                 <button aria-label="Previous matching chat" id="previous-chat">
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6" /></svg>
                 </button>
@@ -172,7 +177,7 @@
         </div>
       </section>
       <div class="walk-foot wrap">
-        <span>The demo stays in this tab. Your own history stays on your machine.</span
+        <span>Search stays in this tab. Shared links include only the sample week and view.</span
         ><a href="#screenshots">See the app at full size</a>
       </div>
       <section id="screenshots" class="wrap chapter">
@@ -221,58 +226,66 @@
           </p>
         </details>
       </section>
-      <section class="wrap chapter film-story" id="film">
-        <div>
-          <h2>6,668 sessions.<br /><em>One damn chat.</em></h2>
-          <p class="intro">
-            Halfway up the ridge, the trail map goes blank. Somewhere in the archive there’s a discussion
-            about why Nightjar switched to local maps.
-          </p>
-          <p>Watch the search unfold, or jump straight to the part you want.</p>
-          <div class="film-jumps" aria-label="Play film from a chapter" role="group" hidden>
-            <button type="button" data-seek="2.48"><span>00:02</span>Collection</button>
-            <button type="button" data-seek="5.19"><span>00:05</span>Project Museum</button>
-            <button type="button" data-seek="11.94"><span>00:12</span>Search</button>
-            <button type="button" data-seek="22.58"><span>00:23</span>Replay</button>
-          </div>
-          <p class="fine" id="film-note">
-            The opening numbers come from a personal archive. The 130.28B total includes repeated cache reads.
-            Nightjar uses a separate demo archive.
-          </p>
-          <details>
-            <summary>Read the film story and credits</summary>
-            <p>
-              A line untangles the archive. A hiker loses signal and the music cuts out. In the transcript,
-              turn 13 explains the decision to keep the map on the device. The field test shows the trail,
-              elevation and markers still load in airplane mode.
-            </p>
-            <a
-              href="https://github.com/RasputinKaiser/OpenEval/blob/v{{VERSION}}/docs/collection-investigations.md#reading-the-film"
-              >Usage breakdown and music credits</a
+      <section class="wrap chapter film-story" id="film" aria-labelledby="film-title">
+        <h2 id="film-title">What did I <em>actually build?</em></h2>
+        <p class="intro">
+          6,668 sessions. 475,325 tool calls. Follow one decision from a week of activity to the chat that
+          explains why a trail map works offline.
+        </p>
+        <div class="screening">
+          <figure class="film">
+            <video
+              id="tour"
+              controls
+              playsinline
+              preload="none"
+              poster="OpenEval-Glass.jpg"
+              width="1280"
+              height="720"
+              aria-label="What did I actually build? A 52-second tour of OpenEval"
+              aria-describedby="film-note"
             >
-            · <a href="https://github.com/RasputinKaiser/OpenEval#build-credits">Agent credits</a>
-          </details>
+              <source src="OpenEval-Glass.mp4" type="video/mp4" />
+              <a href="OpenEval-Glass.mp4">Download the film</a>
+            </video>
+            <figcaption>
+              <span><strong>Glass</strong> · 00:52</span>
+              <a href="OpenEval-Glass.mp4" download>Download MP4 · 8.7 MB ↓</a>
+            </figcaption>
+          </figure>
+          <div class="film-jumps" aria-label="Play film from a chapter" role="group" hidden>
+            <button type="button" data-seek="0"><span>00:00</span>The archive</button>
+            <button type="button" data-seek="9.5"><span>00:10</span>Collection</button>
+            <button type="button" data-seek="12.75"><span>00:13</span>Telemetry</button>
+            <button type="button" data-seek="15.5"><span>00:16</span>Project Museum</button>
+            <button type="button" data-seek="18.5"><span>00:19</span>Search and reader</button>
+            <button type="button" data-seek="25"><span>00:25</span>Replay</button>
+            <button type="button" data-seek="31.25"><span>00:31</span>Evaluations</button>
+            <button type="button" data-seek="39.5"><span>00:40</span>Playable examples</button>
+          </div>
         </div>
-        <figure class="film">
-          <video
-            id="tour"
-            controls
-            playsinline
-            preload="none"
-            poster="OpenEval-One.jpg"
-            width="1080"
-            height="1350"
-            aria-label="One damn chat, the 42-second OpenEval film"
-            aria-describedby="film-note"
-          >
-            <source src="OpenEval-One.mp4" type="video/mp4" />
-            <a href="OpenEval-One.mp4">Download the film</a>
-          </video>
-          <figcaption>
-            <span><strong>One damn chat</strong> · 00:42</span>
-            <a href="OpenEval-One.mp4" download>MP4 ↓</a>
-          </figcaption>
-        </figure>
+        <p class="fine" id="film-note">
+          The opening counts come from one personal archive. The 130.28B total includes 127.97B repeated cache
+          reads. The Nightjar chats and evaluation results are fictional.
+        </p>
+        <details>
+          <summary>Read the film and credits</summary>
+          <p>
+            Over a synthesizer performance of Bach, the personal totals give way to a demo week with 28 sessions.
+            Telemetry shows Nightjar using 5.1 million tokens. Project Museum connects work across three agents.
+            A search for “map tiles” turns up a note about keeping the route and tiles together. Replay shows
+            the request, tool activity and response. Turn 13 explains why the trail stays visible without a signal.
+          </p>
+          <p>
+            A route planner lets the user go one stop too far. The reference stops at the fifth point.
+            Eighteen marbles bounce through a maze, then fireflies gather around two lilies.
+            The film closes with the project website and repository.
+          </p>
+          <a href="https://github.com/RasputinKaiser/OpenEval/blob/main/docs/collection-investigations.md#reading-the-film"
+            >Usage breakdown and music credits</a>
+          · <a href="https://github.com/RasputinKaiser/OpenEval#build-credits">Agent credits</a>
+          · <a href="OpenEval-One.mp4">Earlier film · One damn chat</a>
+        </details>
       </section>
 
       <section class="wrap chapter compare-tour" id="compare" aria-labelledby="compare-heading">
@@ -282,7 +295,7 @@
             OpenEval ships with {{CASE_COUNT}} evaluation cases. Compare three example runs across eight
             tasks, then open a failed attempt and read its checks.
           </p>
-          <button class="button secondary" type="button" id="tour-evidence">Inspect example attempts</button>
+          <button class="button secondary" type="button" id="tour-evidence">Inspect the failed route</button>
           <p>
             <a href="https://github.com/RasputinKaiser/OpenEval/blob/v{{VERSION}}/docs/run-comparison.md"
               >How to compare your runs</a
@@ -450,8 +463,8 @@
             <li>Visit Collection to explore your local sessions.</li>
           </ol>
           <p class="fine">
-            The first build can take several minutes. No API key is needed for transcript inspection.
-            Launching evaluations requires an authenticated agent CLI and may use paid inference.
+            These commands install v{{VERSION}}. For the latest changes on main, omit <code>--branch v{{VERSION}}</code>.
+            Evaluations use your authenticated agent CLI and may incur charges.
           </p>
           <a href="https://github.com/RasputinKaiser/OpenEval/blob/v{{VERSION}}/docs/getting-started.md"
             >Full setup & troubleshooting guide ↗</a
@@ -466,7 +479,7 @@
 cd OpenEval
 npm run open</code></pre>
           <p id="copy-status" role="status" aria-live="polite">
-            First launch installs dependencies and builds the app.
+            First launch installs dependencies and builds the app. Allow a few minutes.
           </p>
           <div class="terminal-footer">
             <span class="dot"></span> Starts locally. No API key needed for history.
@@ -559,7 +572,7 @@ npm run open</code></pre>
     </main>
     <dialog id="evidence-dialog" aria-labelledby="evidence-title">
       <div class="evidence-header">
-        <div><h2 id="evidence-title">Follow a result into its evidence.</h2></div>
+        <h2 id="evidence-title">Compare attempts</h2>
         <button type="button" id="close-evidence" class="close-button" aria-label="Close evidence explorer">
           ×
         </button>
@@ -583,19 +596,17 @@ npm run open</code></pre>
         <p id="evidence-summary" role="status"></p>
       </div>
       <div class="evidence-layout">
-        <section class="attempt-list" aria-labelledby="attempts-title">
-          <h3 id="attempts-title">Pick an attempt</h3>
-          <p class="muted">
-            Choose an attempt and switch runs to see what changed. Try the first route planner attempt.
-          </p>
+        <details class="attempt-list" open>
+          <summary id="attempts-title">Choose another attempt</summary>
+          <p class="muted">Switch runs to see how the same attempt changed.</p>
           <div class="attempt-grid" id="attempt-grid"></div>
           <div class="legend">
             <span><i class="pass-key"></i> Passed</span><span><i class="fail-key"></i> Failed</span>
           </div>
-        </section>
+        </details>
         <section class="transcript-example" aria-labelledby="transcript-title">
           <div class="transcript-title">
-            <div><h3 id="transcript-title">Example transcript</h3></div>
+            <div><h3 id="transcript-title" tabindex="-1">Example transcript</h3></div>
             <span id="attempt-outcome"></span>
           </div>
           <p id="attempt-metrics" class="muted"></p>
@@ -608,7 +619,7 @@ npm run open</code></pre>
       </div>
       <div class="evidence-footer">
         <span>No local files are opened by this tour.</span
-        ><a class="button primary" href="#install" id="evidence-install">Explore your own sessions ↓</a>
+        ><a class="button primary" href="#install" id="evidence-install">Install OpenEval ↓</a>
       </div>
     </dialog>
     <footer class="wrap footer">

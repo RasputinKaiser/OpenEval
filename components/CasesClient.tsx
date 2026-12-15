@@ -7,7 +7,8 @@ import clsx from "clsx";
 import { Gauge, Wrench, Search, X, ChevronDown, ArrowRight, Play } from "lucide-react";
 import type { CaseDefinition } from "@/lib/types";
 import { useFocusOnSlash } from "@/lib/use-focus-slash";
-import { useDebouncedValue } from "@/lib/use-debounced-value";
+import { useSearchParams } from "next/navigation";
+import type { CaseHistory } from "@/lib/run-history";
 
 const CAT_ACCENT: Record<string, string> = {
   "agentic-swe": "bg-accent",
@@ -37,41 +38,55 @@ function visualKindLabel(kind: string): string {
   } as Record<string, string>)[kind] ?? kind;
 }
 
-import type { CaseHistory } from "@/lib/run-history";
+const HISTORY = [
+  ["", "All current definitions"],
+  ["ungraded", "Ungraded"],
+  ["repeated", "Failed twice or more"],
+  ["mixed", "Both passes and failures"],
+  ["errors", "Execution errors"],
+] as const;
+
+function inHistory(record: CaseHistory | undefined, filter: string) {
+  switch (filter) {
+    case "ungraded": return !record || !(record.passed || record.failed);
+    case "repeated": return record && record.failed >= 2;
+    case "mixed": return record && record.failed > 0 && record.passed > 0;
+    case "errors": return record && record.errors > 0;
+    default: return true;
+  }
+}
+
 export default function CasesClient({ cases, activeCategory, history }: { cases: CaseDefinition[]; activeCategory?: string; history: [string,CaseHistory][] }) {
   const records = useMemo(() => new Map(history), [history]);
-  const [coverage, setCoverage] = useState("");
-  const [query, setQuery] = useState("");
-  useEffect(() => { const restore = () => setQuery(new URLSearchParams(window.location.search).get("q") ?? ""); restore(); window.addEventListener("popstate", restore); return () => window.removeEventListener("popstate", restore); }, []);
-  const changeQuery = (value: string) => { setQuery(value); const url = new URL(window.location.href); if (value) url.searchParams.set("q", value); else url.searchParams.delete("q"); window.history.replaceState(null, "", url); };
-  const debouncedQuery = useDebouncedValue(query, 200);
+  const params = useSearchParams();
+  const [coverage, historyLabel] = HISTORY.find(([id]) => id === params.get("history")) ?? HISTORY[0];
+  const fromUrl = params.get("q") ?? "";
+  const [query, setQuery] = useState(fromUrl);
+  useEffect(() => { setQuery(fromUrl); }, [fromUrl]);
   const searchRef = useRef<HTMLInputElement>(null);
   useFocusOnSlash(searchRef);
 
-  const grouped = useMemo(() => {
-    const filtered = cases.filter((c) => {
-      if (activeCategory && c.category !== activeCategory) return false;
-      const r = records.get(c.id);
-      if (coverage === "ungraded") return !r || !(r.passed || r.failed);
-      if (coverage === "repeated") return r && r.failed >= 2;
-      if (coverage === "mixed") return r && r.failed && r.passed;
-      if (coverage === "errors") return r && r.errors;
-      return true;
-    });
-    if (!debouncedQuery.trim()) {
-      return filtered.reduce<Record<string, CaseDefinition[]>>((a, c) => { (a[c.category] ||= []).push(c); return a; }, {});
+  function changeFilters(term: string, filter: string = coverage) {
+    setQuery(term);
+    const url = new URL(window.location.href);
+    for (const [key, value] of [["q", term], ["history", filter]]) {
+      if (value) url.searchParams.set(key, value);
+      else url.searchParams.delete(key);
     }
-    const q = debouncedQuery.trim().toLowerCase();
-    const matching = filtered.filter((c) =>
-      c.name.toLowerCase().includes(q) ||
-      c.id.toLowerCase().includes(q) ||
-      (c.description?.toLowerCase().includes(q) ?? false) ||
-      (c.tags?.some((t) => t.toLowerCase().includes(q)) ?? false)
-    );
-    return matching.reduce<Record<string, CaseDefinition[]>>((a, c) => { (a[c.category] ||= []).push(c); return a; }, {});
-  }, [cases, debouncedQuery, activeCategory, records, coverage]);
+    window.history.replaceState(null, "", url);
+  }
 
-  const total = Object.values(grouped).reduce((sum, list) => sum + list.length, 0);
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return cases.filter(c => inHistory(records.get(c.id), coverage) && (!q ||
+      [c.name, c.id, c.description, ...(c.tags ?? [])].some(value => value?.toLowerCase().includes(q))));
+  }, [cases, query, coverage, records]);
+  const visible = activeCategory ? filtered.filter(c => c.category === activeCategory) : filtered;
+  const grouped = visible.reduce<Record<string, CaseDefinition[]>>((groups, c) => {
+    (groups[c.category] ??= []).push(c);
+    return groups;
+  }, {});
+  const total = visible.length;
 
   return (
     <>
@@ -80,29 +95,29 @@ export default function CasesClient({ cases, activeCategory, history }: { cases:
           const params = new URLSearchParams();
           if (category) params.set("category", category);
           if (query) params.set("q", query);
+          if (coverage) params.set("history", coverage);
           return <Link key={category ?? "all"} href={`/cases${params.size ? `?${params}` : ""}`} aria-current={activeCategory === category ? "page" : undefined} className={clsx("analysis-control min-h-11", activeCategory === category && "text-accent-soft border-accent")}>
-            {category ? CATEGORY_LABELS[category] ?? category : "All cases"} · {category ? cases.filter(c => c.category === category).length : cases.length}
+            {category ? CATEGORY_LABELS[category] ?? category : "All cases"} · {category ? filtered.filter(c => c.category === category).length : filtered.length}
           </Link>;
         })}
       </nav>
-        <select aria-label="Case history" value={coverage} onChange={(e) => setCoverage(e.target.value)} className="min-h-11 rounded-md border border-bd bg-bg px-2 text-sm">
-          <option value="">All current definitions</option><option value="ungraded">Ungraded</option><option value="repeated">Failed twice or more</option>
-          <option value="mixed">Both passes and failures</option><option value="errors">Execution errors</option>
-        </select>
       <div className="mb-6 flex flex-wrap items-center gap-3">
+        <select aria-label="Case history" value={coverage} onChange={(e) => changeFilters(query, e.target.value)} className="min-h-11 max-w-full min-w-0 rounded-md border border-bd bg-bg px-2 text-sm">
+          {HISTORY.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+        </select>
         <div className="relative flex-1 min-w-0 basis-[200px]">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-3.5 text-fg-dim" />
           <input
             ref={searchRef}
             value={query}
-            onChange={(e) => changeQuery(e.target.value)}
+            onChange={(e) => changeFilters(e.target.value)}
             aria-label="Search cases"
-            placeholder="Search cases by name, id, tag…"
+            placeholder="Search name, ID or tag"
             className="w-full min-h-11 pl-9 pr-14 py-2 text-sm bg-bg border border-bd rounded-md focus:outline-none focus:border-accent placeholder:text-fg-dim"
           />
           {query && (
             <button
-              onClick={() => { changeQuery(""); searchRef.current?.focus(); }}
+              onClick={() => { changeFilters(""); searchRef.current?.focus(); }}
               className="absolute right-2 top-1/2 -translate-y-1/2 min-h-11 min-w-11 flex items-center justify-center rounded text-fg-dim hover:text-fg"
               aria-label="Clear search"
             >
@@ -115,7 +130,7 @@ export default function CasesClient({ cases, activeCategory, history }: { cases:
         </span>
       </div>
 
-      <CaseComposition cases={Object.values(grouped).flat()} />
+      {total > 0 && <CaseComposition cases={visible} />}
       <div className="space-y-8">
         {Object.entries(grouped).map(([cat, list]) => (
           <section key={cat}>
@@ -123,7 +138,7 @@ export default function CasesClient({ cases, activeCategory, history }: { cases:
               <h2 className="text-base font-semibold tracking-tight text-fg">{CATEGORY_LABELS[cat] ?? cat}</h2>
               <span className="text-xs text-fg-dim mono">{list.length}</span>
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,23rem),1fr))] gap-4">
               {list.map((c) => (
                 <article
                   key={c.id}
@@ -136,7 +151,7 @@ export default function CasesClient({ cases, activeCategory, history }: { cases:
                       <div className="text-base font-semibold leading-6 tracking-tight break-words">{c.name}</div>
                       <div className="text-xs text-fg-dim mono mt-0.5 break-all">{c.id}</div>
                     </div>
-                    <div className="flex items-center gap-1 shrink-0">
+                    <div className="flex min-w-0 flex-wrap items-center gap-1">
                       {c.difficulty && <span className="text-xs text-fg-muted mono px-1.5 py-0.5 rounded bg-bg-elev flex items-center gap-1"><Gauge className="size-2.5" /> {c.difficulty}</span>}
                       <span className="text-xs text-fg-muted mono px-1.5 py-0.5 rounded bg-bg-elev flex items-center gap-1">
                         <Wrench className="size-2.5" /> {c.graders.length}
@@ -184,17 +199,25 @@ export default function CasesClient({ cases, activeCategory, history }: { cases:
       </div>
 
       {total === 0 && (
-        <div className="card p-8 sm:p-12 text-center" role="status">
-          <Search className="size-6 text-fg-dim mx-auto mb-2" />
-          <div className="text-sm text-fg-muted">{query.trim() ? <>No cases match “{query.trim()}”.</> : <>No cases in this category.</>}</div>
-          <div className="mt-2 text-xs text-fg-dim">{query.trim() ? "Try a different search, or browse the full library on the" : "Browse the full library on the"} <Link href="/cases" className="text-accent-soft hover:underline">cases page</Link>.</div>
-          {query.trim() && <button
-            type="button"
-            onClick={() => { changeQuery(""); searchRef.current?.focus(); }}
-            className="mt-3 inline-flex min-h-11 items-center gap-1.5 rounded-md border border-bd px-3 py-1.5 text-xs text-fg-muted hover:bg-bg-elev hover:text-fg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-          >
-            <X className="size-3" /> Clear search
-          </button>}
+        <div className="card p-5 sm:p-10 text-center [overflow-wrap:anywhere]">
+          <Search className="size-6 text-fg-dim mx-auto mb-2" aria-hidden/>
+          <p className="text-sm text-fg-muted" role="status">
+            {!cases.length ? "No case definitions are installed." :
+              <>No cases{activeCategory && <> in {CATEGORY_LABELS[activeCategory] ?? activeCategory}</>}
+                {query.trim() && <> match “{query.trim()}”</>}
+                {coverage && <> with the “{historyLabel}” filter</>}.</>}
+          </p>
+          <div className="mt-3 flex flex-wrap justify-center gap-2">
+            {coverage && <button className="analysis-control" onClick={() => {
+              changeFilters(query, "");
+              searchRef.current?.focus();
+            }}>Clear history filter</button>}
+            {query.trim() && <button className="analysis-control" onClick={() => {
+              changeFilters("");
+              searchRef.current?.focus();
+            }}>Clear search</button>}
+            {activeCategory && <Link href="/cases" className="analysis-control">Show all cases</Link>}
+          </div>
         </div>
       )}
     </>
