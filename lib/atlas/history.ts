@@ -63,12 +63,20 @@ export function history(
         t.role === "user" && t.at > 0 && t.at <= now && !system.test(t.text),
     )
     .sort((a, b) => a.at - b.at);
-  const months = [
-    ...new Set(rows.map((t) => new Date(t.at).toISOString().slice(0, 7))),
-  ];
+  // Rows are chronological. Assign each one a UTC month once, then reuse
+  // its position for every series, including months with zero matches.
+  const months: string[] = [], denominator: number[] = [], monthOf: number[] = [];
   const by = new Map<string, Trace[]>(),
     dates = new Map<number, Set<string>>();
   for (const row of rows) {
+    const month = new Date(row.at).toISOString().slice(0, 7);
+    if (months.at(-1) !== month) {
+      months.push(month);
+      denominator.push(0);
+    }
+    const slot = months.length - 1;
+    denominator[slot]++;
+    monthOf.push(slot);
     const id = group(row.track),
       d = Math.floor(row.at / day);
     const list = by.get(id) ?? [];
@@ -120,17 +128,14 @@ export function history(
       };
     })
     .sort((a, b) => b.n - a.n);
-  const denominator = months.map(
-    (m) =>
-      rows.filter((t) => new Date(t.at).toISOString().startsWith(m)).length,
-  );
   const habits = patterns.map(([name, pattern]) => {
-    const matches = rows.filter((t) => pattern.test(t.text));
-    const counts = months.map(
-      (m) =>
-        matches.filter((t) => new Date(t.at).toISOString().startsWith(m))
-          .length,
-    );
+    const counts = months.map(() => 0);
+    const matches: Trace[] = [];
+    for (let i = 0; i < rows.length; i++) {
+      if (!pattern.test(rows[i].text)) continue;
+      counts[monthOf[i]]++;
+      matches.push(rows[i]);
+    }
     const projects = [...new Set(matches.map((t) => label(group(t.track))))];
     return {
       name,

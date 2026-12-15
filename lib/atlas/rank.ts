@@ -17,7 +17,29 @@ try {
   /* The source checkout and non-macOS builds use the portable scorer. */
 }
 
+// Per reader and file. The operating system may ignore the request. SQLite
+// still supplies all data and validates the database revision in a transaction.
+export function readAheadOnce(hint: ReadHint | undefined = prepareIndex) {
+  return (file: string) => {
+    if (!hint || !file || file === ":memory:") return;
+    const start = hint;
+    hint = undefined;
+    try {
+      const { O_RDONLY, O_NONBLOCK, O_NOFOLLOW } = fs.constants;
+      const fd = fs.openSync(file, O_RDONLY | O_NONBLOCK | O_NOFOLLOW);
+      try {
+        start(fd);
+      } finally {
+        fs.closeSync(fd);
+      }
+    } catch {
+      // Read-ahead is optional, including on older native builds.
+    }
+  };
+}
+
 export function rankIndex(hint: ReadHint | undefined = prepareIndex) {
+  const warm = readAheadOnce(hint);
   const blocks = new Map<string, { parts: Buffer[]; length: number }>();
   let bytes = 0;
   const scopes = new Map<string, Buffer[]>();
@@ -36,21 +58,8 @@ export function rankIndex(hint: ReadHint | undefined = prepareIndex) {
     // Only a first broad scan can justify speculative I/O. Keep this
     // one-shot across invalidations so a growing session cannot retrigger it.
     prefetch(file: string, selected: number, total: number) {
-      if (!hint || !budget || blocks.size || !file || file === ":memory:") return;
-      if (selected <= 256 || total <= 0 || selected * 2 < total) return;
-      const start = hint;
-      hint = undefined;
-      try {
-        const { O_RDONLY, O_NONBLOCK, O_NOFOLLOW } = fs.constants;
-        const fd = fs.openSync(file, O_RDONLY | O_NONBLOCK | O_NOFOLLOW);
-        try {
-          start(fd);
-        } finally {
-          fs.closeSync(fd);
-        }
-      } catch {
-        // Optional read-ahead. SQLite remains the only source of query results.
-      }
+      if (!budget || blocks.size || selected <= 256 || total <= 0 || selected * 2 < total) return;
+      warm(file);
     },
     retain,
     size: () => blocks.size,

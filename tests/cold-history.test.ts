@@ -9,7 +9,7 @@ import { blockProof, verifiedPrefix } from "../lib/live/prefix-proof";
 import { scanSourceSessions } from "../lib/live/scan";
 import { JUDGE_PROMPT_MARKER } from "../lib/insights/signals";
 import { primeArchive, primeCoordinates } from "../lib/atlas/archive-warmup";
-import { rankIndex } from "../lib/atlas/rank";
+import { rankIndex, readAheadOnce } from "../lib/atlas/rank";
 
 test("prefix checkpoints migrate old SHA digests and verify partial and complete blocks", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "oe-block-"));
@@ -116,6 +116,29 @@ test("broad search admits only complete scoped revisions, leaving gaps for the c
   } finally {
     db.close();
   }
+});
+
+test("an overview read hint is optional, closes its handle and runs once per reader", () => {
+  const file = path.resolve("package.json");
+  const opened: number[] = [];
+  let inode: number | undefined;
+  const prepare = readAheadOnce(fd => {
+    opened.push(fd);
+    inode = fs.fstatSync(fd).ino;
+  });
+  prepare("");
+  prepare(":memory:");
+  assert.equal(opened.length, 0);
+  prepare(file);
+  prepare(file);
+  assert.equal(opened.length, 1);
+  assert.equal(inode, fs.statSync(file).ino);
+  assert.throws(() => fs.fstatSync(opened[0]), { code: "EBADF" });
+  let attempts = 0;
+  const unavailable = readAheadOnce(() => { attempts++; throw Error("unsupported"); });
+  unavailable(file);
+  unavailable(file);
+  assert.equal(attempts, 1);
 });
 
 test("only a cold broad rank scan can request one disk read hint", () => {
