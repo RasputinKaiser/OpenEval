@@ -2,6 +2,14 @@
 
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 
+// If pinned search and custom fields leave too little room for options,
+// scroll the menu as one list. A fixed pixel threshold misses enlarged text.
+export function pickerPlacement(above: number, below: number, preferred: number, rem: number) {
+  const opensAbove = below < preferred && above > below;
+  const maxHeight = Math.max(0, Math.floor(Math.min(preferred, opensAbove ? above : below)));
+  return { above: opensAbove, maxHeight, scrollTogether: maxHeight < 16 * rem };
+}
+
 export function useSearchablePicker(id?: string, preferredHeight = 320) {
   const generatedId = useId();
   const listId = `${id ?? generatedId}-listbox`;
@@ -10,7 +18,7 @@ export function useSearchablePicker(id?: string, preferredHeight = 320) {
   const listRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [placement, setPlacement] = useState({ above: false, maxHeight: preferredHeight });
+  const [placement, setPlacement] = useState({ above: false, maxHeight: preferredHeight, scrollTogether: false });
 
   useLayoutEffect(() => {
     if (!open) return;
@@ -25,11 +33,10 @@ export function useSearchablePicker(id?: string, preferredHeight = 320) {
       const bottomEdge = navTop && navTop.height > 0 ? Math.min(bottom, navTop.top) : bottom;
       const below = bottomEdge - trigger.bottom - 8;
       const above = trigger.top - top - 8;
-      const opensAbove = below < preferredHeight && above > below;
-      const maxHeight = Math.max(0, Math.floor(Math.min(preferredHeight, opensAbove ? above : below)));
-      setPlacement((current) => current.above === opensAbove && current.maxHeight === maxHeight
+      const next = pickerPlacement(above, below, preferredHeight, parseFloat(getComputedStyle(document.documentElement).fontSize));
+      setPlacement((current) => current.above === next.above && current.maxHeight === next.maxHeight && current.scrollTogether === next.scrollTogether
         ? current
-        : { above: opensAbove, maxHeight });
+        : next);
     }
     measure();
     window.addEventListener("resize", measure);

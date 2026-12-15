@@ -113,6 +113,9 @@ test("redactSensitiveText redacts munged dirs ending at a slash or end-of-string
 
 test("compactDisplayPath collapses a redacted home path", () => {
   assert.equal(compactDisplayPath("/Users/alice/projects/openeval", true), "~/projects/openeval");
+  assert.equal(compactDisplayPath("/home/alice/", true), "User");
+  assert.equal(compactDisplayPath("/Users/alice/.local/bin/hermes", true), "~/.local/bin/hermes");
+  assert.equal(compactDisplayPath("/Users/alice/.local/bin/hermes", false), "/Users/alice/.local/bin/hermes");
 });
 
 test("redactText defaults to secrets and paths without pii", async () => {

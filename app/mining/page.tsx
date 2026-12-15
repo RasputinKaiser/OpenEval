@@ -83,14 +83,19 @@ function Outcomes({r,legacy}:{r:Report;legacy:boolean}) {
     <p className="text-xs text-fg-muted">{num(r.tracks.n)} indexed sessions · {fmtBytes(r.tracks.bytes ?? 0)} JSONL and projected ledger bytes · {num(r.tracks.inherited ?? 0)} inherited events excluded
       {r.scan && <> · Latest JSONL pass {new Date(r.scan.at).toISOString().slice(0,16).replace("T"," ")} UTC · {num(r.scan.files)} files · {num(r.scan.failed)} failed · {num(r.scan.deferred+r.scan.oversize+r.scan.unresolved)} deferred or unresolved {r.scan.lowSpace && "· stopped for low disk space"}</>}</p>
     {r.ledger && <p className="text-xs text-fg-muted">Latest SQLite pass · {num(r.ledger.ledgers)} ledgers · {num(r.ledger.unavailable)} empty or unreadable · {num(r.ledger.ambiguous)} ambiguous · {num(r.ledger.failed)} failed</p>}
-    <dl className="grid grid-cols-2 lg:grid-cols-4 border-y border-bd gap-5 py-5 tabular-nums">
+    <dl className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] border-y border-bd gap-5 py-5 tabular-nums [overflow-wrap:anywhere]">
       {([["Tool results",s.results,num(s.sessions)+" sessions with results"],["Recorded errors",s.recorded,"Explicit provider status"],["Other error flags",s.failures-s.recorded,"Inferred or unspecified"],["Timed results",s.timed,"Paired with measured duration"]] as const).map(([label,value,note])=>
         <div key={label}><dt className="text-fg-muted">{label}</dt><dd className="text-2xl font-semibold my-1">{num(value)}</dd><dd className="text-xs text-fg-muted">{note}</dd></div>)}
     </dl>
-    <div className="grid gap-6 lg:grid-cols-2">
+    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,19rem),1fr))] gap-6 [overflow-wrap:anywhere]">
       <section><h2 className="font-semibold mb-2">Error families · {num(s.failures)} flags</h2>
-        {r.families.map(f=><a key={f.family} className="grid grid-cols-[8rem_1fr_4rem] items-center min-h-9 hover:text-accent-soft gap-2" href={"/mining?"+new URLSearchParams({...(legacy?{legacy:"1"}:{}),source:r.source,tool:r.tool,family:f.family})}>
-          <span>{f.family}</span><span className="bg-bg-elev h-2"><span className="block h-full bg-warn" style={{width:(100*f.failures/s.failures)+"%"}}/></span><span className="text-right tabular-nums">{num(f.failures)}</span></a>)}
+        {r.families.map(f=><a key={f.family} className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-2 gap-y-1 py-2 hover:text-accent-soft" href={"/mining?"+new URLSearchParams({...(legacy?{legacy:"1"}:{}),source:r.source,tool:r.tool,family:f.family})}>
+          <span>{f.family}</span>
+          <span className="text-right tabular-nums">{num(f.failures)}</span>
+          <span aria-hidden="true" className="col-span-full h-1.5 rounded-full bg-bg-elev">
+            <span className="block h-full rounded-full bg-warn" style={{width:(100*f.failures/s.failures)+"%"}}/>
+          </span>
+        </a>)}
         <p className="text-xs mt-2 text-fg-muted">Labels use patterns in bounded previews. Unrecognized errors stay in Other. Select a family to inspect the sequence.</p>
       </section>
       <section><h2 className="font-semibold mb-2">After an error · {r.family||"All families"}</h2>

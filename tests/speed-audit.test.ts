@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { maintenanceDelay } from "../lib/history-scheduler";
-import { intersection, auditTargets, auditWidths, allRoutes, coreRoutes, headingOverlap } from "../lib/layout-audit";
+import { intersection, auditTargets, auditWidths, allRoutes, coreRoutes, headingOverlap, mobileLabelOverlaps } from "../lib/layout-audit";
 import { usableObservation } from "../lib/collection/observation-service";
 import type { Observation } from "../lib/dashboard-observation";
 
@@ -38,6 +38,37 @@ test("layout checks ignore adjacent borders and detect actual intersections", ()
     assert.ok(intersection(a, b) <= 20);
   }
 });
+test("the audit catches phone labels that overlap outside main even when the links fit", () => {
+  // The six centered labels measured at 200% in a 360px viewport with a scrollbar.
+  const widths = [57, 95, 67, 94, 66, 49];
+  function layout(columns: number, visible = true) {
+    const bar = { localName: "nav" };
+    const links = widths.map(() => ({ localName: "a", parentElement: bar, previousElementSibling: null as unknown }));
+    const labels = widths.map((width, i) => {
+      if (i) links[i].previousElementSibling = links[i - 1];
+      const left = (i % columns + 0.5) * 349 / columns - width / 2;
+      const top = Math.floor(i / columns) * 64;
+      return {
+        localName: "span", parentElement: links[i],
+        textContent: "private label",
+        getBoundingClientRect: () => visible
+          ? { left, top, right: left + width, bottom: top + 30 }
+          : { left: 0, top: 0, right: 0, bottom: 0 },
+      };
+    });
+    return { querySelectorAll: (selector: string) => {
+      assert.equal(selector, ".mobile-nav__item > span");
+      return labels;
+    } } as unknown as Document;
+  }
+  const issues = mobileLabelOverlaps(layout(6));
+  assert.ok(issues.some(issue => issue.kind === "overlap" && issue.px > 15));
+  assert.ok(issues.every(issue => issue.other && issue.other !== issue.selector));
+  assert.ok(!JSON.stringify(issues).includes("private label"));
+  assert.deepEqual(mobileLabelOverlaps(layout(3)), []);
+  assert.deepEqual(mobileLabelOverlaps(layout(6, false)), []);
+});
+
 test("section jumps catch headings hidden by the newly expanded navigation", () => {
   const targets = auditTargets(coreRoutes);
   assert.ok(targets.includes("/collection?section=fidelity#fidelity"));

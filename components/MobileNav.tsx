@@ -69,7 +69,7 @@ export default function MobileNav() {
         className="mobile-nav-shell fixed inset-x-0 bottom-0 z-50 border-t backdrop-blur md:hidden"
         style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
       >
-        <div className="mobile-nav__grid grid h-16 grid-cols-6">
+        <div className="mobile-nav__grid grid grid-cols-6">
           {PRIMARY_ITEMS.map((item) => {
             const active = isActive(item.href);
             const Icon = item.icon;
@@ -107,7 +107,9 @@ export default function MobileNav() {
         </div>
       </nav>
       {/* Reserve the fixed bar's height so the final page content is not covered. */}
-      <div aria-hidden="true" className="mobile-nav-spacer h-16 md:hidden" style={{ height: "calc(4rem + env(safe-area-inset-bottom))" }} />
+      <div aria-hidden="true" className="mobile-nav-spacer border-t border-transparent md:hidden" style={{ paddingBottom: "env(safe-area-inset-bottom)" }}>
+        <div className="mobile-nav__grid" />
+      </div>
 
       {open && (
         <div className="fixed inset-0 z-[90] md:hidden">

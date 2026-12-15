@@ -88,9 +88,27 @@ export function headingOverlap(doc: Document, section: HTMLElement): Finding | u
   if (px) return {kind: "overlap", px, selector: selector(heading), other: selector(nav)};
 }
 
+// The fixed phone bar sits outside main. Its grid cells can fit perfectly
+// while centered label text projects past the cells into a neighboring link.
+export function mobileLabelOverlaps(doc: Document): Finding[] {
+  const issues: Finding[] = [];
+  const labels = Array.from(doc.querySelectorAll(".mobile-nav__item > span"), el => ({
+    el, box: el.getBoundingClientRect(),
+  }));
+  for (let i = 0; i < labels.length; i++) {
+    const a = labels[i];
+    for (let j = 0; j < i; j++) {
+      const b = labels[j];
+      const px = intersection(a.box, b.box);
+      if (px) issues.push({ kind: "overlap", px, selector: selector(a.el), other: selector(b.el) });
+    }
+  }
+  return issues;
+}
+
 export function measureLayout(doc: Document, width: number) {
   const win = doc.defaultView!;
-  const out: Finding[] = [];
+  const out = mobileLabelOverlaps(doc);
   const root = doc.querySelector("main");
   if (!root) throw Error("Page not ready");
   const spill = doc.documentElement.scrollWidth - width;

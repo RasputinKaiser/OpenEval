@@ -370,7 +370,8 @@ button:active:not(:disabled) { transform: scale(0.96); }
   background: var(--color-bg-elev);
   box-shadow: 0 -8px 24px color-mix(in srgb, var(--color-bg) 18%, transparent);
 }
-.mobile-nav__grid { min-height: 64px; }
+.mobile-nav-shell, .mobile-nav-spacer { container: mobile-bar / inline-size; }
+.mobile-nav__grid { height: max(4rem, 64px); }
 .mobile-nav__item {
   min-height: 64px;
   border-top: 2px solid transparent;
@@ -386,7 +387,16 @@ button:active:not(:disabled) { transform: scale(0.96); }
   background: color-mix(in srgb, var(--color-accent) 8%, transparent);
   color: var(--color-accent-soft);
 }
-.mobile-nav-spacer { height: calc(4rem + env(safe-area-inset-bottom)); }
+/* At high zoom keep all six names and touch targets in the same reading order. */
+@container mobile-bar (max-width: 20rem) {
+  .mobile-nav__grid {
+    height: max(4rem, 88px);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+  }
+  .mobile-nav__item { min-height: 44px; overflow-wrap: anywhere; }
+  .mobile-nav__item svg { display: none; }
+}
 .mobile-more-backdrop { background: color-mix(in srgb, #000 56%, transparent); }
 .mobile-more-sheet {
   border-color: color-mix(in srgb, var(--color-bd) 90%, var(--color-fg-dim));
@@ -2474,8 +2484,6 @@ body:has(.record-reader[open]) {overflow:hidden}
 @container report-width (max-width: 24rem) {
   .report-home .card, .report-home > section > .grid.gap-4.p-5 { padding-inline: .5rem; }
   .report-live .page-header-actions button { min-width: 0; max-width: 100%; white-space: normal; }
-  .report-live .page-header-actions button > span.flex { flex-wrap: wrap; }
-  .report-live .page-header-actions .max-w-36 { max-width: 100%; }
 }
 @container sessions (max-width: 23rem) {
   .session-panel > .flex { flex-wrap: wrap; padding-inline: .5rem; }
