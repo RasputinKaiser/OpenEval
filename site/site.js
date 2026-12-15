@@ -33,7 +33,7 @@ function detail(index, temporary = false) {
   const run = runs[index];
   document.querySelector('#selection-detail').textContent =
     metric === 'pass'
-      ? `${run.passed} of 40 example attempts passed. Same illustrative case cohort.`
+      ? `${run.passed} of 40 example attempts passed. Five attempts each on eight sample tasks.`
       : metric === 'time'
         ? `${run.time} seconds median duration across 40 example attempts. Lower is faster.`
         : `${run.tokens.toLocaleString('en-US')} input + output tokens across 40 example attempts. Cost is unavailable.`;
@@ -109,30 +109,103 @@ document.querySelector('#copy-install').addEventListener('click', async () => {
 const dialog = document.querySelector('#evidence-dialog');
 const runSelect = document.querySelector('#evidence-run');
 const filterSelect = document.querySelector('#evidence-filter');
+// Eight examples, each with five illustrative attempts. Outcomes stay paired
+// between runs, so opening the same number shows the effect of a revision.
 const tasks = [
-  'Route planner',
-  'Data story',
-  'Log summary',
-  'Configuration edit',
-  'Sortable results',
-  'Test repair',
-  'Accessible form',
-  'Chart labels',
+  {
+    name: 'Route planner',
+    demo: 'route',
+    prompt: 'Build a five-stop route. Next must stop at Finish and Reset must take me back to Start.',
+    action: 'I’ll go to the watchtower and advance twice to test the boundary.',
+    check: 'Watchtower → Finish',
+    ok: 'Next at Finish stays on stop 5.',
+    issue: 'Next at Finish moved to a nonexistent sixth stop.',
+    fix: 'Clamp the step index before updating the active landmark.',
+  },
+  {
+    name: 'Marble lab',
+    demo: 'marbles',
+    prompt: 'Make 18 marbles bounce under gravity. A launch must score, even before the clock advances.',
+    action: 'I’ll reset the board and send one impulse before the first step.',
+    check: '18 marbles at reset',
+    ok: 'The first launch changed the score from 0 to 1.',
+    issue: 'The counter stayed at 0 until a marble hit the floor.',
+    fix: 'Count the launch separately from floor collisions.',
+  },
+  {
+    name: 'Firefly garden',
+    demo: 'fireflies',
+    prompt: 'Give 48 fireflies organic motion. Reset should return the garden to its initial state.',
+    action: 'I’ll run 20 short steps, gather the lights and reset the scene.',
+    check: '48 particles changed position',
+    ok: 'The clock and score both returned to 0.',
+    issue: 'The clock restarted but the previous score remained.',
+    fix: 'Reset the interaction count along with the clock.',
+  },
+  {
+    name: 'Data story',
+    prompt: 'Compare the baseline and current runs. The baseline cost is missing.',
+    action: 'I’ll switch from latency to cost and check the missing value.',
+    check: 'Latency changed from 4.8 s to 3.1 s',
+    ok: 'The cost comparison is unavailable.',
+    issue: 'The chart presented missing cost as $0.',
+    fix: 'Omit the bar and computed difference when a cost is missing.',
+  },
+  {
+    name: 'Sortable results',
+    prompt: 'Make the score column sortable and expose its direction to screen readers.',
+    action: 'I’ll sort twice and read the active column header each time.',
+    check: 'Rows reordered by score',
+    ok: 'The sort direction reversed in the accessible header.',
+    issue: 'The rows reversed but the header still said ascending.',
+    fix: 'Update aria-sort on the same action that reorders the rows.',
+  },
+  {
+    name: 'Status card',
+    prompt: 'Create a self-contained status card with a title and description.',
+    action: 'I’ll inspect the exported SVG alongside the visible title.',
+    check: 'The 800 by 500 view box is present',
+    ok: 'The file contains both a title and a description.',
+    issue: 'There is a title but no description in the SVG.',
+    fix: 'Include a text summary of the run in the SVG description.',
+  },
+  {
+    name: 'Accessible form',
+    prompt: 'Filter the supplied results by status. Show an empty state if no rows match.',
+    action: 'I’ll choose a status with no matching rows and submit.',
+    check: 'Nonmatching rows are hidden',
+    ok: 'The empty state appeared when the last row vanished.',
+    issue: 'An empty table was left with no explanation.',
+    fix: 'Show the empty state whenever the filtered row count is zero.',
+  },
+  {
+    name: 'Chart labels',
+    prompt: 'Plot weekly throughput and keep the label and value for each week in the SVG.',
+    action: 'I’ll compare the plotted values with the source rows.',
+    check: 'Every supplied week has a label',
+    ok: 'Each plotted value matches its source row.',
+    issue: 'The last point repeated the previous week’s value.',
+    fix: 'Read the last value from its own row instead of reusing the previous point.',
+  },
 ];
 let selectedAttempt = 0;
 function attempts() {
   const run = runs[Number(runSelect.value)];
-  return Array.from({ length: 40 }, (_, index) => ({
-    index,
-    task: tasks[index % tasks.length],
-    passed: index < run.passed,
-    duration: run.time,
-    tokens: run.tokens / 40,
-  }));
+  return Array.from({ length: 40 }, (_, index) => {
+    // Symmetric offsets preserve the displayed median and token sum.
+    const spread = (index % 2 === 0 ? 1 : -1) * (1 + ((Math.floor(index / 2) * 7) % 10));
+    return {
+      index,
+      task: tasks[index % tasks.length],
+      passed: (index * 31 + 29) % 40 < run.passed,
+      duration: run.time + spread,
+      tokens: run.tokens / 40 + spread * 73,
+    };
+  });
 }
 function renderMessages(attempt) {
   document.querySelector('#transcript-title').textContent =
-    `Attempt ${String(attempt.index + 1).padStart(2, '0')} · ${attempt.task}`;
+    `Attempt ${String(attempt.index + 1).padStart(2, '0')} · ${attempt.task.name}`;
   const outcome = document.querySelector('#attempt-outcome');
   outcome.textContent = attempt.passed ? '✓ Passed' : '× Failed';
   outcome.style.color = attempt.passed ? 'var(--teal)' : 'var(--fail)';
@@ -151,30 +224,37 @@ function renderMessages(attempt) {
     card.append(label, body);
     messages.append(card);
   };
-  addMessage(
-    'USER',
-    `Complete the ${attempt.task.toLowerCase()} task. Keep the existing contract, handle empty input, and run the checks before finishing.`,
-  );
-  addMessage(
-    'ASSISTANT',
-    'I’ll inspect the fixture, make a focused change, and verify the expected behavior.',
-  );
+  const task = attempt.task;
+  addMessage('USER', task.prompt);
+  addMessage('ASSISTANT', task.action);
   const tool = document.createElement('details');
   tool.className = 'message';
+  tool.open = !attempt.passed;
   const summary = document.createElement('summary');
-  summary.textContent = `Tool result · ${attempt.passed ? '6/6 checks passed' : '4/6 checks passed — inspect failures'}`;
+  summary.textContent = attempt.passed ? 'Example checks passed' : 'Example check failed';
   const output = document.createElement('pre');
-  output.textContent = attempt.passed
-    ? 'tests_pass\n✓ expected output\n✓ empty input\n✓ keyboard behavior\n✓ stable ordering\n✓ file boundaries\n✓ malformed input\n\nExit code: 0'
-    : 'tests_pass\n✓ expected output\n× empty input: expected an explicit empty state\n✓ keyboard behavior\n✓ stable ordering\n✓ file boundaries\n× malformed input: expected a useful error\n\nExit code: 1';
+  output.textContent = '✓ ' + task.check + '\n' + (attempt.passed ? '✓ ' + task.ok : '× ' + task.issue);
   tool.append(summary, output);
   messages.append(tool);
   addMessage(
     'ASSISTANT',
-    attempt.passed
-      ? 'The requested behavior is implemented and all six example checks pass.'
-      : 'The primary path works, but empty and malformed input still fail. This attempt is incomplete.',
+    attempt.passed ? task.ok : 'I can reproduce this. I’ll ' + task.fix[0].toLowerCase() + task.fix.slice(1),
   );
+  if (task.demo) {
+    const jump = document.createElement('a');
+    jump.href = '#playground';
+    jump.className = 'text-action';
+    jump.textContent = 'Try the ' + task.name.toLowerCase() + ' reference →';
+    jump.addEventListener('click', (event) => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      dialog.close();
+      showDemo(false);
+      const button = document.querySelector('[data-demo="' + task.demo + '"]');
+      button.click();
+      button.focus({ preventScroll: true });
+    });
+    messages.append(jump);
+  }
 }
 function renderAttempts() {
   const cohort = attempts();
@@ -194,7 +274,7 @@ function renderAttempts() {
     button.textContent = `${attempt.passed ? '✓' : '×'} ${String(attempt.index + 1).padStart(2, '0')}`;
     button.setAttribute(
       'aria-label',
-      `Attempt ${attempt.index + 1}, ${attempt.task}, ${attempt.passed ? 'passed' : 'failed'}`,
+      `Attempt ${attempt.index + 1}, ${attempt.task.name}, ${attempt.passed ? 'passed' : 'failed'}`,
     );
     button.setAttribute('aria-pressed', String(attempt.index === selectedAttempt));
     button.addEventListener('click', () => {
@@ -226,73 +306,88 @@ filterSelect.addEventListener('change', renderAttempts);
 const demos = {
   route: {
     name: 'Route planner',
-    file: 'map-route-planner-v2.html',
-    description: 'Choose a landmark. Step through the route. Watch the tour.',
+    id: 'map-route-planner-v2',
+    kind: '01 / 03 · Web interface',
+    question: 'Will the route stop at the finish?',
+    tip: 'Select the watchtower, then advance to the finish. Try to go one step further.',
+    check:
+      'The last stop stays selected when you advance again. Invalid stops are rejected and Reset returns you to Start.',
+    judge: 'Can you follow the trail and identify the next stop without relying on color?',
   },
   marbles: {
-    name: 'Kinetic Marble Lab',
-    file: 'kinetic-marble-lab.html',
-    description: 'Add an impulse. Change the tempo. Watch gravity do its work.',
+    name: 'Marble lab',
+    id: 'kinetic-marble-lab',
+    kind: '02 / 03 · Canvas physics',
+    question: 'Can you repeat a launch?',
+    tip: 'Pause the board. Reset it, then tap Launch. The score should climb by one even with the clock stopped. Resume to see the bounce.',
+    check:
+      'All 18 marbles start with a zero score and clock. Stepping moves the simulation, the first interaction scores and Reset clears both counters.',
+    judge: 'Do the marbles change direction on contact? Slow the tempo to inspect two colliding marbles.',
   },
   fireflies: {
     name: 'Firefly garden',
-    file: 'firefly-garden.html',
-    description: 'Stir the garden and follow its wandering lights.',
+    id: 'firefly-garden',
+    kind: '03 / 03 · Canvas motion',
+    question: 'Do the lights follow you?',
+    tip: 'Tap a water lily, then another across the pond. Watch the fireflies gather and slowly return to the reeds.',
+    check:
+      'The scene starts with 48 fireflies. Time and particle positions change, interaction adds to the score and Reset clears both counters.',
+    judge: 'Do the fireflies move independently? Try a different spot and see how the flock responds.',
   },
 };
 let demo = 'route';
-const stage = document.querySelector('#demo-stage');
-const routePlaceholder = stage.firstElementChild.cloneNode(true);
+const stage = document.querySelector('#live-demo');
 const playButton = document.querySelector('#play-demo');
 const stopButton = document.querySelector('#stop-demo');
-function stopDemo() {
+const demoState = document.querySelector('#demo-state');
+const demoButtons = document.querySelectorAll('[data-demo]');
+function showDemo(active, focus = false) {
+  const scene = demos[demo];
   stage.replaceChildren();
-  if (demo === 'route') stage.append(routePlaceholder.cloneNode(true));
-  else {
-    const placeholder = document.createElement('div');
-    placeholder.className = 'demo-placeholder';
-    const orbs = document.createElement('div');
-    orbs.className = 'demo-orbs';
-    orbs.setAttribute('aria-hidden', 'true');
-    for (let i = 0; i < 3; i++) orbs.append(document.createElement('i'));
-    const heading = document.createElement('strong');
-    heading.textContent = demos[demo].name;
-    const description = document.createElement('p');
-    description.textContent = demos[demo].description;
-    placeholder.append(orbs, heading, description);
-    stage.append(placeholder);
+  stage.hidden = !active;
+  stopButton.hidden = !active;
+  playButton.hidden = active;
+  if (!active) {
+    demoState.textContent = scene.name + ' is ready to play.';
+    if (focus) playButton.focus({ preventScroll: true });
+    return;
   }
-  playButton.hidden = false;
-  stopButton.hidden = true;
-  document.querySelector('#demo-state').textContent = 'Ready when you are. No account or install.';
-}
-document.querySelectorAll('[data-demo]').forEach((button) =>
-  button.addEventListener('click', () => {
-    demo = button.dataset.demo;
-    document
-      .querySelectorAll('[data-demo]')
-      .forEach((control) => control.setAttribute('aria-pressed', String(control === button)));
-    stopDemo();
-  }),
-);
-playButton.addEventListener('click', () => {
   document.querySelector('#tour').pause();
   const frame = document.createElement('iframe');
-  frame.title = `${demos[demo].name} reference demo`;
+  frame.title = scene.name + ' reference demo';
   frame.setAttribute('sandbox', 'allow-scripts');
   frame.referrerPolicy = 'no-referrer';
-  frame.src = `demos/${demos[demo].file}`;
-  stage.replaceChildren(frame);
-  playButton.hidden = true;
-  stopButton.hidden = false;
-  document.querySelector('#demo-state').textContent =
-    `${demos[demo].name} running. Use the controls in the demo. Stop closes it.`;
-  stopButton.focus();
+  frame.src = playButton.href;
+  if (focus) frame.addEventListener('load', () => frame.focus({ preventScroll: true }), { once: true });
+  stage.append(frame);
+  demoState.textContent = scene.name + ' opened. Use Stop demo to close it.';
+}
+demoButtons.forEach((button) =>
+  button.addEventListener('click', () => {
+    if (demo === button.dataset.demo) return;
+    demo = button.dataset.demo;
+    const scene = demos[demo];
+    demoButtons.forEach((item) => item.setAttribute('aria-pressed', String(item === button)));
+    for (const field of ['kind', 'question', 'tip', 'check', 'judge']) {
+      document.querySelector('#case-' + field).textContent = scene[field];
+    }
+    playButton.href = 'demos/' + scene.id + '.html';
+    playButton.querySelector('img').src = 'demos/' + scene.id + '.svg';
+    playButton.querySelector('span').lastChild.textContent = 'Play ' + scene.name.toLowerCase();
+    document.querySelector('#case-file').href =
+      'https://github.com/RasputinKaiser/OpenEval/blob/main/cases/visual-code/visual-' +
+      scene.id +
+      '.case.json';
+    document.querySelector('#demo-full').href = playButton.href;
+    showDemo(!stage.hidden);
+  }),
+);
+playButton.addEventListener('click', (event) => {
+  if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+  event.preventDefault();
+  showDemo(true, event.detail === 0);
 });
-stopButton.addEventListener('click', () => {
-  stopDemo();
-  playButton.focus();
-});
+stopButton.addEventListener('click', () => showDemo(false, true));
 
 // Playback and downloads still work with JavaScript disabled.
 const film = document.querySelector('#tour');

@@ -49,6 +49,11 @@ const demos = ['map-route-planner-v2.html', 'kinetic-marble-lab.html', 'firefly-
 fs.mkdirSync(path.join(out, 'demos'), { recursive: true });
 for (const name of demos) {
   const original = fs.readFileSync(path.join(root, 'cases/visual-code/reference', name), 'utf8');
+  // Use the real scene as a poster. Loading the page never starts a simulation.
+  const illustration = original.match(/<svg id="landscape"[\s\S]*?<\/svg>/)?.[0];
+  if (!illustration) throw new Error('Missing demo poster in ' + name);
+  const poster = illustration.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" ');
+  fs.writeFileSync(path.join(out, 'demos', name.replace('.html', '.svg')), poster);
   const policy = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">`;
   const protectedDocument = original.replace(/(<html[^>]*>)/i, '$1' + policy);
   if (protectedDocument === original) throw new Error(`Missing HTML root in demo ${name}`);

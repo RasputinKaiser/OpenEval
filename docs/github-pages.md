@@ -27,12 +27,12 @@ Check the following before publishing.
 1. Select a week with the mouse, arrow keys, Home and End. Search for `tide`, step through both results, try a query with no matches and clear it. Check that a hit in a note or tool result opens the right view.
 2. Switch themes, check a narrow phone layout, and try opening and dismissing the mobile menu from the keyboard. Check the layout with reduced motion.
 3. Open each full-size screenshot, play a film chapter and compare the installation command to the README.
-4. Select an evaluation, filter for failures, inspect an attempt, then close the dialog with Escape. Run a reference demo and stop it.
+4. Select an evaluation, filter for failures, inspect an attempt, then close the dialog with Escape. Try the first route attempt on Baseline and Prompt revision. Jump to the reference, change scenes and stop playback.
 
 ## Publish
 
 The build reads the package version and case count, then copies an explicit list of assets into `.pages-dist/`. Manrope and Fraunces are self-hosted Latin variable fonts from Fontsource. Their SIL Open Font Licenses travel with the fonts in `site/fonts/`. The build gives CSS and JavaScript a content revision.
 
-The checks compare the released film, poster and gallery images against reviewed SHA-256 hashes. Review new media before updating the hashes. Keep local databases, personal transcripts, environment files, production notes and raw captures outside the artifact. A playable reference loads in a sandboxed iframe only on request. Switching or stopping the demo removes its frame.
+The checks compare the released film, poster and gallery images against reviewed SHA-256 hashes. Review new media before updating the hashes. Keep local databases, personal transcripts, environment files, production notes and raw captures outside the artifact. A playable reference loads in a sandboxed iframe only on request. Switching a running demo replaces that one frame. Stop removes it. The build extracts a static SVG from each reference for the poster, so previewing a scene starts no simulation.
 
 [GitHub Pages](../.github/workflows/pages.yml) builds the site for pull requests and deploys relevant changes on `main` through the `github-pages` environment. After deployment, check the public page and its assets under the `/OpenEval/` project path. Keep the canonical URL, social cards, sitemap, robots file and 404 links in sync if that path changes.

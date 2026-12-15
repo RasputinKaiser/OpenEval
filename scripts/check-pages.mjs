@@ -65,12 +65,18 @@ console.log(
   `Pages checks passed: ${allowed.length} allowlisted entries, links, anchors, release substitutions, example provenance.`,
 );
 
-assert.deepEqual(fs.readdirSync(path.join(out, 'demos')).sort(), [
-  'firefly-garden.html',
-  'kinetic-marble-lab.html',
-  'map-route-planner-v2.html',
-]);
-for (const name of fs.readdirSync(path.join(out, 'demos'))) {
+const demoNames = ['firefly-garden', 'kinetic-marble-lab', 'map-route-planner-v2'];
+const demoRoot = path.join(out, 'demos');
+assert.deepEqual(
+  fs.readdirSync(demoRoot).sort(),
+  demoNames.flatMap((id) => [id + '.html', id + '.svg']).sort(),
+);
+for (const id of demoNames) {
+  const name = id + '.html';
+  const poster = fs.readFileSync(path.join(demoRoot, id + '.svg'), 'utf8');
+  assert.match(poster, /id="landscape"/);
+  assert.doesNotMatch(poster, /<script|<foreignObject|\son\w+=|href="(?!#)/i);
+  assert.ok(fs.existsSync(path.join(root, 'cases/visual-code', 'visual-' + id + '.case.json')));
   const demo = fs.readFileSync(path.join(out, 'demos', name), 'utf8');
   assert.ok(demo.includes('Content-Security-Policy'), 'Reference demos require a network-restricting policy');
   assert.ok(demo.includes("connect-src 'none'"), 'Demo network requests must be blocked');

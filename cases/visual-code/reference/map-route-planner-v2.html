@@ -1,7 +1,497 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Interactive Field Route</title><style>*{box-sizing:border-box}body{margin:0;padding:24px;background:#10141e;color:#f1f4ff;font:14px system-ui}main{max-width:880px;margin:auto}h1{font-size:clamp(25px,4vw,38px);letter-spacing:-.04em;margin:8px 0}p{color:#b1bfd5;line-height:1.6}.eyebrow{font-size:11px;letter-spacing:.15em;color:#9bbaff}.card{background:#192233;border:1px solid #ffffff20;border-radius:16px;padding:18px;margin-top:18px}button{min-height:44px;padding:8px 14px;border:1px solid #ffffff25;border-radius:8px;background:#26344b;color:#eef4ff;cursor:pointer;transition:background .15s,transform .15s}button:hover{background:#354a69}button:active{transform:scale(.96)}button[aria-pressed=true]{border-color:#a6baff;background:#334778}button:focus-visible{outline:2px solid #acd9ff;outline-offset:3px}.controls{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}.number{font-variant-numeric:tabular-nums}small{color:#b1bfd5}@media(max-width:500px){body{padding:14px}.card{padding:12px}}@media(prefers-reduced-motion:reduce){*{transition:none!important}}</style><main><div class="eyebrow">FIELD NOTES / INTERACTIVE ROUTE</div><h1>OpenEval Field Route</h1><p>Five stops through an imagined field station. Choose a landmark, step through the route, or watch the tour.</p><section class="card" aria-label="Field route map"><svg viewBox="0 0 640 180" role="img" aria-label="Route: Start to Signal bridge to Memory grove to Watchtower to Finish" style="width:100%;max-height:200px"><path d="M40 140 L180 45 L320 115 L460 35 L600 120" fill="none" stroke="#91b5df" stroke-width="4" stroke-dasharray="8 5"/><g fill="#aac9ff" stroke="#192233" stroke-width="5"><circle cx="40" cy="140" r="12"/><circle cx="180" cy="45" r="12"/><circle cx="320" cy="115" r="12"/><circle cx="460" cy="35" r="12"/><circle cx="600" cy="120" r="12"/></g></svg><div class="controls" aria-label="Choose current landmark"><button data-stop="0" aria-pressed="false">1 · Start</button><button data-stop="1" aria-pressed="false">2 · Signal bridge</button><button data-stop="2" aria-pressed="false">3 · Memory grove</button><button data-stop="3" aria-pressed="false">4 · Watchtower</button><button data-stop="4" aria-pressed="false">5 · Finish</button></div><p>Legend: numbered stops show route order; the selected button marks your position.</p></section><section class="card" aria-live="polite"><small>Current position</small><h2 id="position" class="number">1 / 5 · Start</h2><div style="height:8px;background:#ffffff15;border-radius:8px;overflow:hidden"><div id="progress" style="height:100%;width:20%;background:#95e6d0"></div></div><p id="next-action">Next: Signal bridge</p></section><div class="controls"><button id="next">Next landmark</button><button id="reset">Reset route</button><button id="tour">Watch route</button></div><p><small>Reference solution · not an agent result.</small></p></main><script>const stops=['Start','Signal bridge','Memory grove','Watchtower','Finish'];let index=0,tour=null;
-function state(){return {index,label:stops[index],next:index===4?null:stops[index+1],complete:index===4};}
-function render(){document.querySelectorAll('[data-stop]').forEach(b=>{const current=Number(b.dataset.stop)===index;b.setAttribute('aria-pressed',String(current));b.setAttribute('aria-current',current?'step':'false');});document.querySelector('#position').textContent=(index+1)+' / 5 · '+stops[index];document.querySelector('#next-action').textContent=index===4?'Route complete. You reached the evidence garden.':'Next: '+stops[index+1];document.querySelector('#progress').style.width=((index+1)/5*100)+'%';document.querySelector('#next').disabled=index===4;}
-function select(i){if(!Number.isInteger(i)||i<0||i>=stops.length)throw new RangeError('Unknown stop');index=i;render();return state();}
-function next(){return select(Math.min(4,index+1));}function reset(){if(tour){clearInterval(tour);tour=null;}document.querySelector('#tour').textContent='Watch route';return select(0);}
-window.evaluationDemo={select,next,reset,getState:state};
-document.querySelectorAll('[data-stop]').forEach(b=>b.onclick=()=>select(Number(b.dataset.stop)));document.querySelector('#next').onclick=next;document.querySelector('#reset').onclick=reset;document.querySelector('#tour').onclick=()=>{if(tour){clearInterval(tour);tour=null;document.querySelector('#tour').textContent='Watch route';return;}reset();document.querySelector('#tour').textContent='Stop tour';tour=setInterval(()=>{next();if(index===4){clearInterval(tour);tour=null;document.querySelector('#tour').textContent='Watch route';}},1100);};render();</script></html>
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Interactive Field Route</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #f7eed7;
+        color: #243f38;
+        font:
+          15px/1.4 system-ui,
+          sans-serif;
+      }
+      main {
+        max-width: 1050px;
+        margin: auto;
+      }
+      header,
+      footer,
+      .row,
+      .controls {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      header,
+      footer {
+        padding: 12px clamp(12px, 3vw, 24px);
+        justify-content: space-between;
+      }
+      header {
+        background: #183e37;
+        color: #fff6d9;
+      }
+      h1,
+      h2 {
+        font:
+          600 clamp(20px, 3vw, 28px) / 1.12 Georgia,
+          serif;
+        letter-spacing: -0.025em;
+        margin: 0;
+      }
+      header span {
+        font:
+          bold 11px ui-monospace,
+          monospace;
+        letter-spacing: 0.11em;
+        color: #e9cc8b;
+      }
+      .map {
+        width: 100%;
+        position: relative;
+        aspect-ratio: 900/400;
+        max-height: max(235px, calc(100dvh - 133px));
+        min-height: 185px;
+        isolation: isolate;
+        background: #ecd8a8;
+        overflow: hidden;
+      }
+      svg {
+        display: block;
+        width: 100%;
+        height: 100%;
+        position: absolute;
+        inset: 0;
+      }
+      button {
+        min-height: 44px;
+        font: 650 14px system-ui;
+        cursor: pointer;
+        color: inherit;
+        background: transparent;
+        border: 1px solid #24433566;
+        border-radius: 7px;
+        padding: 0 13px;
+        touch-action: manipulation;
+      }
+      button:focus-visible {
+        outline: 3px solid #a43112;
+        outline-offset: 3px;
+      }
+      button:hover {
+        background: #e7d7ac;
+      }
+      button:disabled {
+        opacity: 0.55;
+        cursor: default;
+      }
+      .map button {
+        display: grid;
+        place-items: center;
+        position: absolute;
+        top: var(--y);
+        left: var(--x);
+        transform: translate(-50%, -50%);
+        width: 44px;
+        padding: 0;
+        border: 0;
+        background: none;
+        z-index: 2;
+      }
+      .map button span {
+        border: 2px solid #fffee9;
+        box-shadow: 0 1px 4px #20302580;
+        background: #183e37;
+        color: #fffee9;
+        font-variant-numeric: tabular-nums;
+        width: 30px;
+        line-height: 26px;
+        border-radius: 50%;
+        transition: transform 0.2s;
+      }
+      .map button[aria-pressed='true'] span {
+        background: #bd3c13;
+        outline: 2px solid #923014;
+        transform: scale(1.18);
+      }
+      .map button:hover span {
+        transform: scale(1.14);
+      }
+      .map button::after {
+        content: attr(data-name);
+        position: absolute;
+        top: 100%;
+        background: #fff8e3;
+        color: #243f38;
+        font-size: clamp(11px, 1.7vw, 14px);
+        border-radius: 3px;
+        white-space: nowrap;
+        padding: 2px 5px;
+        box-shadow: 0 1px 2px #334b2f36;
+      }
+      .map button[aria-current='step']::after {
+        background: #973314;
+        color: white;
+      }
+      #trail use {
+        transition: opacity 0.4s;
+      }
+      #still {
+        display: none;
+      }
+      footer {
+        flex-wrap: wrap;
+      }
+      .controls {
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+      #next {
+        background: #183e37;
+        color: #fff9df;
+        border: 0;
+      }
+      #next:hover {
+        background: #2e5d4d;
+      }
+      #position {
+        font-size: clamp(19px, 3vw, 24px);
+      }
+      #next-action {
+        margin: 4px 0 0;
+        font-size: 14px;
+      }
+      #progress {
+        height: 4px;
+        width: 20%;
+        background: #bd3c13;
+        transition: width 0.4s;
+      }
+      .track {
+        background: #dcccaa;
+      }
+      @media (max-width: 610px) {
+        header span {
+          font-size: 10px;
+          letter-spacing: 0.03em;
+        }
+        footer {
+          gap: 10px;
+          padding: 10px 12px;
+        }
+        .controls {
+          flex: 1 0 100%;
+          display: grid;
+          grid-template-columns: 1fr 1.3fr 0.8fr;
+        }
+        .controls button {
+          padding: 0 3px;
+          font-size: 13px;
+        }
+        .map button::after {
+          font-size: 11px;
+          padding: 2px 3px;
+        }
+        .map button:nth-of-type(4)::after {
+          bottom: 100%;
+          top: auto;
+        }
+        .map {
+          min-height: 211px;
+          max-height: 245px;
+        }
+        #position {
+          font-size: 19px;
+        }
+      }
+      @media (max-width: 350px) {
+        header span {
+          display: none;
+        }
+        .map button:first-of-type::after {
+          left: 5px;
+        }
+        .map button:last-of-type::after {
+          right: 5px;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        * {
+          transition: none !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Field route</h1>
+        <span>ALPINE SURVEY &nbsp; / &nbsp; 05 STOPS</span>
+      </header>
+      <section class="map" aria-label="Choose a landmark">
+        <svg id="landscape" viewBox="0 0 900 400" preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <pattern id="grid" width="60" height="60" patternUnits="userSpaceOnUse">
+              <path d="M60 0H0V60" fill="none" stroke="#5a7558" opacity=".23" stroke-width="1.6" />
+            </pattern>
+            <g id="fir">
+              <path fill="#365a46" d="M0-31l-6 14h3l-7 11h4l-6 7H12L6-6h4L3-17h3Z" />
+              <path stroke="#644e33" stroke-width="2" d="M0-12V5" />
+              <path fill="#63815a" d="M0-29l-6 12h3l-6 10h4l-6 7L0-4Z" />
+            </g>
+            <g id="copse">
+              <use href="#fir" transform="translate(-16 0) scale(.8)" />
+              <use href="#fir" transform="translate(7 -4) scale(1.2)" />
+              <use href="#fir" transform="translate(27 8) scale(.9)" />
+              <use href="#fir" transform="translate(2 15) scale(1.05)" />
+            </g>
+            <g id="woods">
+              <use href="#copse" />
+              <use href="#copse" transform="translate(58 -11) scale(.87)" />
+              <use href="#copse" transform="translate(25 29) scale(1.23)" />
+              <use href="#fir" transform="translate(80 23) scale(1.23)" />
+            </g>
+            <g id="peak">
+              <path fill="#917957" d="M-118 9L-55-56 -41-49 0-110 48-47 61-54 109 3 45-4 16 4 -29-3Z" />
+              <path fill="#ccb17b" d="M-118 9l63-62 11 10 44-66L-26-38 -9-48 -28-4 -52-23 -74 0Z" />
+              <path fill="#fff6d7" d="M-47-48L0-110 42-55 14-70 17-50 -7-77 -25-49 -26-59Z" />
+              <path
+                fill="none"
+                stroke="#635d43"
+                stroke-width="2"
+                opacity=".7"
+                d="M12-45l19 29m-3-23 16 23m-5-15 9 13m-53-15L-15-8M-49-32l-20 20M-30-31l-6 13"
+              />
+            </g>
+            <g id="ridge">
+              <path
+                fill="none"
+                stroke="#ad8e5b"
+                stroke-width="1.7"
+                d="M0 0C45-44 70 11 145-13S250 2 305-29M1 8C45-36 73 18 145-4S255 10 305-18M1 18C52-26 81 30 145 6S257 24 305-8"
+              />
+            </g>
+            <path id="a" d="M81 256C114 218 164 267 178 212S251 212 261 136" />
+            <path id="b" d="M261 136C268 99 325 99 352 149S345 240 395 234Q431 229 450 256" />
+            <path id="c" d="M450 256C465 294 528 258 516 215S521 169 560 162Q621 148 639 112" />
+            <path id="d" d="M639 112C666 64 730 117 710 157S732 225 766 198Q795 162 819 212" />
+            <g id="path">
+              <use href="#a" />
+              <use href="#b" />
+              <use href="#c" />
+              <use href="#d" />
+            </g>
+            <path id="river" d="M430-16C437 69 317 36 306 91S253 102 240 174 197 241 245 280 372 294 330 429" />
+          </defs>
+          <path fill="#efdcb0" d="M0 0H900V400H0Z" />
+          <path
+            fill="#b7c58c"
+            d="M0 91Q130 62 184 124T364 179Q455 111 503 187T578 243Q696 286 752 167T900 56V400H0Z"
+          />
+          <path
+            fill="#91ab76"
+            d="M0 184Q58 160 109 183T222 124Q183 205 164 218T0 306ZM345 257Q456 173 491 195T630 303Q802 289 900 255V400H371Z"
+          />
+          <g opacity=".58">
+            <use href="#ridge" x="-32" y="155" />
+            <use href="#ridge" transform="translate(460 330) rotate(4)" />
+            <use href="#ridge" transform="translate(282 373) rotate(176)" />
+            <use href="#ridge" transform="translate(615 24) rotate(8)" />
+          </g>
+          <path
+            fill="#6ba6a7"
+            stroke="#fbefd2"
+            stroke-width="6"
+            d="M930 12Q832 65 874 134T801 269Q691 279 759 328T652 413H930Z"
+          />
+          <use href="#river" fill="none" stroke="#fbefd2" stroke-width="27" />
+          <use href="#river" fill="none" stroke="#6399a1" stroke-width="20" />
+          <use href="#river" fill="none" stroke="#bbe0cf" stroke-width="2.5" stroke-dasharray="24 10 4 12" />
+          <use href="#peak" transform="translate(214 82) scale(.71)" />
+          <use href="#peak" x="108" y="119" />
+          <use href="#peak" transform="translate(572 99) scale(.75)" />
+          <use href="#peak" transform="translate(494 124) scale(.98)" />
+          <path fill="url(#grid)" d="M0 0H900V400H0Z" />
+          <use href="#woods" x="32" y="167" />
+          <use href="#woods" x="360" y="328" />
+          <use href="#woods" x="434" y="185" />
+          <use href="#woods" x="5" y="356" />
+          <use href="#woods" x="596" y="226" />
+          <use href="#woods" x="693" y="353" />
+          <use href="#copse" x="850" y="121" />
+          <use href="#copse" x="171" y="312" />
+          <use href="#copse" x="550" y="368" />
+          <use href="#fir" x="775" y="145" />
+          <g transform="translate(261 136) rotate(25)">
+            <rect
+              x="-46"
+              y="-13"
+              width="92"
+              height="26"
+              rx="3"
+              fill="#9e623c"
+              stroke="#64361e"
+              stroke-width="3"
+            />
+            <path d="M-42 0H43" stroke="#eab879" stroke-width="19" stroke-dasharray="5 2" />
+          </g>
+          <g transform="translate(639 102)" stroke="#50331c" stroke-width="4">
+            <path d="M-20 8l9-58h22L21 8M-14-41l29 34m0-34-29 34" fill="none" />
+            <path d="M-19-64H19V-44H-19Z" fill="#f1bd5b" />
+            <path d="M-26-64L0-82 26-64Z" fill="#bc492d" />
+          </g>
+          <g fill="#355144" font-family="Georgia,serif" letter-spacing="3" font-size="15" font-style="italic">
+            <text x="17" y="31">North Ridge</text>
+            <text x="535" y="305">Fern Basin</text>
+          </g>
+          <g transform="translate(817 57)" fill="#224038">
+            <path d="M0-25L10 14 0 7 -10 14Z" />
+            <text y="-32" text-anchor="middle" font-family="serif" font-size="15">N</text>
+          </g>
+          <g stroke-linecap="round" fill="none">
+            <use href="#path" stroke="#fff7d9" stroke-width="10" />
+            <use href="#path" stroke="#704729" stroke-width="4" stroke-dasharray="7 9" />
+            <g id="trail" stroke="#be431f" stroke-width="6">
+              <use href="#a" opacity="0" />
+              <use href="#b" opacity="0" />
+              <use href="#c" opacity="0" />
+              <use href="#d" opacity="0" />
+            </g>
+          </g>
+          <g id="still" fill="#153c37" stroke="#fffbe5" stroke-width="3">
+            <circle cx="81" cy="256" r="19" fill="#ba3c14" />
+            <circle cx="261" cy="136" r="19" />
+            <circle cx="450" cy="256" r="19" />
+            <circle cx="639" cy="112" r="19" />
+            <circle cx="819" cy="212" r="19" />
+            <g
+              fill="#fff"
+              stroke="none"
+              text-anchor="middle"
+              font-family="system-ui"
+              font-size="17"
+              font-weight="700"
+            >
+              <text x="81" y="262">1</text>
+              <text x="261" y="142">2</text>
+              <text x="450" y="262">3</text>
+              <text x="639" y="118">4</text>
+              <text x="819" y="218">5</text>
+            </g>
+          </g>
+        </svg>
+        <button
+          data-stop="0"
+          style="--x: 9%; --y: 64%"
+          aria-label="1 · Start"
+          data-name="Start"
+          aria-pressed="true"
+          aria-current="step"
+        >
+          <span>1</span>
+        </button>
+        <button
+          data-stop="1"
+          style="--x: 29%; --y: 34%"
+          aria-label="2 · Signal bridge"
+          data-name="Signal bridge"
+        >
+          <span>2</span>
+        </button>
+        <button data-stop="2" style="--x: 50%; --y: 64%" aria-label="3 · Memory grove" data-name="Memory grove">
+          <span>3</span>
+        </button>
+        <button data-stop="3" style="--x: 71%; --y: 28%" aria-label="4 · Watchtower" data-name="Watchtower">
+          <span>4</span>
+        </button>
+        <button data-stop="4" style="--x: 91%; --y: 53%" aria-label="5 · Finish" data-name="Finish">
+          <span>5</span>
+        </button>
+      </section>
+      <div class="track"><div id="progress"></div></div>
+      <footer>
+        <div aria-live="polite">
+          <h2 id="position">1 / 5 · Start</h2>
+          <p id="next-action">Next stop — Signal bridge</p>
+        </div>
+        <div class="controls">
+          <button id="next">Next stop</button><button id="tour">Watch route</button
+          ><button id="reset">Reset</button>
+        </div>
+      </footer>
+    </main>
+    <script>
+      const stops = ['Start', 'Signal bridge', 'Memory grove', 'Watchtower', 'Finish'];
+      const el = (id) => document.getElementById(id);
+      const landmarks = document.querySelectorAll('[data-stop]');
+      const segments = document.querySelectorAll('#trail use');
+      let index = 0,
+        tour = null;
+      function state() {
+        return { index, label: stops[index], next: stops[index + 1] ?? null, complete: index === 4 };
+      }
+      function stopTour() {
+        if (tour !== null) clearInterval(tour);
+        tour = null;
+        el('tour').textContent = 'Watch route';
+      }
+      function move(i) {
+        if (!Number.isInteger(i) || i < 0 || i >= stops.length) throw new RangeError('Unknown stop');
+        index = i;
+        if (index === 4) stopTour();
+        landmarks.forEach((button, n) => {
+          button.setAttribute('aria-pressed', String(n === index));
+          button.setAttribute('aria-current', n === index ? 'step' : 'false');
+        });
+        segments.forEach((segment, n) => segment.setAttribute('opacity', n < index ? '1' : '0'));
+        el('position').textContent = index + 1 + ' / 5 · ' + stops[index];
+        el('next-action').textContent =
+          index === 4 ? 'Route complete. Reset to walk it again.' : 'Next stop — ' + stops[index + 1];
+        el('progress').style.width = 20 + index * 20 + '%';
+        el('next').disabled = index === 4;
+        return state();
+      }
+      function select(i) {
+        stopTour();
+        return move(i);
+      }
+      function next() {
+        return select(Math.min(4, index + 1));
+      }
+      function reset() {
+        return select(0);
+      }
+      window.evaluationDemo = { select, next, reset, getState: state };
+      landmarks.forEach((button, i) => {
+        button.onclick = () => select(i);
+        button.onkeydown = (event) => {
+          const to = { ArrowLeft: Math.max(i - 1, 0), ArrowRight: Math.min(i + 1, 4), Home: 0, End: 4 }[
+            event.key
+          ];
+          if (to === undefined) return;
+          event.preventDefault();
+          select(to);
+          landmarks[to].focus();
+        };
+      });
+      el('next').onclick = next;
+      el('reset').onclick = reset;
+      el('tour').onclick = () => {
+        if (tour !== null) {
+          stopTour();
+          return;
+        }
+        reset();
+        el('tour').textContent = 'Stop tour';
+        tour = setInterval(() => move(Math.min(4, index + 1)), 1750);
+      };
+      reset();
+    </script>
+  </body>
+</html>
