@@ -64,7 +64,12 @@ type PlaygroundApi = {
 async function loadScene(id: string) {
   const vm = await import('node:vm');
   const html = await fs.readFile('cases/visual-code/reference/' + id + '.html', 'utf8');
-  const script = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/gi)].map((m) => m[1]).join('\n');
+  // Parse the same standalone document that the local preview displays.
+  const { parse } = require('next/dist/compiled/node-html-parser');
+  const scripts = parse(html).querySelectorAll('script');
+  assert.equal(scripts.length, 1, id + ' must have a single inline simulation');
+  assert.ok(!scripts[0].hasAttribute('src'));
+  const script = scripts[0].rawText;
   const nodes = new Map<string, any>();
   const noop = () => {};
   function get(key: string) {
