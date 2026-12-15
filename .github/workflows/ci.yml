@@ -37,17 +37,12 @@ jobs:
           node-version-file: .nvmrc
       # These scripts must work before any dependency installation.
       - run: node --test tests/setup.test.ts tests/startup.test.ts
-
-  native-archive:
-    name: Native archive (macOS)
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-      - run: npm ci
-      - run: node --import tsx --test tests/transcript-archive.test.ts
+      # Reuse the macOS runner. Startup coverage stays dependency-free on every OS.
+      - name: Clean install for native archive tests
+        if: runner.os == 'macOS'
+        run: npm ci
+      - name: Native archive (macOS)
+        if: runner.os == 'macOS'
+        run: node --import tsx --test tests/transcript-archive.test.ts
         env:
           OPENEVAL_DATA_ROOT: .test-data
