@@ -34,6 +34,44 @@ test("opening saved history and waiting for its refresh reads disk once, even wh
   assert.equal(reads, 1);
 });
 
+test("delayed history startup reuses both foreground reads and still forces the next reconciliation", async t => {
+  const { startHistoryService } = await import("../lib/collection/history-service");
+  const { serviceState } = await import("../lib/collection/engine-status");
+  const { quickDashboard } = await import("../lib/collection/quick-dashboard");
+  const { quickTelemetry } = await import("../lib/collection/quick-telemetry");
+  const { telemetryQuery } = await import("../lib/collection/session-telemetry");
+  const state = serviceState();
+  const previous = { ...state };
+  t.after(() => { Object.assign(state, previous); });
+
+  // Keep the production projection keys, expiry and coalescing. Replace only
+  // the workers and the on-disk snapshots with deterministic input.
+  const read = RefreshWindow.prototype.get;
+  const loads = new Map<string, number>();
+  t.mock.method(RefreshWindow.prototype, "get", function (this: RefreshWindow<unknown>,
+    key: string, _load: unknown, _saved: unknown, ...flags: boolean[]) {
+    return read.call(this, key, async () => {
+      loads.set(key, (loads.get(key) ?? 0) + 1);
+      return { data: { totalParsedSessions: 2 }, population: 2 };
+    }, () => undefined, ...flags);
+  });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const stop = startHistoryService();
+  t.after(stop);
+  await Promise.all([quickDashboard(false), quickTelemetry(telemetryQuery.parse({ days: "30" }))]);
+  assert.deepEqual([...loads.values()], [1, 1]);
+  t.mock.timers.tick(800);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(state.cycles, 1);
+  assert.deepEqual([...loads.values()], [1, 1], "fresh foreground work must satisfy startup");
+
+  state.completedAt = 0;
+  t.mock.timers.tick(5000);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(state.cycles, 2);
+  assert.deepEqual([...loads.values()], [2, 2], "the next watcher cycle must reconcile both views");
+});
+
 test("a waiting reader without previous evidence gets the real failure", async () => {
   const reports = new RefreshWindow<number>(6000);
   await assert.rejects(reports.get("new", async () => { throw Error("scan stopped"); },

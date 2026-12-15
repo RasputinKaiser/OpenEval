@@ -66,14 +66,18 @@ export function startHistoryService(standalone = false) {
         state.phase = "watching";
         return;
       }
+      // The first embedded tick runs after a delay. A page may already have
+      // reconciled one or both views. Await any work in flight or still fresh
+      // in this process. Standalone runs, retries and later ticks still rescan.
+      const force = standalone || state.startedAt !== 0;
       state.phase = "refreshing";
       state.startedAt = Date.now();
       // Refresh in sequence so both readers can use the same file journals.
-      const dashboard = await quickDashboard(false, true, true);
+      const dashboard = await quickDashboard(false, force, true);
       if (stopped) return;
       const report = await quickTelemetry(
         telemetryQuery.parse({ days: "30" }),
-        true,
+        force,
         true,
       );
       if (dashboard.refreshError || report.failed)
