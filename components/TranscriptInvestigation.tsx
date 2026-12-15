@@ -10,7 +10,7 @@ import type { Investigation, InvestigationMode } from "@/lib/replay/investigate"
 import { useDebouncedValue } from "@/lib/use-debounced-value";
 import { useRedactedShow } from "@/lib/use-redaction";
 import { HighlightText, RecordedSearchLinks } from "./TranscriptSearch";
-import { literalPattern } from "@/lib/live/reader-text";
+import { termPattern } from "@/lib/live/reader-text";
 import { fmtDuration, fmtInt, fmtTime } from "@/lib/format";
 
 const views = { all: "All events", prompts: "Your prompts", chat: "Conversation", tools: "Tools", errors: "Errors", slow: "Slowest calls" };
@@ -134,9 +134,7 @@ function InvestigationPanel({ sourceId, sessionId, initial, initialTool, initial
   const redactionFields = useMemo(() => [tool, ...[...data?.hits ?? [], ...data?.context ?? []].flatMap((e) => [e.label, e.preview])], [data, tool]);
   const { show } = useRedactedShow(redactionFields, { secrets: true });
   const matchPattern = useMemo(() => {
-    if (!q) return;
-    const literals = [...(data?.terms ?? [q])].sort((a, b) => b.length - a.length);
-    return new RegExp(literals.map(t => literalPattern(t).source).join("|"), "giu");
+    return termPattern(data?.terms ?? [q]);
   }, [data?.terms, q]);
   const highlight = (value: string) => <HighlightText text={show(value)} query={matchPattern ?? ""} />;
   const selectMode = (v: InvestigationMode) => {

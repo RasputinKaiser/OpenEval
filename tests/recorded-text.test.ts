@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { searchTerms } from "../lib/live/reader-text";
+import { savedMatches, savedWindow, searchTerms } from "../lib/live/reader-text";
 import { recordScanner, recordSize } from "../lib/live/recorded-text";
 import {
   parseTranscriptRecords,
@@ -32,6 +32,31 @@ function read(
   );
   return probe.result();
 }
+test("saved matches prefer the full phrase, then mark every alternative at its own position", () => {
+  const repeated = "Night ferry" + " longer ".repeat(200) + "ferry only. Night ferry";
+  const exact = savedMatches(repeated, "night ferry");
+  assert.equal(exact.split, false);
+  assert.deepEqual(exact.offsets, [0, 11, repeated.length - 11, repeated.length]);
+  const separate = savedMatches("Ferry by day. Departures by night.", "night ferry");
+  assert.equal(separate.split, true);
+  assert.deepEqual(separate.offsets, [0, 5, 28, 33]);
+  assert.deepEqual(savedMatches("Ferry by day", "ferr*").offsets, [0, 4]);
+  assert.deepEqual(savedMatches("a+b and (a)", "a+b (a)").offsets, [0, 3, 8, 11]);
+  assert.deepEqual(savedMatches("no visible match", "*").offsets, []);
+  assert.deepEqual(savedMatches("x".repeat(32000), "x").offsets.slice(-2), [31999, 32000]);
+});
+
+test("navigation keeps a complete selected occurrence, including near emoji and section ends", () => {
+  for (const length of [0, 1, 179, 180, 181, 1000, 31000]) {
+    const text = "🌊".repeat(length) + "x" + "a".repeat(512) + "🌊".repeat(500);
+    const at = text.indexOf("a"), end = at + 512;
+    const { before, after } = savedWindow(text, at, end);
+    assert.ok(0 <= before && before <= at && after >= end && after <= text.length);
+    assert.ok(!/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/.test(text.slice(before, after)));
+    assert.equal(text.slice(0, before) + text.slice(before, after) + text.slice(after), text);
+  }
+});
+
 test("recorded reasoning and prose retain their own addresses through long matches", () => {
   const records = [
     {
