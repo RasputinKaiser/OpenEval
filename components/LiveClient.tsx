@@ -514,6 +514,7 @@ export default function LiveClient({ initialData, error: initialError, getTransc
       <div className="grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1.8fr)]">
         <ModelPanel data={data} />
         <SessionTable
+          harness={data.sourceHarness}
           sessions={visibleSessions}
           totalCount={data.sessions.length}
           viewKey={`${filter}\u0000${sort}\u0000${debouncedSearch}`}

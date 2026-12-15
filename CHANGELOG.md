@@ -6,6 +6,7 @@ All notable public changes to OpenEval are recorded here.
 
 - Load routes on demand at startup. Collection and Telemetry share scans and preserve the last successful view if a refresh fails.
 - Search saved excerpts in Collection and return to the specific match you opened. Check individual terms across events or send the phrase to the full transcript or recorded notes.
+- Open the selected Live session, jump to recorded notes and errors, and follow the same conversation into the full reader. Large JSONL logs now stream into search and the Live preview.
 - Find notes and tools in the reader. Switch between evaluations and check the evidence behind a score.
 - Reopen layout findings at the measured width and text size in Diagnostics.
 - Try the [interactive tour](https://rasputinkaiser.github.io/OpenEval/#explore) and [watch Glass](https://rasputinkaiser.github.io/OpenEval/#film).

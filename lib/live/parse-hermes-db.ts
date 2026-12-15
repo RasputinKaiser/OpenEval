@@ -384,8 +384,7 @@ export function parseHermesDbSource(files: Array<{ file: string; mtime: number; 
  * in this DB.
  */
 export function resolveHermesDbSessionDetail(file: string, sessionId: string, projectDir: string): LiveSession | null {
-  const sessions = parseHermesDbSessions(file, Date.now());
-  const summary = sessions.find((s) => s.sessionId === sessionId);
+  const summary = parseHermesDbSessions(file, Date.now(), undefined, sessionId)[0];
   if (!summary) return null;
   const records = hermesDbMessagesToRecords(file, sessionId);
   if (records.length === 0) return summary;

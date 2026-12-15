@@ -26,7 +26,7 @@ test("Copilot session messages are distinct from stream deltas",()=>{
   assert.equal(eventSummary("f",lines,500,Date.now(),"copilot")?.sessionId,"c");
   assert.deepEqual(parseTranscriptRecords(lines,{fields:eventFields("copilot")}).turns.filter(x=>x.role==="assistant"||x.role==="user").map(x=>x.role),["user","assistant"]);
 });
-test("OpenCode binds the selected session and ignores duplicated step totals",t=>{
+test("OpenCode binds the selected session and ignores duplicated step totals",async t=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),"openeval-oc-"));
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
   const file=path.join(dir,"opencode.db"),db=new Database(file);
@@ -40,6 +40,22 @@ test("OpenCode binds the selected session and ignores duplicated step totals",t=
   assert.equal(openCodeSessions(file)[0].inputTokens,3);
   assert.equal(openCodeRecords(file,"one").join("").includes("unrelated"),false);
   assert.deepEqual(openCodeRecords(file,"two"),[]);
+
+  const { HARNESS_DESC_DIR } = await import("../lib/config");
+  const { readLiveSessionDetail } = await import("../lib/live/scan");
+  const id = `tmp-opencode-detail-${Date.now()}`;
+  const descriptor = path.join(HARNESS_DESC_DIR, `${id}.harness.json`);
+  fs.mkdirSync(HARNESS_DESC_DIR, { recursive: true });
+  t.after(() => fs.rmSync(descriptor, { force: true }));
+  fs.writeFileSync(descriptor, JSON.stringify({
+    id, label: "Temporary OpenCode", binNames: [id], output: "text", argTemplate: ["chat"],
+    liveTrace: { format: "opencode-sqlite", roots: [dir] },
+  }));
+  assert.equal(readLiveSessionDetail(file, id), null);
+  assert.equal(readLiveSessionDetail(file, id, "two"), null);
+  const detail = readLiveSessionDetail(file, id, "one");
+  assert.equal(detail?.sessionId, "one");
+  assert.equal(detail?.inputTokens, 3);
 });
 test("Identity colors follow named families across qualified model IDs",()=>{
   for(const name of ["codex","ChatGPT","openai/gpt-6.3-astra"])assert.equal(identityColor(name),OPENAI_BLUE);

@@ -71,7 +71,9 @@ The first scan after an upgrade can take longer while the reader refreshes deriv
 - **Transcript reader** builds byte positions during ordinary JSONL paging. The map and prompt chapters cover loaded turns. Bookmarks check the normalized preview and event metadata at the recorded coordinates. Edits outside the preview can be invisible to this check. Use the original evidence for verification.
 - **Create evaluation case** starts an editable local JSON draft from a user excerpt in the current window. Review the prompt, add a name and specify a literal required phrase. Review the redacted output before downloading. The draft is not installed or run automatically. A phrase match alone is a weak oracle for open-ended tasks.
 - **Compare** shows paired duration, cost and turn-count regressions and cases with mixed outcomes. Unmatched samples are excluded. Costs must share a measurement basis.
-- **Live** offers optional local alert rules and a subagent explorer. A missing parent or a gap between events does not prove a failure.
+- **Live** shows which models appear in each session. A session can count toward more than one model. Inferred models use the harness default. Data quality reflects recorded metrics, parsing and tool or hook errors.
+- Open a Live session and choose **Timeline** to jump to recorded notes and the turns around warnings or errors. The preview keeps up to 240 turns and has a separate size limit. It opens on the latest 24 entries. Use **Earlier** to move back or choose **Notes** to read excerpts. If the session changes, **Refresh timeline** updates the preview. **Full transcript** opens the reader with the same harness and session ID, including for Hermes and OpenCode databases. A missing parent or a gap between events does not prove a failure.
+- **Live** also offers optional local alert rules and a subagent explorer.
 
 ## Local performance and archive checks
 

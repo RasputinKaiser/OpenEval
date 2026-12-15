@@ -67,6 +67,7 @@ export function AgentReasoningBlock({
   at,
   mounted = false,
   expanded = false,
+  showExcerpt = false,
   className,
 }: {
   preview: string;
@@ -74,9 +75,15 @@ export function AgentReasoningBlock({
   at?: number;
   mounted?: boolean;
   expanded?: boolean;
+  /** Only the Live timeline requests a visible excerpt of the already redacted preview. */
+  showExcerpt?: boolean;
   className?: string;
 }) {
   const view = getReasoningView(preview);
+  const first = showExcerpt ? view.paragraphs[0] : undefined;
+  const excerpt = first && first.length > 180
+    ? `${first.slice(0, 180).replace(/[\uD800-\uDBFF]$/, "").trimEnd()}…`
+    : first;
   const modelText = model?.trim() ? `Model: ${model.trim()}` : "Model unavailable";
   const unavailableText = view.status === "encrypted"
     ? "Reasoning is encrypted or was not emitted by the source."
@@ -89,17 +96,20 @@ export function AgentReasoningBlock({
 
   return (
     <details open={expanded && view.status === "available"} className={clsx("group/reasoning rounded-lg border border-accent/25 bg-accent/[0.04]", className)}>
-      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-3 py-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent [&::-webkit-details-marker]:hidden">
-        <span className="flex min-w-0 items-center gap-2">
-          <BrainCircuit className="size-4 shrink-0 text-accent-soft" aria-hidden="true" />
-          <span className="min-w-0">
-            <span className="block text-[11px] font-semibold text-accent-soft">Agent reasoning</span>
-            <span className="mt-0.5 block truncate text-[10px] text-fg-dim">
-              {disclosureStatus}
-            </span>
+      <summary className="min-h-11 cursor-pointer list-none px-3 py-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent [&::-webkit-details-marker]:hidden">
+        <span className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+          <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
+            <BrainCircuit className="size-4 shrink-0 text-accent-soft" aria-hidden="true" />
+            <span className="text-xs font-medium text-accent-soft">Agent reasoning</span>
+            {excerpt && at ? (
+              <time dateTime={fmtStableDateTime(at)} title={fmtDateTime(at)} className="mono text-[11px] tabular-nums text-fg-muted">
+                {mounted ? fmtTime(at) : fmtStableDateTime(at)}
+              </time>
+            ) : <span className="text-xs text-fg-muted">{disclosureStatus}</span>}
           </span>
+          <span className="text-xs text-fg-muted">{view.status === "available" ? <><span className="group-open/reasoning:hidden">{excerpt ? "Read" : "Show reasoning"}</span><span className="hidden group-open/reasoning:inline">Collapse</span></> : "Why?"}</span>
         </span>
-        <span className="shrink-0 text-[10px] text-fg-dim">{view.status === "available" ? <><span className="group-open/reasoning:hidden">Show reasoning</span><span className="hidden group-open/reasoning:inline">Collapse</span></> : "Why?"}</span>
+        {excerpt && <span className="mt-1.5 line-clamp-2 text-sm leading-5 text-fg [overflow-wrap:anywhere] group-open/reasoning:hidden">{excerpt}</span>}
       </summary>
       <div className="space-y-3 border-t border-accent/15 px-3 py-3">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-fg-dim" aria-label="Agent reasoning metadata">

@@ -7,6 +7,7 @@ import { SectionHeader } from "../Section";
 import { compactDisplayPath } from "@/lib/redaction";
 import type { LiveAggregateList } from "@/lib/live";
 import { fmt } from "./live-shared";
+import { modelColor } from "@/lib/identity-color";
 import { tagModel } from "@/lib/model-taxonomy";
 import { OutcomeStrip } from "./OutcomeStrip";
 import { ListStack, QualityBadge, TinyMetric } from "./LivePrimitives";
@@ -25,78 +26,48 @@ function PanelHeader({ icon: Icon, title, subtitle }: { icon: any; title: string
 // The parent re-renders on every poll tick (updatedAt); these panels only
 // depend on `data`, so memo lets the unchanged-reference case skip them.
 export const ModelPanel = React.memo(function ModelPanel({ data }: { data: LiveAggregateList }) {
+  const total = data.totalSessions;
+  const overlapping = data.byModel.reduce((n, model) => n + model.sessions, 0) > total;
   return (
     <section className="card min-w-0 overflow-hidden">
-      <div className="border-b border-bd-subtle px-4 py-3">
-        <div className="flex items-center gap-2 text-sm font-medium">
-          <BarChart3 className="size-4 text-fg-muted" /> Model evidence
-        </div>
-        <div className="mt-1 text-xs text-fg-muted">
-          Inferred rows use the harness descriptor&apos;s declared default model; unknown rows mean the trace did not report model metadata.
-        </div>
-      </div>
-      <div className="chart-scroll-well overflow-x-auto pb-2">
-        <table className="min-w-[560px] w-full text-sm">
-          <thead className="sticky top-0 bg-bg-subtle text-[10px] uppercase tracking-[0.12em] text-fg-muted">
-            <tr>
-              <th className="px-4 py-2 text-left font-medium">Model</th>
-              <th className="px-4 py-2 text-left font-medium">Share</th>
-              <th className="px-4 py-2 text-right font-medium">Sessions</th>
-              <th className="px-4 py-2 text-right font-medium">Quality</th>
-              <th className="px-4 py-2 text-right font-medium">Missing</th>
-              <th className="px-4 py-2 text-right font-medium">Errors</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-bd-subtle">
-            {(() => {
-              const total = Math.max(1, data.totalSessions);
-              return data.byModel.map((model) => {
-                const sharePct = Math.round((model.sessions / total) * 100);
-                const isUnknown = model.model === "unknown";
-                return (
-              <tr key={model.model} className={clsx("hover:bg-bg-elev", isUnknown && "opacity-70")}>
-                <td className="px-4 py-2">
-                  <span className={clsx("mono text-xs", isUnknown && "text-fg-dim italic")}>{model.model}</span>
-                  {(() => {
-                    const tag = tagModel(model.model);
-                    return !isUnknown && !tag.providerUnknown ? (
-                      <span
-                        className="ml-2 rounded-sm border border-bd-subtle bg-bg-subtle px-1 py-px align-middle text-[9px] uppercase tracking-[0.08em] text-fg-dim"
-                        title={`Provider: ${tag.provider} · family: ${tag.family}`}
-                      >
-                        {tag.provider}
-                      </span>
-                    ) : null;
-                  })()}
-                </td>
-                <td className="px-4 py-2">
-                  <div className="flex items-center gap-2">
-                    <div
-                      className="h-[5px] w-20 min-w-0 overflow-hidden rounded-full bg-bg-elev transition-[height] duration-150 hover:h-[7px]"
-                      role="img"
-                      aria-label={`${model.model}: ${model.sessions} of ${total} sessions (${sharePct}%)`}
-                      title={`${model.sessions} of ${total} sessions (${sharePct}%)`}
-                    >
-                      <div className="h-full rounded-full transition-[width] duration-500" style={{ width: `${Math.max(2, (model.sessions / total) * 100)}%`, background: isUnknown ? "var(--color-fg-dim)" : "color-mix(in srgb, var(--color-accent) 55%, transparent)" }} />
-                    </div>
-                    <span className="mono shrink-0 text-[10px] tabular-nums text-fg-dim">{sharePct}%</span>
-                  </div>
-                </td>
-                <td className="px-4 py-2 text-right mono tabular-nums">{model.sessions}</td>
-                <td className="px-4 py-2 text-right">
-                  <QualityBadge value={model.avgDataQuality} />
-                </td>
-                <td className="px-4 py-2 text-right text-xs text-fg-muted">
-                  {model.missingTokens + model.missingCost ? `${model.missingTokens} token / ${model.missingCost} cost` : "—"}
-                </td>
-                <td className={clsx("px-4 py-2 text-right mono tabular-nums", model.errors > 0 && "text-err")}>{model.errors}</td>
-              </tr>
-                );
-              });
-            })()}
-          </tbody>
-        </table>
-      </div>
+      <PanelHeader
+        icon={BarChart3}
+        title="Model evidence"
+        subtitle={overlapping ? "Share of sessions using each model. A session can include several models." : "Share of sessions by model, with data quality and tool errors."}
+      />
+      <ul className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,19rem),1fr))] gap-px bg-bd-subtle" aria-label="Sessions by model">
+        {data.byModel.map((model) => {
+          const share = total ? (model.sessions / total) * 100 : 0;
+          const percent = share > 0 && share < 1 ? "<1%" : `${Math.round(share)}%`;
+          const unknown = model.model === "unknown";
+          const tag = tagModel(model.model);
+          return (
+            <li key={model.model} className="min-w-0 bg-bg-subtle px-4 py-3 text-xs">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                <span className="text-sm font-medium [overflow-wrap:anywhere]">{unknown ? "Model not reported" : model.model}</span>
+                {!unknown && !tag.providerUnknown && <span className="text-fg-muted">{tag.provider}</span>}
+              </div>
+              <div className="mt-2 flex items-center justify-between gap-2 tabular-nums">
+                <span>{model.sessions.toLocaleString("en-US")} {model.sessions === 1 ? "session" : "sessions"}</span>
+                <span className="font-medium">{percent}</span>
+              </div>
+              <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-bg-elev" aria-hidden="true">
+                <div className="h-full rounded-full" style={{ width: `${Math.min(100, share)}%`, backgroundColor: modelColor(model.model) }} />
+              </div>
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-fg-muted">
+                <span className="inline-flex items-center gap-2">Quality <QualityBadge value={model.avgDataQuality} /></span>
+                <span className={clsx("tabular-nums", model.errors > 0 && "text-err")}>{model.errors.toLocaleString("en-US")} tool {model.errors === 1 ? "error" : "errors"}</span>
+              </div>
+              {model.inferredModelSessions > 0 && (
+                <p className="mt-1 text-fg-muted">Inferred from the harness default in {model.inferredModelSessions} {model.inferredModelSessions === 1 ? "session" : "sessions"}.</p>
+              )}
+              {model.missingTokens + model.missingCost > 0 && (
+                <p className="mt-1 text-fg-muted">Missing data · {model.missingTokens} without tokens · {model.missingCost} without cost</p>
+              )}
+            </li>
+          );
+        })}
+      </ul>
     </section>
   );
 });

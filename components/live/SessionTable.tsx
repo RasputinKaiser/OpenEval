@@ -28,10 +28,10 @@ const ROW_GRID = "session-columns";
 
 type SelectSession = (session: LiveSessionListItem, opener: HTMLButtonElement) => void;
 
-export const SessionRow = React.memo(function SessionRow({ session, stale, redact, users, onSelect }: { session: LiveSessionListItem; stale: boolean; redact: boolean; users: ReadonlySet<string>; onSelect: SelectSession }) {
+export const SessionRow = React.memo(function SessionRow({ session, harness, stale, redact, users, onSelect }: { session: LiveSessionListItem; harness: string; stale: boolean; redact: boolean; users: ReadonlySet<string>; onSelect: SelectSession }) {
   const attention = needsAttention(session);
   const edgeColor = session.isError ? "bg-err" : session.toolErrors > 0 || session.hookErrors > 0 ? "bg-warn" : attention ? "bg-warn/50" : stale ? "bg-fg-dim" : "bg-ok/40";
-  const transcriptHref = collectionTranscriptHref(session);
+  const transcriptHref = collectionTranscriptHref(session, harness);
   const prioritizedWarnings = prioritizeSessionWarnings(session.parseWarnings);
   const visibleWarnings = prioritizedWarnings.slice(0, 2);
   const omittedWarnings = prioritizedWarnings.slice(2);
@@ -133,6 +133,7 @@ export const SessionRow = React.memo(function SessionRow({ session, stale, redac
 });
 
 export function SessionTable({
+  harness,
   sessions,
   totalCount,
   redact,
@@ -141,6 +142,7 @@ export function SessionTable({
   controls,
   viewKey,
 }: {
+  harness: string;
   sessions: LiveSessionListItem[];
   totalCount: number;
   redact: boolean;
@@ -186,6 +188,7 @@ export function SessionTable({
         {renderedSessions.map((session) => (
           <SessionRow
             key={sessionKey(session)}
+            harness={harness}
             session={session}
             // Computed in the parent (which re-renders on each poll tick)
             // so a memo'd row still repaints when it crosses the 12h
