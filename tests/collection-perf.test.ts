@@ -143,6 +143,16 @@ test("a first transcript page reads one window of an uncached canonical rollout"
     const summary = `read ${reads.bytesRead} bytes from a ${fs.statSync(file).size}-byte rollout for one page`;
     t.diagnostic(summary);
     assert.ok(reads.bytesRead > 0 && reads.bytesRead < 2 * 1024 ** 2, summary);
+
+    // A forward read should also seed a jump past the turns already seen.
+    const { resolveCollectionSession } = await import("../lib/collection/resolver");
+    const { sparseSeek } = await import("../lib/collection/sparse-transcript");
+    const source = resolveCollectionSession({ sourceId, sessionId, textOnly: true });
+    assert.ok(source && "file" in source);
+    const jump = await sparseSeek(source, page.turns.length + 1);
+    assert.ok(jump && !("pending" in jump));
+    assert.equal(jump.initial, page.turns.length, "the next jump must reuse the first page");
+    assert.equal(jump.windows, 1);
   } finally {
     reads.restore();
     _setCollectionSourceDefsForTest(null);

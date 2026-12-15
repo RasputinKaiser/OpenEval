@@ -305,7 +305,8 @@ function read(request: Request, inspect?: z.infer<typeof inspection>) {
   }
 
   try {
-    const before = inspect && resolved.file.endsWith(".jsonl")
+    // Ordinary GET pages also seed the seek table for later jumps.
+    const before = resolved.file.endsWith(".jsonl")
       ? sparseRevision(resolved)
       : "";
     const verified = !!(cursor && inspect && cursor.proof && before);
