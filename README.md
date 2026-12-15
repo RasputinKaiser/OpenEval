@@ -6,7 +6,7 @@
 
 **Find the chat where you fixed it.** OpenEval brings your local coding-agent history, usage data and evaluations into one dashboard. Search across agents, open the exact turn, follow the tool calls and see what changed in the project.
 
-[Install](#install-and-start) · [Watch the film](https://rasputinkaiser.github.io/OpenEval/#film) · [Try the demos](https://rasputinkaiser.github.io/OpenEval/#playground) · [What’s new in v0.3.0](docs/releases/v0.3.0.md) · [Documentation](#documentation) · [Build credits](#build-credits)
+[Try Collection and the reader](https://rasputinkaiser.github.io/OpenEval/#explore) · [Install](#install-and-start) · [Watch the film](https://rasputinkaiser.github.io/OpenEval/#film) · [Try the demos](https://rasputinkaiser.github.io/OpenEval/#playground) · [What’s new in v0.3.0](docs/releases/v0.3.0.md) · [Documentation](#documentation) · [Build credits](#build-credits)
 
 ## Install and start
 
@@ -48,18 +48,19 @@ The **6,668 sessions** and **475,325 tool calls** are from one personal snapshot
 
 ## Inside OpenEval
 
-[![Collection overview with inventory, cost estimates, tool activity and coverage](media/screenshots/collection-overview.png)](media/screenshots/collection-overview.png)
+[**Try Collection and the reader in your browser**](https://rasputinkaiser.github.io/OpenEval/#explore) · [Browse all four screenshots](https://rasputinkaiser.github.io/OpenEval/#screenshots)
 
-**Collection** separates what OpenEval found, what it could read and what the source actually measured. Saved views have timestamps. Refresh to reconcile new activity.
+These captures use the v0.3.0 production build and a fictional archive of 681 sessions. Select an image to open it at full resolution.
 
-<details>
-<summary>Compare model activity, tokens and cache reads</summary>
+[![Collection shows a selected week with 28 sessions across Claude Code, Codex and Hemlock](media/screenshots/Collection.jpg)](media/screenshots/Collection.jpg)
 
-[![Model analytics with token and cache usage, tool errors and cost coverage](media/screenshots/model-analytics.png)](media/screenshots/model-analytics.png)
+**Collection** links each week to the sessions behind it. Follow a project into Telemetry, open the original turn, then replay the decision in context.
 
-These [reviewed captures](media/screenshots/README.md) show an earlier local snapshot. The figures vary with the archive, time range and source coverage.
+| Telemetry | Transcript reader | Replay |
+| --- | --- | --- |
+| [![Token activity by day and project](media/screenshots/Telemetry.jpg)](media/screenshots/Telemetry.jpg) | [![The decision to store map tiles offline](media/screenshots/Transcript.jpg)](media/screenshots/Transcript.jpg) | [![Event 13 and its recorded content](media/screenshots/Replay.jpg)](media/screenshots/Replay.jpg) |
 
-</details>
+[Capture notes and earlier model analytics](media/screenshots/README.md)
 
 ## What’s new in v0.3.0
 
@@ -68,7 +69,7 @@ These [reviewed captures](media/screenshots/README.md) show an earlier local sna
 - Search can use deeper local indexes and optional macOS language models. Ordinary word matching remains available without the native models.
 - Compare runs by case and grader, export a filtered comparison, or prepare a new run from the affected cases. The library includes **40 cases** and five interactive reference demos.
 
-Read the [release notes](docs/releases/v0.3.0.md) for upgrade instructions and limits. The [public website](https://rasputinkaiser.github.io/OpenEval/) has a sample chart and [three playable reference demos](https://rasputinkaiser.github.io/OpenEval/#playground). It has no access to your local sessions.
+Read the [release notes](docs/releases/v0.3.0.md) for upgrade instructions and limits. The [public website](https://rasputinkaiser.github.io/OpenEval/) has an interactive Collection tour and [three playable reference demos](https://rasputinkaiser.github.io/OpenEval/#playground). It has no access to your local sessions.
 
 ## Using OpenEval from an agent or script
 

@@ -9,6 +9,7 @@ import { TextSearch, BookMarked, PanelsTopLeft, Telescope, History, GitBranch, L
 import clsx from "clsx";
 import ThemeToggle from "./ThemeToggle";
 import SupportLinks from "./SupportLinks";
+import { installedReleaseUrl } from "../lib/releases";
 import { useVisibilityPoll } from "@/lib/use-visibility-poll";
 import { cachedFetch } from "@/lib/cached-fetch";
 import packageMetadata from "@/package.json";
@@ -187,15 +188,15 @@ export default function Sidebar() {
         ))}
       </nav>
       <div className="hidden border-t border-bd md:block">
-        <details className="shell-support"><summary aria-label="Support and contact">{collapsed?"?":"Support and contact"}</summary>
+        <details className="shell-support"><summary aria-label="Project and support">{collapsed?"?":"Project and support"}</summary>
         <SupportLinks compact collapsed={collapsed} headingId="desktop-support-links-title" /></details>
       </div>
       <div className={clsx("hidden shrink-0 border-t border-bd md:flex md:items-center md:justify-between", collapsed ? "p-1" : "p-3")}>
         {!collapsed && (
           <a
-            href={`https://github.com/RasputinKaiser/OpenEval/releases/tag/v${packageMetadata.version}`}
+            href={installedReleaseUrl(packageMetadata.version)}
             target="_blank"
-            rel="noreferrer"
+            rel="noopener noreferrer"
             className="text-[10px] text-fg-dim mono underline decoration-transparent underline-offset-2 transition-colors hover:text-accent-soft hover:decoration-accent-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             aria-label={`OpenEval release v${packageMetadata.version}`}
             title={`OpenEval release v${packageMetadata.version}`}

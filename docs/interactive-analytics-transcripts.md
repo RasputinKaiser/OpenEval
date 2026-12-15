@@ -16,6 +16,10 @@ Cursors bind source, session, descriptor, parser version and file revision. Data
 
 ## Source coverage
 
+In v0.3.0, Collection can read Claude Code project JSONL, Codex rollouts, Hemlock conversation threads, Pi and Oh My Pi session events, GitHub Copilot CLI logs and compatible Hermes ledgers. A session can have useful text even if it lacks usage or cost measurements. Encrypted ChatGPT desktop conversation files are detectable but opaque. See [reader scope and limits](session-replay.md#source-capabilities-and-limits) for the distinction between original text, summaries and replay.
+
+The table below records the earlier format checks for additional sources.
+
 | Source | Verified format | Implemented coverage | Explicit limits |
 | --- | --- | --- | --- |
 | Kimi Code | Per-agent `wire.jsonl`, Kimi CLI source revision `86f136422a0aae6b217ea49e7ea1d2e8a1defcd2` | User text, streamed text, recorded thinking, tool calls/results; parent/agent identity from documented directories and version-checked state titles | Status/request snapshots are metadata; usage is not summed from repeated snapshots. Incremental tool argument fragments require further normalization. |
