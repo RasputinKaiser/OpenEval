@@ -18,7 +18,7 @@ export default function Masthead({r,status,filters,toggle,open}:{r?:AtlasReport;
           <circle cx="317" cy={43.2+k*26} r="4" fill="var(--color-bg)" strokeWidth="2"/>
         </g>)}
     </svg>
-    <div><span className={styles.eyebrow}><Compass size={15}/> OpenEval / Personal history</span>
+    <div><span className={styles.eyebrow}><Compass size={15}/> Spektis / Personal history</span>
       <h1>Activity atlas</h1>
       <small>{r?.sessions.toLocaleString()??"…"} sessions · {r?.indexed.toLocaleString()??"…"} excerpts</small>
     </div>

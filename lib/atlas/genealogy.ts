@@ -52,7 +52,7 @@ export function projectName(label:string){
   const name=(root.split("/").pop()??"").replace(/\.(nosync|git)$/i,"");
   if(/^openeval-judge-[a-z0-9]+$/i.test(name))return "Evaluation sandboxes";
   if(label==="User"||/^\[redacted\]$/.test(name))return "";
-  if(/^(?:openevals?|agentevals?)$/i.test(slug(name)))return "OpenEval";
+  if(/^(?:openevals?|agentevals?|spektis)$/i.test(slug(name)))return "OpenEval";
   if(/^(?:singlefile)?kin(?:and)?timber(?:godot|3d)?$/i.test(slug(name)))return "Kin & Timber";
   return name===path.basename(os.homedir())||common.test(name)||!slug(name)||/^[a-f\d-]{20,}$/i.test(name)?"":name;
 }

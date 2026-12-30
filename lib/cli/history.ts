@@ -117,7 +117,7 @@ async function run() {
         );
       throw new Failure(
         "server_unavailable",
-        "Check the local OpenEval server and port.",
+        "Check the local Spektis server and port.",
         true,
       );
     }
@@ -131,7 +131,7 @@ async function run() {
       if (r.status === 404 && command === "saved")
         throw new Failure(
           "unsupported_server",
-          "This server does not provide saved views. Check the OpenEval version and port.",
+          "This server does not provide saved views. Check the Spektis version and port.",
         );
       if (r.status === 409 && command === "sessions")
         throw new Failure(
@@ -157,7 +157,7 @@ async function run() {
     if (data?.schema !== "openeval.landing.v1")
       throw new Failure(
         "unexpected_response",
-        "Expected an OpenEval landing summary.",
+        "Expected an Spektis landing summary.",
       );
     return {
       command,

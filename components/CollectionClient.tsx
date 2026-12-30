@@ -623,7 +623,7 @@ export default function CollectionClient({ initialData, error, legacy=false, rol
             <StatCell
               label="Readable files"
               value={fmtNum(parseableFiles)}
-              title={`${fmtNumFull(parseableFiles)} on-disk files belong to sources OpenEval can read. This is an inventory count, not session coverage.`}
+              title={`${fmtNumFull(parseableFiles)} on-disk files belong to sources Spektis can read. This is an inventory count, not session coverage.`}
               sub="on disk"
             />
             <StatCell

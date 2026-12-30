@@ -85,7 +85,7 @@ function parseBoundedCliInt(value: string, option: string): number {
   return Number(value);
 }
 
-const USAGE = `OpenEval — run evaluations against any agent CLI harness
+const USAGE = `Spektis — run evaluations against any agent CLI harness
 
 Usage: npx tsx lib/cli/run.ts [options] [caseId]
 

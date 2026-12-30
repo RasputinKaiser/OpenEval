@@ -34,7 +34,7 @@ export default function UpdatePanel() {
   }
   return <section aria-labelledby="updates-title" className="mb-6 rounded-xl border border-bd bg-surface p-4 sm:p-5">
     <div className="flex flex-wrap items-start justify-between gap-4">
-      <div><h2 id="updates-title" className="flex items-center gap-2 text-base font-semibold"><Download aria-hidden="true" className="size-4 text-accent" /> OpenEval updates</h2>
+      <div><h2 id="updates-title" className="flex items-center gap-2 text-base font-semibold"><Download aria-hidden="true" className="size-4 text-accent" /> Spektis updates</h2>
         <p className="mt-1 text-sm text-muted">Installed version <span className="font-mono tabular-nums text-fg">{version}</span></p></div>
       <button type="button" className="analysis-control min-h-11" onClick={check} disabled={busy}>
         <RefreshCw aria-hidden="true" className={`size-4 ${busy ? "animate-spin motion-reduce:animate-none" : ""}`} />{busy ? "Checking…" : "Check for updates"}
@@ -44,7 +44,7 @@ export default function UpdatePanel() {
     <div aria-live="polite" aria-atomic="true" className="mt-3 text-sm">
       {error ? <p className="text-err">{error}</p> : release ? <p>{release.available ? `${release.latest} is available.` : `You’re up to date. The latest stable release is ${release.latest}.`}</p> : null}
     </div>
-    <nav aria-label="OpenEval resources" className="mt-2 flex flex-wrap gap-x-5 text-sm">
+    <nav aria-label="Spektis resources" className="mt-2 flex flex-wrap gap-x-5 text-sm">
       {[
         [release?.available ? "Read update notes" : "Installed release notes", release?.available ? release.url : installedReleaseUrl(version)],
         ["Interactive tour", PROJECT_SITE_URL + "#explore"],
@@ -57,7 +57,7 @@ export default function UpdatePanel() {
     </nav>
     <details className="mt-2 text-sm"><summary className="min-h-11 cursor-pointer py-3 font-medium">How to install an update</summary>
       <div className="space-y-3 text-muted">
-        <p>Check for updates first. Stop OpenEval and any evaluations, back up your data folder and save local edits. In a Git checkout, run</p>
+        <p>Check for updates first. Stop Spektis and any evaluations, back up your data folder and save local edits. In a Git checkout, run</p>
         <pre className="overflow-x-auto rounded-lg border border-bd p-3 text-xs text-fg"><code>{"git status --short\ngit fetch origin --tags"}</code></pre>
         {release?.available ? <>
           <p>Once the checkout is clean, switch to {release.latest} and restart.</p>

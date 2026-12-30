@@ -27,12 +27,12 @@ export async function main(args = process.argv.slice(2)) {
   await checkPort(port);
   const release = acquireSetupLock();
   try { prepareDashboard(); } finally { release(); }
-  console.log(`OpenEval · http://127.0.0.1:${port}\nCtrl+C stops the dashboard. An occupied port will be reported; no process is stopped automatically.`);
+  console.log(`Spektis · http://127.0.0.1:${port}\nCtrl+C stops the dashboard. An occupied port will be reported; no process is stopped automatically.`);
   const child = spawn(process.execPath, [path.join(root, 'node_modules/next/dist/bin/next'), 'start', '--hostname', '127.0.0.1', '--port', port], { cwd: root, stdio: 'inherit' });
   for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => child.kill(signal));
   child.on('error', error => { console.error(error.message); process.exitCode = 1; });
   child.on('exit', (code, signal) => { process.exitCode = code ?? (signal === 'SIGINT' ? 130 : 1); });
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main().catch(error => { console.error(`OpenEval could not start: ${error.message}`); process.exitCode = 1; });
+  main().catch(error => { console.error(`Spektis could not start: ${error.message}`); process.exitCode = 1; });
 }

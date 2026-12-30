@@ -428,7 +428,7 @@ export default function MuseumClient({
       <header>
         <div>
           <small>
-            <Landmark size={16} /> OpenEval / Personal archive
+            <Landmark size={16} /> Spektis / Personal archive
           </small>
           <h1>Project museum</h1>
         </div>

@@ -17,7 +17,7 @@ test("bounded requests distinguish timeout, cancellation and unreadable response
     globalThis.fetch = async () => new Response("<html>proxy failure</html>");
     await assert.rejects(requestJson("/broken", { message: "Search failed." }), /unreadable response/);
     globalThis.fetch = async () => { throw new TypeError("Failed to fetch"); };
-    await assert.rejects(requestJson("/offline", { message: "Search failed." }), /Check that OpenEval is running/);
+    await assert.rejects(requestJson("/offline", { message: "Search failed." }), /Check that Spektis is running/);
   } finally { globalThis.fetch = original; }
 });
 

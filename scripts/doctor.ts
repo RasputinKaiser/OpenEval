@@ -400,7 +400,7 @@ async function main(): Promise<void> {
   if (json) {
     console.log(JSON.stringify({ ok: exitCode === 0, results }, null, 2));
   } else {
-    console.log("OpenEval doctor — dev-runtime health\n");
+    console.log("Spektis doctor — dev-runtime health\n");
     for (const r of results) {
       console.log(`${STATUS_TAG[r.status]} ${r.label}: ${r.detail}`);
       if (r.hint) console.log(`       hint: ${r.hint}`);

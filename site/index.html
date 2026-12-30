@@ -3,18 +3,19 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>OpenEval — Find the chat where you fixed it</title>
+    <title>Spektis | Open-source AI agent analytics and evaluations</title>
     <meta
       name="description"
-      content="Evaluate agent CLIs, explore local transcripts, and follow every chart back to its evidence. Free, open-source, and local-first."
+      content="Spektis (formerly OpenEval) is a free, open-source, local-first AI agent analytics and evaluation dashboard. Search chats, inspect tool calls and compare repeatable runs."
     />
     <meta name="theme-color" content="#0c0c11" />
     <link rel="canonical" href="https://rasputinkaiser.github.io/OpenEval/" />
     <meta property="og:type" content="website" />
-    <meta property="og:title" content="OpenEval — Find the chat where you fixed it" />
+    <meta property="og:site_name" content="Spektis" />
+    <meta property="og:title" content="Spektis | Open-source AI agent analytics and evaluations" />
     <meta
       property="og:description"
-      content="Search agent transcripts, trace tool calls and compare runs on your machine."
+      content="Search coding-agent chats, trace tool calls and compare reproducible evaluations with Spektis (formerly OpenEval)."
     />
     <meta property="og:url" content="https://rasputinkaiser.github.io/OpenEval/" />
     <meta
@@ -22,20 +23,22 @@
       content="https://rasputinkaiser.github.io/OpenEval/screenshots/Collection.jpg"
     />
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Spektis | Open-source AI agent analytics and evaluations" />
+    <meta name="twitter:description" content="Find the chat where you fixed it. Search transcripts, inspect evidence and compare AI agent runs." />
     <link rel="icon" href="icon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="styles.css" />
     <script type="module" src="site.js"></script>
     <meta
       property="og:image:alt"
-      content="OpenEval Collection with a selected week of activity across three agents"
+      content="Spektis Collection with a selected week of activity across three agents"
     />
     <link rel="preload" as="font" href="fonts/manrope.woff2" type="font/woff2" crossorigin />
   </head>
   <body>
     <a class="skip" href="#main">Skip to content</a>
     <header class="mast wrap">
-      <a class="wordmark" href="#" aria-label="OpenEval home"
-        ><img src="icon.svg" width="33" height="33" alt="" />OpenEval</a
+      <a class="wordmark" href="#" aria-label="Spektis home"
+        ><img src="icon.svg" width="33" height="33" alt="" />Spektis</a
       >
       <a class="version" href="https://github.com/RasputinKaiser/OpenEval/releases/tag/v{{VERSION}}"
         >v{{VERSION}}</a
@@ -45,7 +48,7 @@
         ><a href="#compare">Evaluations</a><a href="#playground">Playground</a><a href="#resources">Docs</a>
       </nav>
       <div class="mast-actions">
-        <a class="repo" href="https://github.com/RasputinKaiser/OpenEval" aria-label="OpenEval on GitHub"
+        <a class="repo" href="https://github.com/RasputinKaiser/OpenEval" aria-label="Spektis on GitHub"
           ><svg viewBox="0 0 24 24" aria-hidden="true">
             <path
               d="M9 21.7v-3.8c-3 .9-4-.9-4.5-1.8-.4-.7-1-1.2-1.8-1.6m12.3 7.2v-3.8c0-1-.3-1.9-.8-2.3 3.1-.4 6.3-1.5 6.3-6 0-1.5-.5-2.7-1.5-3.7.2-.7.6-2.1-.1-3.9 0 0-1.2-.4-4.1 1.5a15 15 0 0 0-5.6 0C6.3 1.6 5.1 2 5.1 2c-.7 1.8-.3 3.2-.1 3.9-1 1-1.5 2.2-1.5 3.7 0 4.5 3.2 5.6 6.3 6-.5.4-.8 1.4-.8 2.3"
@@ -90,12 +93,12 @@
         </div>
         <h1>Find the chat<br />where you <em>fixed it.</em></h1>
         <p>
-          Search across coding agents. Go from a week of activity to the conversation, tool call or decision
+          Spektis (formerly OpenEval) searches across coding agents. Go from a week of activity to the conversation, tool call or decision
           you remember.
         </p>
         <div class="launch">
           <a class="button primary" href="#install"
-            >Install OpenEval
+            >Install Spektis
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16m-7-7 7 7 7-7" /></svg></a
           ><a class="watch-film" href="#film"
             ><svg viewBox="0 0 24 24" aria-hidden="true">
@@ -126,7 +129,7 @@
         <noscript
           ><p>
             Enable JavaScript to try the sample archive. You can also
-            <a href="#screenshots">view the screenshots</a> or <a href="#install">install OpenEval</a>.
+            <a href="#screenshots">view the screenshots</a> or <a href="#install">install Spektis</a>.
           </p></noscript
         >
         <div class="workspace" hidden>
@@ -183,7 +186,7 @@
       <section id="screenshots" class="wrap chapter">
         <h2>From a spike to a <em>single turn.</em></h2>
         <p class="intro">
-          Four views of the Nightjar demo in OpenEval v0.3.0. Choose a view to follow the decision to store
+          Four views of the Nightjar demo in OpenEval v0.3.0 (before the rename). Choose a view to follow the decision to store
           trail maps offline.
         </p>
         <div class="gallery">
@@ -242,7 +245,7 @@
               poster="OpenEval-Glass.jpg"
               width="1280"
               height="720"
-              aria-label="What did I actually build? A 52-second tour of OpenEval"
+              aria-label="What did I actually build? A 52-second tour of OpenEval, now Spektis"
               aria-describedby="film-note"
             >
               <source src="OpenEval-Glass.mp4" type="video/mp4" />
@@ -292,7 +295,7 @@
         <div id="evidence">
           <h2 id="compare-heading">Did the fix <em>hold up?</em></h2>
           <p class="intro">
-            OpenEval ships with {{CASE_COUNT}} evaluation cases. Compare three example runs across eight
+            Spektis ships with {{CASE_COUNT}} evaluation cases. Compare three example runs across eight
             tasks, then open a failed attempt and read its checks.
           </p>
           <button class="button secondary" type="button" id="tour-evidence">Inspect the failed route</button>
@@ -382,7 +385,7 @@
       <section class="wrap chapter lab" id="playground" aria-labelledby="lab-heading">
         <h2 id="lab-heading">What does a pass <em>look like?</em></h2>
         <p class="intro">
-          Try three reference answers from OpenEval. These examples show the task. A real evaluation checks
+          Try three reference answers from Spektis. These examples show the task. A real evaluation checks
           the agent’s own work.
         </p>
         <div class="demo-tabs" role="group" aria-label="Choose a reference demo">
@@ -417,7 +420,7 @@
               Select the watchtower, then advance to the finish. Try to go one step further.
             </p>
             <div class="case-rule">
-              <h4>OpenEval checks</h4>
+              <h4>Spektis checks</h4>
               <p id="case-check">
                 The last stop stays selected when you advance again. Invalid stops are rejected and Reset
                 returns you to Start.
@@ -463,7 +466,7 @@
             <li>Visit Collection to explore your local sessions.</li>
           </ol>
           <p class="fine">
-            These commands install v{{VERSION}}. For the latest changes on main, omit <code>--branch v{{VERSION}}</code>.
+            These commands install the stable v{{VERSION}} release under its original OpenEval name. For the latest changes on main, omit <code>--branch v{{VERSION}}</code>.
             Evaluations use your authenticated agent CLI and may incur charges.
           </p>
           <a href="https://github.com/RasputinKaiser/OpenEval/blob/v{{VERSION}}/docs/getting-started.md"
@@ -490,7 +493,7 @@ npm run open</code></pre>
         <div class="section-heading"><h2>Guides and support</h2></div>
         <div class="resources">
           <a href="https://github.com/RasputinKaiser/OpenEval/blob/main/docs/getting-started.md"
-            ><strong>Get started</strong><span>Install, update or troubleshoot OpenEval.</span></a
+            ><strong>Get started</strong><span>Install, update or troubleshoot Spektis.</span></a
           >
           <a href="https://github.com/RasputinKaiser/OpenEval/blob/main/docs/collection-investigations.md"
             ><strong>Search project history</strong
@@ -506,7 +509,7 @@ npm run open</code></pre>
             ><span>Fixtures, assertions, and pass criteria.</span></a
           ><a href="https://github.com/RasputinKaiser/OpenEval/blob/v{{VERSION}}/docs/harness-authoring.md"
             ><strong>Add a harness <span>↗</span></strong
-            ><span>Extend OpenEval with a JSON descriptor.</span></a
+            ><span>Extend Spektis with a JSON descriptor.</span></a
           ><a href="https://github.com/RasputinKaiser/OpenEval/discussions"
             ><strong>Join the discussion <span>↗</span></strong
             ><span>Share ideas and compare approaches.</span></a
@@ -521,7 +524,7 @@ npm run open</code></pre>
         <details>
           <summary>Is this the dashboard, or a website about it?</summary>
           <p>
-            This is the public project website. OpenEval runs locally with a Node server and SQLite. Install
+            This is the public project website. Spektis runs locally with a Node server and SQLite. Install
             it to inspect your own conversations and launch evaluations. This website never reads your local
             transcripts.
           </p>
@@ -548,7 +551,7 @@ npm run open</code></pre>
         <details>
           <summary>How do I update?</summary>
           <p>
-            In the local app, open Settings → OpenEval updates. Check the latest release and follow the
+            In the local app, open Settings → Spektis updates. Check the latest release and follow the
             instructions. Stop the server and running evaluations before installing, preserve local edits, and
             back up your data. Automatic replacement of a running server is not included.
           </p>
@@ -559,7 +562,7 @@ npm run open</code></pre>
             Read the
             <a href="https://github.com/RasputinKaiser/OpenEval/blob/main/CONTRIBUTING.md"
               >contribution guide</a
-            >, open a discussion, or file an issue. For OpenEval inquiries, email
+            >, open a discussion, or file an issue. For Spektis inquiries, email
             <a class="contact-email" href="mailto:rasputinkaiser@artificiallexicon.com"
               >rasputinkaiser@artificiallexicon.com</a
             >. For vulnerabilities involving private data, use a
@@ -612,18 +615,18 @@ npm run open</code></pre>
           <p id="attempt-metrics" class="muted"></p>
           <div id="example-messages" aria-live="polite"></div>
           <p class="evidence-note">
-            Illustrative messages and measurements, created for this website tour. Your local OpenEval reader
+            Illustrative messages and measurements, created for this website tour. Your local Spektis reader
             shows the original source evidence, with search, tool pairing, and stable message links.
           </p>
         </section>
       </div>
       <div class="evidence-footer">
         <span>No local files are opened by this tour.</span
-        ><a class="button primary" href="#install" id="evidence-install">Install OpenEval ↓</a>
+        ><a class="button primary" href="#install" id="evidence-install">Install Spektis ↓</a>
       </div>
     </dialog>
     <footer class="wrap footer">
-      <a class="wordmark" href="#"><img src="icon.svg" width="28" height="28" alt="" />OpenEval</a>
+      <a class="wordmark" href="#"><img src="icon.svg" width="28" height="28" alt="" />Spektis</a>
       <p>
         v{{VERSION}} · MIT ·
         <a href="https://github.com/RasputinKaiser/OpenEval#build-credits">Build credits</a>

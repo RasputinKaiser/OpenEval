@@ -1005,7 +1005,7 @@ export default function Lab() {
     <div className={s.lab}>
       <header>
         <small>
-          <GitBranch size={16} /> OpenEval / Source history
+          <GitBranch size={16} /> Spektis / Source history
         </small>
         <h1>{modes[lens]}</h1>
         <a href="/research">

@@ -525,7 +525,7 @@ export default function Studio() {
           ))}
         </svg>
         <small>
-          <Telescope size={16} /> OpenEval / Research studio
+          <Telescope size={16} /> Spektis / Research studio
         </small>
         <h1>{modes[mode]}</h1>
         <Link href="/atlas#biography">

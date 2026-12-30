@@ -93,7 +93,7 @@ export function buildGuideSteps(
     : sessionsDone
       ? `${sessions.data.totalKnownSessions.toLocaleString()} past ${sessions.data.totalKnownSessions === 1 ? "session" : "sessions"} found across ${sessions.data.presentSources} ${sessions.data.presentSources === 1 ? "source" : "sources"} — insights are ready before your first eval.`
       : sessions.data.detectOnlySessions > 0
-        ? `${sessions.data.detectOnlySessions.toLocaleString()} ${sessions.data.detectOnlySessions === 1 ? "session" : "sessions"} detected in sources OpenEval can't parse for metrics yet. Parseable transcripts appear after a supported harness runs once.`
+        ? `${sessions.data.detectOnlySessions.toLocaleString()} ${sessions.data.detectOnlySessions === 1 ? "session" : "sessions"} detected in sources Spektis can't parse for metrics yet. Parseable transcripts appear after a supported harness runs once.`
         : "No parseable transcripts yet. They appear here automatically after a supported harness runs once.";
 
   const runsDetail =
@@ -107,7 +107,7 @@ export function buildGuideSteps(
     {
       key: "harnesses",
       title: "Detect your agent CLIs",
-      description: "OpenEval benchmarks any agent CLI on this machine — ncode, Claude Code, Codex, or your own descriptor-driven harness.",
+      description: "Spektis benchmarks any agent CLI on this machine — ncode, Claude Code, Codex, or your own descriptor-driven harness.",
       href: "/harnesses",
       linkLabel: "View harnesses",
       status: probeStatus(harnessDone, harness.phase),

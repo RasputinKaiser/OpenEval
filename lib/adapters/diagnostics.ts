@@ -42,7 +42,7 @@ export function describeHarnessFailure(input: {
     return {
       level: "error",
       title: "Codex CLI cannot start",
-      message: "OpenEval found the Codex command, but its local wrapper fails before the CLI starts. Restore or reinstall Codex CLI, then click Refresh harnesses.",
+      message: "Spektis found the Codex command, but its local wrapper fails before the CLI starts. Restore or reinstall Codex CLI, then click Refresh harnesses.",
     };
   }
 
@@ -82,7 +82,7 @@ export function describeHarnessSelection(input: {
       diagnostic: {
         level: "error",
         title: "No default harness",
-        message: "OpenEval could not resolve a default harness. Refresh harness discovery before launching.",
+        message: "Spektis could not resolve a default harness. Refresh harness discovery before launching.",
       },
     };
   }

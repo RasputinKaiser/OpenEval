@@ -22,6 +22,7 @@ test("Graph merges matching origins, separates conflicting repositories and orde
   assert.equal(graph({group:"missing"}).count,0);
   assert.equal(graph({branch:"hemlock",month:"2026-03"}).count,1);
   assert.equal(projectName("/test/AgentEvals.nosync/.codex/worktrees/alpha"),"OpenEval");
+  assert.equal(projectName("/test/Spektis"),"OpenEval");
   assert.equal(projectName("openeval-judge-AbCd12"),"Evaluation sandboxes");
 });
 test("Encrypted shelf transfers annotations, rejects tampering and rejects incorrect passwords",async()=>{

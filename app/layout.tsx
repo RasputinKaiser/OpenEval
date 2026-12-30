@@ -9,8 +9,8 @@ import MobileNav from "@/components/MobileNav";
 import OnboardingOverlay from "@/components/OnboardingOverlay";
 
 export const metadata: Metadata = {
-  title: "OpenEval",
-  description: "OpenEval — agent-CLI evaluation harness",
+  title: "Spektis | AI agent analytics and evaluations",
+  description: "Spektis (formerly OpenEval): search coding-agent chats, inspect tool calls and compare reproducible evaluations locally.",
   manifest: "/manifest.json",
   icons: { icon: "/icon.svg" },
 };

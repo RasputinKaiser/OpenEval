@@ -2,7 +2,7 @@
   "name": "openeval",
   "version": "0.3.0",
   "private": true,
-  "description": "Search local coding-agent transcripts, trace usage to tool calls, explore project history and compare repeatable evaluations.",
+  "description": "Spektis (formerly OpenEval): search local coding-agent transcripts, trace tool calls, explore project history and compare repeatable evaluations.",
   "license": "MIT",
   "engines": {
     "node": ">=22 <23",
