@@ -1,16 +1,16 @@
-# OpenEval
+# Spektis (formerly OpenEval)
 
 [![CI](https://github.com/RasputinKaiser/OpenEval/actions/workflows/ci.yml/badge.svg)](https://github.com/RasputinKaiser/OpenEval/actions/workflows/ci.yml)
 [![GitHub release](https://img.shields.io/github/v/release/RasputinKaiser/OpenEval?display_name=tag)](https://github.com/RasputinKaiser/OpenEval/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-7c5cff.svg)](LICENSE)
 
-**Find the chat where you fixed it.** OpenEval is a local dashboard for coding-agent history and evaluations. Pick a spike in usage, trace it to a conversation and read what happened around a tool call. Then run the same task across agents to see which fixes hold up.
+**Find the chat where you fixed it.** Spektis is a free, open-source, local-first dashboard for AI agent analytics, coding-agent transcripts and repeatable evaluations. Formerly OpenEval, it keeps your existing local data and commands. Pick a spike in usage, trace it to a conversation and read what happened around a tool call. Then run the same task across agents to see which fixes hold up.
 
 [Try Collection](https://rasputinkaiser.github.io/OpenEval/#explore) · [Read a saved note](https://rasputinkaiser.github.io/OpenEval/?week=dec-14&read=notes#explore) · [Watch the 52-second tour](https://rasputinkaiser.github.io/OpenEval/#film) · [Install](#install-and-start) · [Docs](#documentation)
 
 ## Install and start
 
-Use **Node 22 and npm 10**. These commands install [v0.3.0](docs/releases/v0.3.0.md). For the latest work on `main`, including saved search excerpts and the simplified reader, omit `--branch v0.3.0`.
+Use **Node 22 and npm 10**. The current stable release retains the OpenEval name. These commands install [v0.3.0](docs/releases/v0.3.0.md). For the latest work on `main`, including saved search excerpts and the simplified reader, omit `--branch v0.3.0`.
 
 ```sh
 git clone --branch v0.3.0 --depth 1 https://github.com/RasputinKaiser/OpenEval.git
@@ -20,7 +20,7 @@ npm run open
 
 Open **[127.0.0.1:3000](http://127.0.0.1:3000)** once the terminal says it’s ready. The first launch installs dependencies, checks the native SQLite binding and builds the app. Later launches reuse prepared files. Choose another port with `npm run open -- --port 3177`.
 
-Already have OpenEval? [Update an existing checkout](docs/getting-started.md#next-time-and-updates) and keep your local data.
+Already have OpenEval? Spektis is the same project. [Update an existing checkout](docs/getting-started.md#next-time-and-updates) and keep your local data.
 
 ## What did I actually build?
 
@@ -44,7 +44,9 @@ The opening **6,668 sessions** and **475,325 tool calls** come from one personal
 | A tricky sequence of edits | **Investigate** | Step through recorded events, paired calls and results without executing tools again. |
 | A result you want to reproduce | **Evaluations** | Choose cases, run the same tasks with two setups and inspect grading evidence for each regression. |
 
-## Inside OpenEval
+<a name="inside-openeval"></a>
+
+## Inside Spektis
 
 These [four screenshots](https://rasputinkaiser.github.io/OpenEval/#screenshots) use the v0.3.0 production build and a fictional archive of 681 sessions. Select an image to open it at full resolution.
 
@@ -67,7 +69,9 @@ These [four screenshots](https://rasputinkaiser.github.io/OpenEval/#screenshots)
 
 The [stable release](docs/releases/v0.3.0.md) introduced saved Collection and Museum views, deeper local search, direct transcript seeking and project histories. Compare evaluation runs by case and grader, export a filtered comparison or prepare a new run from affected cases. The library includes **40 cases** and five interactive reference demos.
 
-## Using OpenEval from an agent or script
+<a name="using-openeval-from-an-agent-or-script"></a>
+
+## Using Spektis from an agent or script
 
 Start the app, then run these commands from the checkout in another terminal.
 
@@ -82,14 +86,14 @@ Each command emits one JSON object using `openeval.history.v1`. The default outp
 
 ## Source support and evaluation runners
 
-OpenEval reads supported local formats from tools including Claude Code, Codex, Hemlock, Hermes, Pi, Kimi, OpenCode and ZCode. Coverage varies by version. See [source formats](docs/interactive-analytics-transcripts.md#source-coverage) and [replay limits](docs/session-replay.md#source-capabilities-and-limits). A discovered database may only have a summary. Encrypted reasoning remains unavailable unless the source also recorded readable text.
+Spektis reads supported local formats from tools including Claude Code, Codex, Hemlock, Hermes, Pi, Kimi, OpenCode and ZCode. Coverage varies by version. See [source formats](docs/interactive-analytics-transcripts.md#source-coverage) and [replay limits](docs/session-replay.md#source-capabilities-and-limits). A discovered database may only have a summary. Encrypted reasoning remains unavailable unless the source also recorded readable text.
 
 To evaluate an agent, check **Harnesses**, authenticate through its own CLI and choose a small case set in **New Run**. Runner support depends on the [harness descriptor](docs/harness-authoring.md). Installing a reader alone does not enable a runner. Older formats are available through **Include legacy**.
 
 ## Privacy and measurement
 
 - History inspection runs locally and requires no model key. Evaluations run tools, and optional provider reviews can send selected evidence to a provider and incur charges.
-- OpenEval writes history under `data/` in the checkout. Set `OPENEVAL_DATA_ROOT` to use the `data/` directory under another root. Protect it like your original transcripts. Review excerpts, screenshots and exports before sharing.
+- Spektis writes history under `data/` in the checkout. Set `OPENEVAL_DATA_ROOT` to use the `data/` directory under another root. Protect it like your original transcripts. Review excerpts, screenshots and exports before sharing.
 - A saved summary can outlive the underlying file. Keep your original transcripts and back them up before upgrading. [Archive and verify source files](docs/transcript-archive.md) when you need byte-level preservation on macOS with APFS.
 - A missing value means the source could not establish it. API-equivalent cost is an estimate. Cache reads can count the same context many times.
 
@@ -108,7 +112,7 @@ To evaluate an agent, check **Harnesses**, authenticate through its own CLI and 
 
 ## Contact
 
-For OpenEval inquiries, email [rasputinkaiser@artificiallexicon.com](mailto:rasputinkaiser@artificiallexicon.com).
+For Spektis inquiries, email [rasputinkaiser@artificiallexicon.com](mailto:rasputinkaiser@artificiallexicon.com).
 
 ## Contributing
 

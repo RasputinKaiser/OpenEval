@@ -131,7 +131,7 @@ export default function OnboardingOverlay() {
           <div className="mx-auto mb-4 size-12 rounded-lg bg-gradient-to-br from-accent to-accent-soft grid place-items-center">
             <Terminal className="size-6 text-white" />
           </div>
-          <h2 id="onboarding-title" className="text-lg font-semibold mb-1">Welcome to OpenEval</h2>
+          <h2 id="onboarding-title" className="text-lg font-semibold mb-1">Welcome to Spektis</h2>
           <p id="onboarding-description" className="text-sm text-fg-muted mb-6">
             Connect a harness, inspect any existing evidence, then run a focused benchmark. Here&apos;s the short path:
           </p>
@@ -142,7 +142,7 @@ export default function OnboardingOverlay() {
               </div>
               <div className="flex-1">
                 <div className="text-sm font-medium">Detect your agent CLIs</div>
-                <div className="text-[11px] text-fg-muted">OpenEval finds ncode, Claude Code, Codex, and custom harnesses on PATH.</div>
+                <div className="text-[11px] text-fg-muted">Spektis finds ncode, Claude Code, Codex, and custom harnesses on PATH.</div>
               </div>
             </div>
             <div className="flex items-center gap-3 p-3 rounded-lg border border-bd-subtle bg-bg/40">

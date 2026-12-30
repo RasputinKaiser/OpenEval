@@ -133,7 +133,7 @@ export default function Sidebar() {
           </div>
           {!collapsed && (
             <div className="min-w-0">
-              <div className="text-sm font-semibold tracking-tight">OpenEval</div>
+              <div className="text-sm font-semibold tracking-tight">Spektis</div>
 
             </div>
           )}
@@ -198,8 +198,8 @@ export default function Sidebar() {
             target="_blank"
             rel="noopener noreferrer"
             className="text-[10px] text-fg-dim mono underline decoration-transparent underline-offset-2 transition-colors hover:text-accent-soft hover:decoration-accent-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-            aria-label={`OpenEval release v${packageMetadata.version}`}
-            title={`OpenEval release v${packageMetadata.version}`}
+            aria-label={`Spektis release v${packageMetadata.version}`}
+            title={`Spektis release v${packageMetadata.version}`}
             data-testid="release-version"
           >
             v{packageMetadata.version}

@@ -29,7 +29,7 @@ export function discover(input:MemoryTurn[],p:Options,now=Date.now()){
 }
 type Pair={before:Candidate;after:Candidate;score:number;why:string;gap:number};
 const families=[
-  {id:"openeval",name:"OpenEval",pattern:/\b(?:open[ _-]?evals?|agent[ _-]?evals?)(?![a-z])/i},
+  {id:"openeval",name:"OpenEval",pattern:/\b(?:open[ _-]?evals?|agent[ _-]?evals?|spektis)(?![a-z])/i},
   {id:"kin-timber",name:"Kin & Timber",pattern:/\bkin[ &_-]+(?:and[ _-]+)?timber(?:3d)?(?![a-z])/i}
 ];
 type FamilyItem={family:string;via:string;item:Candidate};

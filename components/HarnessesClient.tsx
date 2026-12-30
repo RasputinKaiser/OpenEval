@@ -309,7 +309,7 @@ export default function HarnessesClient() {
       <PageHeader
         icon={Plug}
         title="Harnesses"
-        subtitle="Inspect what OpenEval can execute, measure, and collect from every registered agent CLI."
+        subtitle="Inspect what Spektis can execute, measure, and collect from every registered agent CLI."
         actions={
           <button
             type="button"
@@ -549,7 +549,7 @@ function HarnessDetail({
             <p className="mt-2 max-w-2xl text-sm text-fg-muted">
               {harness.status === "available"
                 ? "The executable resolved and its non-spending version/help probes passed."
-                : harness.detail ?? "This harness needs attention before OpenEval can execute it."}
+                : harness.detail ?? "This harness needs attention before Spektis can execute it."}
             </p>
           </div>
           <div className="flex min-w-0 flex-wrap gap-2">
@@ -663,7 +663,7 @@ function HarnessDetail({
           </>
         ) : (
           <div className="mt-4 rounded-lg border border-warn/20 bg-warn/5 p-3 text-sm text-fg-muted">
-            This descriptor does not declare a live transcript source. OpenEval can run it, but Collection cannot discover its archived sessions through this adapter.
+            This descriptor does not declare a live transcript source. Spektis can run it, but Collection cannot discover its archived sessions through this adapter.
           </div>
         )}
       </section>
@@ -721,7 +721,7 @@ function ConnectionCenter({
               <FileJson aria-hidden="true" className="size-4 text-accent-soft" /> Connection Center
             </h2>
             <p className="mt-1 max-w-3xl text-xs leading-5 text-fg-muted">
-              Import or paste one complete <span className="mono text-fg">.harness.json</span> descriptor. OpenEval validates it, previews the normalized execution and observation contract, then saves it atomically as a user-managed local connection.
+              Import or paste one complete <span className="mono text-fg">.harness.json</span> descriptor. Spektis validates it, previews the normalized execution and observation contract, then saves it atomically as a user-managed local connection.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">

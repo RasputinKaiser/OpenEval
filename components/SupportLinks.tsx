@@ -12,7 +12,7 @@ import { PROJECT_SITE_URL, REPOSITORY_URL } from "../lib/releases";
 export const SUPPORT_LINKS = [
   { id: "github", label: "GitHub repository", href: REPOSITORY_URL, icon: Github },
   { id: "website", label: "Project site", href: PROJECT_SITE_URL, icon: Globe },
-  { id: "support", label: "Support OpenEval", href: "https://ko-fi.com/rasputinkaiser", icon: Heart },
+  { id: "support", label: "Support Spektis", href: "https://ko-fi.com/rasputinkaiser", icon: Heart },
   { id: "contact", label: "Contact on X", href: "https://x.com/RasputinKaiser", icon: MessageCircle },
 ] satisfies ReadonlyArray<{ id: string; label: string; href: string; icon: LucideIcon }>;
 
@@ -29,7 +29,7 @@ export default function SupportLinks({ collapsed = false, headingId = "support-l
           Project &amp; support
         </h2>
         <p className={clsx("mt-1 text-[10px] leading-4 text-fg-dim", compact && "sr-only")}>
-          OpenEval is free and local-first. Support is optional.
+          Spektis is free and local-first. Support is optional.
         </p>
       </div>
       <nav aria-label="Project and support links" className={clsx(compact && !collapsed ? "grid grid-cols-2 gap-0.5" : "space-y-0.5")}>

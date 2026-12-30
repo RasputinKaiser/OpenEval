@@ -777,7 +777,7 @@ export default function Research() {
   return (
     <div className={s.research}>
       <header>
-        <small>OpenEval / Project research</small>
+        <small>Spektis / Project research</small>
         <h1>{tabs[room]}</h1>
         <a href="/museum">Project museum ↗</a>
       </header>

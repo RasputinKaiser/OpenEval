@@ -14,14 +14,14 @@ test("support surface exposes the canonical outbound links with safe external na
   assert.deepEqual(SUPPORT_LINKS.map(({ label, href }) => [label, href]), [
     ["GitHub repository", "https://github.com/RasputinKaiser/OpenEval"],
     ["Project site", "https://rasputinkaiser.github.io/OpenEval/"],
-    ["Support OpenEval", "https://ko-fi.com/rasputinkaiser"],
+    ["Support Spektis", "https://ko-fi.com/rasputinkaiser"],
     ["Contact on X", "https://x.com/RasputinKaiser"],
   ]);
   const { version } = JSON.parse(read("package.json"));
   assert.equal(installedReleaseUrl(version), "https://github.com/RasputinKaiser/OpenEval/releases/tag/v" + version);
   assert.match(source, /target="_blank"/);
   assert.match(source, /rel="noopener noreferrer"/);
-  assert.match(source, /OpenEval is free and local-first/);
+  assert.match(source, /Spektis is free and local-first/);
   assert.match(source, /Support is optional/);
 });
 

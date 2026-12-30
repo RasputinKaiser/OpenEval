@@ -794,7 +794,7 @@ export default function Chronicle() {
   return (
     <div className={s.page}>
       <header>
-        <small>OpenEval &nbsp; / &nbsp; Project history</small>
+        <small>Spektis &nbsp; / &nbsp; Project history</small>
         <h1>Development replay</h1>
       </header>
       <ResearchViews current="chronicle" selection={p} />

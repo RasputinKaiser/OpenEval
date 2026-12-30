@@ -17,7 +17,7 @@ export async function requestJson<T>(url: string, options: { signal?: AbortSigna
   } catch (error) {
     if (options.signal?.aborted) throw options.signal.reason ?? new DOMException("Cancelled", "AbortError");
     if (timedOut) throw new Error(`${options.message} The request took too long. Try again.`);
-    if (error instanceof TypeError) throw new Error(`${options.message} Check that OpenEval is running, then retry.`);
+    if (error instanceof TypeError) throw new Error(`${options.message} Check that Spektis is running, then retry.`);
     throw error;
   } finally {
     clearTimeout(timer); options.signal?.removeEventListener("abort", cancel);

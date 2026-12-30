@@ -105,7 +105,7 @@ test("sidebar nav is labelled and marks the current page", () => {
     "sidebar version must come from package metadata instead of a stale literal"
   );
   assert.match(src, /href=\{installedReleaseUrl\(packageMetadata\.version\)\}/);
-  assert.match(src, /aria-label=\{`OpenEval release v\$\{packageMetadata\.version\}`\}/);
+  assert.match(src, /aria-label=\{`Spektis release v\$\{packageMetadata\.version\}`\}/);
   assert.match(src, /data-testid="release-version"/);
 });
 
